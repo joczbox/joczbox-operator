@@ -40,14 +40,23 @@ state transitions). `org` is immutable.
 | Type | Question it answers | Set by |
 |---|---|---|
 | `Valid` | Did this generation pass validation? | spec validation |
-| `Deployed` | Does a spec (possibly older) match what is running? | remote comparison |
+| `Deployed` | Does a sandbox exist for this workspace? | remote read |
 | `Ready` | Is the workspace usable? | combined operational state |
 | `GatewayReachable` | Can the gateway and platform API be reached and authenticated? | remote reads |
 
 Each condition carries `observedGeneration`. The gap between `Valid` and
-`Deployed` is the user-visible signal (reference-operator convention). A failed
-validation preserves `Deployed` and `boundSpec` so the running workspace is
-never disturbed.
+`Deployed` is the user-visible signal (reference-operator convention): `Valid`
+answers for the *declared* generation, `Deployed` for the *running* sandbox. A
+failed validation therefore writes `Valid=False` at the new generation and
+leaves `Deployed`, `Ready`, `phase` and `boundSpec` describing the last accepted
+one; `status.observedGeneration` stays at `boundGeneration` so the gap is
+explicit. A missing sandbox sets both `Deployed=False` and `Ready=False` with
+`SandboxNotFound`.
+
+`phase` is derived, not guessed: `Ready` when `Ready` is true; `Stopped` for a
+suspended/stopped sandbox; `Pending` while provisioning, terminating or before
+adapters exist; `Degraded` for a missing sandbox, a duplicate claim, an error
+sandbox or a rejected credential. A gateway outage preserves the last value.
 
 ## Observed entities (read-only in S0)
 
@@ -63,11 +72,15 @@ never disturbed.
 
 ```text
 (none) --create CR--> Pending
-Pending --gateway reachable + sandbox found--> Ready
-Ready --gateway unreachable--> Degraded (last phase preserved in status.phase? see rules)
+Pending --gateway reachable + sandbox Ready--> Ready
+Pending --gateway unreachable + sandbox unknown--> Pending (GatewayReachable=False)
+Ready --gateway unreachable--> Ready (phase preserved; GatewayReachable=False)
+Ready --credential rejected--> Ready (phase preserved; GatewayUnauthenticated, retry 30s)
 Ready --sandbox missing while pinned--> Degraded (SandboxNotFound)
-Ready --validation failure--> Valid=False, Deployed/Ready preserved
-Degraded --recovery--> Ready
+Ready --sandbox suspended/stopped--> Stopped
+Ready --second CR claims the sandbox--> Degraded (DuplicateClaim, both claimants)
+Ready --validation failure--> Valid=False; Deployed/Ready/phase/boundSpec preserved
+Degraded|Stopped --recovery--> Ready
 ```
 
 Rules:
@@ -78,15 +91,21 @@ Rules:
 2. A pinned sandbox that is missing yields `SandboxNotFound` and waits for a
    human; the operator never creates a differently named sandbox.
 3. Two CRs claiming one sandbox yield `DuplicateClaim` on both, and neither is
-   `Ready`.
+   `Ready`. Claim detection lists `Workspace` resources in the operator's
+   namespace only: the CR is namespaced and one installation owns one namespace,
+   which is also exactly what its `Role` permits. A claim outside that namespace
+   is invisible by design.
 4. No transition mutates the gateway, sandbox, exposure or policy.
 
 ## Validation rules
 
 - `org` required and non-empty; last path segment SHOULD equal `metadata.name`.
-- `sandbox.name`, when set, must be a valid DNS label.
+- `sandbox.name`, when set, must be a valid DNS label (max 63 characters).
 - `exposure.port`, when set, must be a valid TCP port.
 - Changing `sandbox.name` on a live CR requires annotation
-  `joczbox.kieley.io/confirm-move` naming the new sandbox.
+  `joczbox.kieley.io/confirm-move: <new-name>`; without it the generation is
+  rejected with `SandboxMoveUnconfirmed` and the running workspace is untouched.
 - Deleting a CR does nothing in S0 (no finalizer); later increments add the
   confirmation gate.
+- The CR must live in the operator's namespace (`--namespace`, default
+  `joczbox`): the manager cache is scoped there, so a CR elsewhere is invisible.

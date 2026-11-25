@@ -1,21 +1,21 @@
 # Hypershell adapter contract (`internal/hypershell`)
 
 The operator's source for **gateway identity** and **gateway credentials**. It
-is the replacement for `grpcroutes` discovery and hand-created Keycloak clients.
+never writes to the platform: the credential is provisioned out of band and the
+adapter only reads it.
 
-## Interface
+## Surface
 
 ```go
-type Client interface {
-    // FindGateway resolves the gateway by name (or namespace) from the
-    // platform's Gateway record. Exactly one match is required.
+// Discovery resolves a gateway by name or namespace. Exactly one match is
+// required; zero or many are errors (fail closed).
+type Discovery interface {
     FindGateway(ctx context.Context, nameOrNamespace string) (Gateway, error)
-
-    // EnsureServiceAccount returns a usable gateway credential, creating the
-    // OpenShellGatewayServiceAccount if absent and storing the returned secret
-    // in the referenced Kubernetes Secret.
-    EnsureServiceAccount(ctx context.Context, gatewayID string) (Credential, error)
 }
+
+// LoadCredential reads the platform credential from a Secret. It returns
+// ErrNotFound or ErrInvalid and never echoes a value.
+func LoadCredential(ctx context.Context, reader client.Reader, ref types.NamespacedName) (Credential, error)
 ```
 
 ## Types
@@ -23,29 +23,42 @@ type Client interface {
 | Type | Fields |
 |---|---|
 | `Gateway` | `ID`, `Name`, `Namespace`, `Endpoint`, `Version`, `Phase` |
-| `Credential` | `ClientID`, `ClientSecret`, `Issuer`, `Audience`, `TokenEndpoint`, `LifetimeSeconds`, `GatewayEndpoint` |
+| `Credential` | `ClientID`, `ClientSecret`, `Issuer`, `Audience`, `TokenEndpoint` |
+
+`Endpoint` prefers the record's `RouteAddress`, then `Route`.
 
 ## Semantics
 
-1. **Discovery**: `FindGateway` fails closed on zero or multiple matches
-   (`ErrNotFound` / `ErrAmbiguous`); no partial configuration is ever used.
-2. **Credentials**: `EnsureServiceAccount` is idempotent by gateway and role;
-   the returned `ClientSecret` is written to the referenced Secret and never
-   returned in status, logs, events or fixtures. A 300 s token lifetime is
-   expected; callers refresh before expiry.
-3. **RBAC**: the operator's platform identity is bound to a gateway role
-   granting `gateways:[read]` and `service_accounts:[create,read,list]` (or
-   `gateway:admin` during bring-up).
-4. **Fallback**: when the platform API is unavailable, a config switch enables
-   direct discovery (`grpcroutes.gateway.networking.k8s.io` by label + gateway
-   ConfigMap). The credential path still requires the platform.
+1. **Discovery fails closed.** Zero matches → `ErrNotFound`; more than one →
+   `ErrAmbiguous`. There is no partial configuration and no fallback: the
+   `grpcroutes` path from the design study was removed (decision Q1 — the
+   hypershell-managed gateway is the only target).
+2. **Credentials are read-only.** `LoadCredential` reads `client-id`,
+   `client-secret`, `issuer`, `audience` and `token-endpoint` from one Secret.
+   `EnsureServiceAccount` (creating a platform service account) is **not
+   implemented**: S0 must not write to the platform, and provisioning belongs to
+   the credential increment. The contract previously promised it; it does not.
+3. **Tokens are renewed, not cached forever.** The adapter mints a platform
+   access token on demand and reuses it until it is within its renewal leeway of
+   expiry, then mints again. A token minted without an expiry is renewed on every
+   use. A rejected token is dropped so the next call mints a new one. This is what
+   makes re-discovery possible after a gateway is reprovisioned.
+4. **Redaction.** Exchange failures are scrubbed of the client secret before they
+   leave the package; errors name a missing key, never a value.
+5. **No Kubernetes RBAC in the platform namespace.** The platform API is reached
+   over the network (Service `hypershell.example.com:8000` or a route) with a
+   bearer token. The operator holds no permission in `hypershell`; its identity
+   must be bound there by the platform team, which is an authorization concern,
+   not a Kubernetes one. See `docs/cross-namespace-access.md`.
+6. **Startup does not depend on it.** Discovery failures surface as
+   `GatewayReachable=False`; the manager starts regardless and retries in the
+   background.
 
 ## Implementation
 
-- `github.com/openshift-online/hypershell/components/sdk-go` (REST client,
-  base URL `http://hypershell.example.com:8000`),
-  pinned commit.
-- Auth: Keycloak service account (`joczbox-operator`) in realm `hypershell`;
-  client id/secret from Secret `joczbox-operator-oidc` in `joczbox`.
-- Startup probe calls `FindGateway`; failure surfaces as
-  `GatewayReachable=False`, never a crash loop.
+- `github.com/openshift-online/hypershell/components/sdk-go` (REST client),
+  pinned in `go.mod`.
+- Auth: Keycloak service account in realm `hypershell`; client id/secret/issuer
+  from Secret `joczbox-operator-oidc` in the project namespace.
+- The client is constructed per call from the current token, so a renewal or a
+  base-URL change needs no mutable client state.

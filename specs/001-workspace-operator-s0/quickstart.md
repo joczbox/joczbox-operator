@@ -1,37 +1,63 @@
 # Quickstart — Read-only Workspace Operator (S0)
 
-Shadow-mode bring-up in the `joczbox` namespace. Nothing in these steps mutates
-the live workspace; the operator only reads and reports.
+Shadow-mode bring-up in the `joczbox` namespace. Nothing here mutates the live
+workspace; the operator only reads and reports.
 
 ## Prerequisites
 
-- OKD/OpenShift 4.x cluster with the hypershell-managed OpenShell gateway and a
-  live sandbox (`sandbox-1`).
-- Bootstrap objects applied (phase 1 YAML): Keycloak clients
-  `joczbox-operator` (service account) and `joczbox-relay` (public), groups
-  `joczbox-users`/`joczbox-admins`, hypershell gateway RoleBinding, Secret
-  `joczbox-operator-oidc`.
-- Go 1.26 for local builds.
+| Requirement | Why |
+|---|---|
+| OKD cluster with a hypershell-managed OpenShell gateway and a live sandbox (`sandbox-1`) | the subject the operator reports on |
+| `joczbox` namespace | the operator is contained to one namespace; it must match `--namespace` |
+| A pinned kubeconfig for this workspace | the shared `~/.kube/config` is machine-global; see the workspace `AGENTS.md` |
+| Secret `joczbox/joczbox-operator-oidc` | `client-id`, `client-secret`, `issuer`, `audience` for the platform and gateway; provisioned out of band, never created by the operator |
+| Gateway discoverable by the credential's identity | otherwise the platform API answers `401`; the service-account binding is a platform-team action |
+| Go 1.26 | local builds and tests |
+
+Phase-1 bootstrap objects (Keycloak clients/groups, hypershell gateway
+RoleBinding) are prerequisites owned outside this repository.
 
 ## Build and install the CRD
 
 ```sh
 cd <workspace>
 make generate manifests
-make install                       # CRD only, into the current cluster
+make install                    # CRD only; needs cluster-admin once
 ```
+
+`make install` is the only cluster-scoped step. `make deploy` applies namespaced
+objects only.
 
 ## Deploy the manager (read-only)
 
 ```sh
 make docker-build docker-push IMG=<registry>/joczbox/joczbox-operator:dev
-make deploy IMG=<registry>/joczbox/joczbox-operator:dev
+make deploy IMG=<registry>/joczbox/joczbox-operator:dev DEPLOY_NAMESPACE=joczbox
 kubectl -n joczbox rollout status deploy/joczbox-operator-controller-manager
 ```
 
-The manager starts with `--read-only=true` (the default in S0) and performs a
-startup probe: gateway lookup + health. A failure surfaces as
-`GatewayReachable=False`; it does not crash-loop.
+The rendered bundle is `Deployment`, `ServiceAccount`, `Role`, `RoleBinding` and
+the metrics `Service`, all in `joczbox`. Check it before applying:
+
+```sh
+kustomize build config/default | grep -E '^kind:'
+```
+
+Set the platform wiring through the Deployment args (the manager defaults are
+safe but point at nothing):
+
+```sh
+kubectl -n joczbox set env deploy/joczbox-operator-controller-manager \
+  JOCZBOX_GATEWAY=<gateway-name-or-namespace>
+kubectl -n joczbox patch deploy/joczbox-operator-controller-manager --type=json -p='[
+  {"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--hypershell-url=http://hypershell.example.com:8000"}
+]'
+```
+
+The manager starts with `--read-only=true` (the default) and does **not** block
+startup on the platform: the health endpoints answer immediately, adapters are
+resolved in the background with retry, and a failure surfaces as
+`GatewayReachable=False` rather than a crash loop or a delayed rollout.
 
 ## Adopt the live sandbox
 
@@ -48,46 +74,79 @@ spec:
 ```
 
 ```sh
-kubectl apply -f config/samples/workspace_joczbox.yaml
+kubectl apply -f config/samples/workspace_joczbox_adopt.yaml
 kubectl -n joczbox get jbws joczbox -o wide
 kubectl -n joczbox get jbws joczbox -o json | jq '.status'
 ```
 
-Expected: `phase: Ready`, `sandboxName: sandbox-1`, the gateway version and
-endpoint, the exposed service URL (port 15000), the policy version, and four
-conditions (`Valid`, `Deployed`, `Ready`, `GatewayReachable`) with
-`observedGeneration` set.
+Expected: `phase: Ready`, `sandboxName: sandbox-1`, the gateway namespace,
+endpoint and version, the policy version, and four conditions (`Valid`,
+`Deployed`, `Ready`, `GatewayReachable`) with `observedGeneration` set.
+
+`status.exposedServices` lists only what the gateway actually exposes. The
+current sandbox has no service exposure, so the list is legitimately empty until
+one exists; the operator reports it, it does not create it.
 
 ## Prove it is read-only
 
 ```sh
-# 1. RBAC has no write verbs beyond status
-kubectl -n joczbox get role joczbox-operator -o yaml | yq '.rules'
+ns=joczbox
+sa=system:serviceaccount:$ns:joczbox-operator-controller-manager
 
-# 2. Audit trail shows no writes except status
-oc adm policy who-can create joczbox.kieley.io --all-namespaces
+# 1. The Role is the whole permission surface: secrets get, workspaces
+#    get/list/watch, workspaces/status get/patch/update.
+kubectl -n $ns get role joczbox-operator-manager-role -o yaml
 
-# 3. Reconcile twice, status is identical
-kubectl -n joczbox get jbws joczbox -o json | jq '.status' > /tmp/status.1
+# 2. The service account holds nothing else, and nothing cluster-scoped.
+kubectl -n $ns auth can-i --list --as=$sa
+kubectl get clusterrole,clusterrolebinding -o name | grep -i joczbox || echo "none"
+
+# 3. Reconcile twice; the status is identical and the resourceVersion is unchanged.
+kubectl -n $ns get jbws joczbox -o json | jq -S '.status' > .opencode/tmp/status.1
+rv1=$(kubectl -n $ns get jbws joczbox -o jsonpath='{.metadata.resourceVersion}')
 sleep 65
-kubectl -n joczbox get jbws joczbox -o json | jq '.status' > /tmp/status.2
-diff /tmp/status.1 /tmp/status.2
+kubectl -n $ns get jbws joczbox -o json | jq -S '.status' > .opencode/tmp/status.2
+diff .opencode/tmp/status.1 .opencode/tmp/status.2
+echo "resourceVersion: $rv1 -> $(kubectl -n $ns get jbws joczbox -o jsonpath='{.metadata.resourceVersion}')"
+
+# 4. The audit trail (where collection is enabled) shows reads plus status writes only.
+oc adm node-logs --role=master --path=kube-apiserver/audit.log |
+  jq -r 'select(.user.username|test("joczbox-operator")) |
+         [.verb, .objectRef.resource, .objectRef.subresource] | @tsv' |
+  sort | uniq -c
 ```
 
 ## Test locally
 
 ```sh
-make test          # envtest + unit
-make lint          # golangci-lint
-hack/capture-golden.sh   # redacted fixtures from the live sandbox
-hack/parity-diff.sh      # normalised diff, must be empty
+make test          # envtest + unit tests, writes cover.out
+hack/coverage.sh   # ratchet against hack/coverage-baseline.txt
+make lint
+hack/no-secrets.sh
+```
+
+Live gateway compatibility spike (skipped without a gateway):
+
+```sh
+OPENSHELL_COMPAT_ENDPOINT=https://gw-openshell-<id>.gw.example.com \
+OPENSHELL_COMPAT_ISSUER=https://keycloak.example.com/realms/hypershell \
+OPENSHELL_COMPAT_CLIENT_ID=... \
+OPENSHELL_COMPAT_CLIENT_SECRET=... \
+go test ./internal/gateway -run TestLiveGatewayCompatibility -v
+```
+
+Golden capture and parity (needs a deployed workspace; see `docs/shadow-runbook.md`):
+
+```sh
+hack/capture-golden.sh --redact-hosts > test/fixtures/workspace-joczbox.golden.json
+hack/parity-diff.sh                       # must be empty
 ```
 
 ## Uninstall
 
 ```sh
-make undeploy
-make uninstall
+make undeploy     # namespaced objects only
+make uninstall    # CRD; cluster-admin. Treat as a data-safety event.
 ```
 
 Uninstalling removes only the operator and its CRD; the workspace, sandbox and

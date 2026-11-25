@@ -55,7 +55,7 @@ Single Go module at the repository root (kubebuilder v4): `main.go`, `api/`,
 - [x] T015 [P] Fakes for both adapters in `internal/{gateway,hypershell}/fake` (or SDK fake wrapper) used by unit and envtest
 - [x] T016 `main.go`: manager wiring, `--read-only` (default true), `--resync` (60s), probes, leader election off, startup probe calling `FindGateway`
 - [x] T017 [P] envtest suite `internal/controller/suite_test.go`: install CRDs, start manager, helpers for fake adapters
-- [x] T018 [P] RBAC markers: namespaced Role with read verbs only + status write; ClusterRole `resourceNames` for the gateway ConfigMap/Secret (fallback path)
+- [x] T018 [P] RBAC markers: a `Role` with `secrets` get, `workspaces` get/list/watch and `workspaces/status` get/patch/update. `hack/namespaced-rbac.sh` rewrites the generated ClusterRole and refuses cluster-scoped rules; the grpcroutes fallback and its ConfigMap/Secret grants were removed with decision Q1.
 
 **Checkpoint**: Manager starts with fakes, CRD installs, adapters unit-tested.
 
