@@ -87,9 +87,15 @@ spec:
                   properties:
                     name: { type: string }
                     namespace: { type: string }
+                    # endpoint is the platform's published address (grpcs://host:443);
+                    # address is the host:port the operator dials.
                     endpoint: { type: string }
+                    address: { type: string }
                     version: { type: string }
                     reachable: { type: boolean }
+                # url is the gateway's own service URL, reported verbatim; it may
+                # carry the gateway's internal port. The routed URL is a later
+                # increment's contract.
                 exposedServices:
                   type: array
                   items:
@@ -119,6 +125,7 @@ Notes:
 - `status.boundSpec` is intentionally omitted from this sketch: it is added in
   the same version but as an opaque object so the shape can evolve without a
   new version.
-- Validation uses OpenAPI schema rules (no webhook) for S0; CEL rules are added
-  where they express cross-field constraints (e.g. `sandbox.name` move
-  confirmation) once the types exist.
+- Validation uses OpenAPI schema rules (no webhook) for S0. The cross-field rule
+  for `sandbox.name` moves is enforced by the reconciler with the
+  `joczbox.kieley.io/confirm-move` annotation, not by CEL, because the decision
+  depends on the last validated generation rather than on the object alone.

@@ -42,7 +42,7 @@ report workspace state, never mutate. Later increments add writes.
 
 ## Conventions (from the reference operator)
 
-- kubebuilder v4 layout: root `main.go`, `api/<group>/<version>`, controller
+- kubebuilder v4 layout: `cmd/main.go`, `api/<group>/<version>`, controller
   package, `config/` kustomize, generated `bundle/` later.
 - Owner references set before create; `Owns()` watches per child; fixed apply
   order for owned resources.

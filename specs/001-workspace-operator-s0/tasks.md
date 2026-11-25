@@ -11,6 +11,11 @@
 comprise this increment; P2/P3 from the spec are later increments and are not
 tasked here.
 
+**Status (2026-11-25)**: every S0 task is complete. Two items are **deferred by
+decision** rather than open work — T012 (re-scoped into S4 credential
+provisioning) and T034 (events, until a consumer exists). They are recorded at
+the end of this file so the phases read as history, not a backlog.
+
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: Can run in parallel (different files, no dependencies)
@@ -19,8 +24,8 @@ tasked here.
 
 ## Path Conventions
 
-Single Go module at the repository root (kubebuilder v4): `main.go`, `api/`,
-`internal/`, `config/`, `hack/`, `test/`.
+Single Go module at the repository root (kubebuilder v4.16): `cmd/main.go`,
+`api/`, `internal/`, `config/`, `hack/`, `test/`.
 
 ---
 
@@ -49,7 +54,6 @@ Single Go module at the repository root (kubebuilder v4): `main.go`, `api/`,
 - [x] T009 [P] `internal/controller/status.go`: condition helpers (`SetStatusConditionWithGeneration`), phase derivation, `boundSpec` snapshot helpers
 - [x] T010 [P] `internal/hypershell/client.go`: interface + SDK client (base URL, service-account token, timeouts)
 - [x] T011 [P] `internal/hypershell/discovery.go`: `FindGateway` (name/namespace), fail closed on 0/>1, config override + grpcroutes fallback switch
-- [ ] T012 [P] `internal/hypershell/credentials.go`: `LoadCredential` implemented (read-only, redacted errors). `EnsureServiceAccount` is deferred to S4 (credential provisioning) because S0 must not write to the platform.
 - [x] T013 [P] `internal/gateway/gateway.go`: read-only interface (`Status`, `GetSandbox`, `ListSandboxes`, `ListServices`, `PolicyStatus`) and types
 - [x] T014 `internal/gateway/sdk.go`: SDK adapter, typed error mapping to the controller taxonomy, per-call timeout, no logging of credentials
 - [x] T015 [P] Fakes for both adapters in `internal/{gateway,hypershell}/fake` (or SDK fake wrapper) used by unit and envtest
@@ -89,7 +93,6 @@ status and conditions against a captured baseline twice.
 - [x] T031 [US1] Pinned-but-missing handling; never create a differently named sandbox
 - [x] T032 [US1] Idempotent status write: compare before update; no event noise on unchanged state
 - [x] T033 [US1] Resync `RequeueAfter` and `reconcile` annotation trigger
-- [ ] T034 [US1] Events on condition transitions only — **deferred by design**: S0 emits no events so the audit proof stays "status-only writes"; revisit once the shadow audit is recorded (see T048)
 
 **Checkpoint**: US1 demonstrable on the live sandbox with the shell untouched.
 
@@ -142,6 +145,24 @@ writes except status.
 - [x] T048 Record shadow results (SC-001…SC-006) in `specs/001-workspace-operator-s0/shadow-results.md`: five PASS with live evidence, SC-004 covered by envtest (not induced live), the platform bootstrap, and the six findings that changed the code (audience split, endpoint URL normalisation, admin-only health RPC, workspace membership, buildah `.dockerignore`, nil `ListOptions`).
 
 ---
+
+## Deferred by decision (carried forward, not open S0 work)
+
+- **T012 → S4 credential provisioning.** `LoadCredential`/`LoadCredentials` is
+  implemented and live (two grants, redacted errors). The second half,
+  `EnsureServiceAccount`, was too small a frame: the live run showed it is four
+  acts with different owners and privileges — create the platform client with the
+  `hypershell-api` audience, grant `gateway:viewer`, provision the gateway
+  service account and Secret, and grant gateway workspace membership. Two of the
+  four need an identity the operator must never hold. They are scripted in
+  `hack/bootstrap-platform.sh`; S4 turns that into a manifest plus rotation.
+
+- **T034 → events, when a consumer exists.** S0 emits no events, which keeps the
+  audit claim exactly "status-only writes" (SC-002). The only consumer today is
+  `kubectl describe`; the console and relay read status. Revisit when a component
+  consumes events: the change needs `events` create/patch in the project Role,
+  the recording-client test extended to allow exactly those writes, and the audit
+  wording updated to "status + events".
 
 ## Dependencies & Execution Order
 
