@@ -66,17 +66,20 @@ func readyGateway() *gateway.Fake {
 	}
 }
 
+// gatewayRecord is the platform record the reconciler starts with.
+var gatewayRecord = hypershell.Gateway{
+	ID:        "gw-1",
+	Name:      "openshell",
+	Namespace: "openshell-example",
+	Endpoint:  gatewayURL,
+	Version:   gatewayVersion,
+	Phase:     "Ready",
+}
+
 func newTestReconciler(gw gateway.Gateway) *WorkspaceReconciler {
 	reconciler := NewWorkspaceReconciler(k8sClient, k8sClient.Scheme())
-	reconciler.Gateway = gw
-	reconciler.Record = hypershell.Gateway{
-		ID:        "gw-1",
-		Name:      "openshell",
-		Namespace: "hypershell",
-		Endpoint:  gatewayURL,
-		Version:   gatewayVersion,
-		Phase:     "Ready",
-	}
+	reconciler.GatewayName = gatewayRecord.Name
+	reconciler.UseAdapters(nil, gw, gatewayRecord)
 	reconciler.Resync = time.Minute
 	return reconciler
 }
@@ -164,7 +167,7 @@ var _ = Describe("Workspace status (US1)", func() {
 		Expect(got.Status.SandboxName).To(Equal(adoptedSandbox))
 		Expect(got.Status.Gateway.Reachable).To(BeTrue())
 		Expect(got.Status.Gateway.Endpoint).To(Equal(gatewayURL))
-		Expect(got.Status.Gateway.Namespace).To(Equal("hypershell"))
+		Expect(got.Status.Gateway.Namespace).To(Equal(gatewayRecord.Namespace))
 		Expect(got.Status.Gateway.Version).To(Equal(gatewayVersion))
 		Expect(got.Status.PolicyVersion).To(Equal(uint32(12)))
 		Expect(got.Status.ExposedServices).To(HaveLen(1))

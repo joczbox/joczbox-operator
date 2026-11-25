@@ -15,15 +15,22 @@ limitations under the License.
 */
 
 // Package hypershell is the operator's only path to the platform API. It
-// resolves the gateway that hosts a workspace. It never returns credentials
-// in errors or logs.
+// resolves the gateway that hosts a workspace and mints a platform token on
+// demand, so re-discovery works after a gateway is reprovisioned. It never
+// returns credentials in errors or logs.
 package hypershell
 
 import (
 	"context"
 	"errors"
+	"fmt"
+	"time"
 
+	"github.com/ai-openshell/sdk-go/openshell/v1/oidc"
 	hsclient "github.com/openshift-online/hypershell/components/sdk-go/client"
+	hstypes "github.com/openshift-online/hypershell/components/sdk-go/types"
+
+	"github.com/joczbox/joczbox-operator/internal/token"
 )
 
 // Sentinel errors mapped by the controller onto conditions.
@@ -52,18 +59,25 @@ type Discovery interface {
 }
 
 // SDK is the platform-API-backed Discovery.
+//
+// The platform token is minted on demand from the credential and cached by a
+// renewing source; the REST client is constructed per call from the current
+// token. That makes a long-lived operator able to re-discover without a restart.
 type SDK struct {
-	client *hsclient.Client
+	baseURL string
+	tokens  *token.Source
 }
 
-// NewSDK builds a discovery client. token is a platform access token.
-func NewSDK(baseURL, token string) (*SDK, error) {
-	c, err := hsclient.NewClient(baseURL, token)
-	if err != nil {
-		return nil, errors.Join(ErrInvalid, err)
+// NewSDK builds a discovery client. The credential is used only to mint tokens.
+func NewSDK(baseURL string, cred Credential) (*SDK, error) {
+	if baseURL == "" || cred.Issuer == "" || cred.ClientID == "" || cred.ClientSecret == "" {
+		return nil, ErrInvalid
 	}
-	return &SDK{client: c}, nil
+	return &SDK{baseURL: baseURL, tokens: token.New(platformMint(cred), cred.ClientSecret)}, nil
 }
+
+// Invalidate drops the cached platform token so the next discovery mints one.
+func (s *SDK) Invalidate() { s.tokens.Invalidate() }
 
 // FindGateway lists gateway records and requires exactly one match by name or
 // namespace.
@@ -72,9 +86,21 @@ func (s *SDK) FindGateway(ctx context.Context, nameOrNamespace string) (Gateway,
 		return Gateway{}, ErrInvalid
 	}
 
+	platformToken, err := s.tokens.Token(ctx)
+	if err != nil {
+		return Gateway{}, fmt.Errorf("%w: %s", ErrUnauthenticated, err)
+	}
+
+	client, err := hsclient.NewClient(s.baseURL, platformToken)
+	if err != nil {
+		return Gateway{}, errors.Join(ErrInvalid, err)
+	}
+
 	var matches []Gateway
 	seen := map[string]struct{}{}
-	it := s.client.Gateways().ListAll(ctx, nil)
+	// ListAll dereferences its options unconditionally; nil panics. Pass an
+	// empty value rather than relying on the SDK's tolerance.
+	it := client.Gateways().ListAll(ctx, &hstypes.ListOptions{})
 	for it.Next() {
 		g := it.Item()
 		if g.Name != nameOrNamespace && g.Namespace != nameOrNamespace {
@@ -108,5 +134,23 @@ func (s *SDK) FindGateway(ctx context.Context, nameOrNamespace string) (Gateway,
 		return matches[0], nil
 	default:
 		return Gateway{}, ErrAmbiguous
+	}
+}
+
+// platformMint exchanges the platform credential for an access token. Failures
+// carry no secret: the token source redacts the client secret before returning.
+func platformMint(cred Credential) token.MintFunc {
+	return func(ctx context.Context) (string, time.Time, error) {
+		accessToken, err := oidc.ClientCredentials(ctx,
+			oidc.WithIssuer(cred.Issuer),
+			oidc.WithClientID(cred.ClientID),
+			oidc.WithClientSecret(cred.ClientSecret),
+			oidc.WithAudience(cred.Audience),
+			oidc.WithInMemory(),
+		)
+		if err != nil {
+			return "", time.Time{}, err
+		}
+		return accessToken.AccessToken, accessToken.Expiry, nil
 	}
 }

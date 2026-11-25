@@ -21,6 +21,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -59,5 +60,71 @@ func TestBuildFailsClosed(t *testing.T) {
 				t.Fatalf("error leaks a credential key name: %v", err)
 			}
 		})
+	}
+}
+
+// TestResolveWithRetryRetriesUntilReady covers the non-blocking startup path:
+// failures are reported and retried with growing backoff, then the adapters are
+// handed over exactly once.
+func TestResolveWithRetryRetriesUntilReady(t *testing.T) {
+	attempts := 0
+	var delays []time.Duration
+	want := &Adapters{}
+	var ready *Adapters
+
+	ResolveWithRetry(context.Background(),
+		func(context.Context) (*Adapters, error) {
+			attempts++
+			if attempts < 3 {
+				return nil, errors.New("platform unavailable")
+			}
+			return want, nil
+		},
+		func(adapters *Adapters) { ready = adapters },
+		func(_ error, delay time.Duration) { delays = append(delays, delay) },
+		Retry{Initial: time.Millisecond, Max: 5 * time.Millisecond},
+	)
+
+	if ready != want {
+		t.Fatalf("onReady received %p, want %p", ready, want)
+	}
+	if attempts != 3 {
+		t.Fatalf("attempts = %d, want 3", attempts)
+	}
+	if len(delays) != 2 || delays[0] != time.Millisecond || delays[1] != 2*time.Millisecond {
+		t.Fatalf("delays = %v, want 1ms then 2ms", delays)
+	}
+}
+
+// TestResolveWithRetryStopsOnCancel asserts a cancelled manager stops the loop
+// instead of retrying into a dead process.
+func TestResolveWithRetryStopsOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	calls := 0
+	ResolveWithRetry(ctx,
+		func(context.Context) (*Adapters, error) {
+			calls++
+			return nil, errors.New("platform unavailable")
+		},
+		nil, nil,
+		Retry{Initial: time.Millisecond},
+	)
+
+	if calls != 1 {
+		t.Fatalf("calls = %d, want 1: cancellation must stop the loop", calls)
+	}
+}
+
+func TestRetryDefaults(t *testing.T) {
+	initial, maxWait := Retry{}.normalized()
+	if initial != 2*time.Second || maxWait != 60*time.Second {
+		t.Fatalf("defaults = %v/%v, want 2s/60s", initial, maxWait)
+	}
+
+	initial, maxWait = Retry{Initial: 5 * time.Second, Max: time.Second}.normalized()
+	if initial != 5*time.Second || maxWait != 60*time.Second {
+		t.Fatalf("max below initial = %v/%v, want 5s/60s", initial, maxWait)
 	}
 }

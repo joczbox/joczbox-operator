@@ -76,6 +76,13 @@ type PolicyStatus struct {
 	Loaded  bool
 }
 
+// Retargeter is implemented by adapters whose endpoint changes when the platform
+// reprovisions the gateway. It is deliberately separate from Gateway so the
+// read-only surface stays minimal and a retarget never looks like a write.
+type Retargeter interface {
+	Retarget(endpoint string) error
+}
+
 // Gateway is the read-only surface used by S0. It intentionally has no
 // create/update/delete methods.
 type Gateway interface {

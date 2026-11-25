@@ -36,8 +36,11 @@ kubectl -n joczbox get pvc,svc -o yaml          > .opencode/tmp/shadow/storage-b
 kubectl -n openshell get httproute -o yaml      > .opencode/tmp/shadow/routes-before.yaml
 ```
 
-Record the gateway's own view (name, phase, policy version) from the CLI or the
-capture script in `hack/capture-golden.sh` once it exists (T042).
+Record the reported state as the golden fixture:
+
+```sh
+hack/capture-golden.sh --redact-hosts > test/fixtures/workspace-joczbox.golden.json
+```
 
 ## 2. Deploy in shadow mode
 
@@ -77,6 +80,7 @@ kubectl -n joczbox get jbws joczbox -o yaml
 | Gateway version | `... -o jsonpath='{.status.gateway.version}'` | the live gateway version |
 | All conditions true | `... -o jsonpath='{.status.conditions[*].type} {.status.conditions[*].status}'` | four types, all `True` |
 | Idempotent | read `metadata.resourceVersion`, wait 2 min, read again | unchanged between resyncs |
+| Parity | `hack/parity-diff.sh` | identical to the captured fixture |
 | No writes | `kubectl -n joczbox get events --field-selector involvedObject.name=joczbox` | no events from the operator |
 | Contained | `kubectl auth can-i --list --as=system:serviceaccount:joczbox:<sa>` | namespaced only; no cluster-scoped verb |
 | Nothing changed | repeat the section 1 captures | identical to the baseline |

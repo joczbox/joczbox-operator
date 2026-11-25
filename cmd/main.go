@@ -219,33 +219,43 @@ func main() {
 		os.Exit(1)
 	}
 
-	var adapters *wiring.Adapters
+	mgrCtx := ctrl.SetupSignalHandler()
+
+	reconciler := controller.NewWorkspaceReconciler(mgr.GetClient(), mgr.GetScheme())
+	reconciler.GatewayName = gatewayName
+	reconciler.Resync = resync
+	reconciler.CredentialRef = parseNamespacedName(credentialSecret)
+
 	if hypershellURL != "" && gatewayName != "" {
-		buildCtx, buildCancel := context.WithTimeout(context.Background(), 45*time.Second)
-		a, err := wiring.Build(buildCtx, mgr.GetClient(), wiring.Config{
+		cfg := wiring.Config{
 			HypershellURL: hypershellURL,
-			CredentialRef: parseNamespacedName(credentialSecret),
+			CredentialRef: reconciler.CredentialRef,
 			GatewayName:   gatewayName,
-		})
-		buildCancel()
-		if err != nil {
-			setupLog.Error(err, "external adapters unavailable; workspace status will report GatewayReachable=False", "gateway", gatewayName)
-		} else {
-			adapters = a
-			setupLog.Info("external adapters ready", "gateway", a.Record.Name, "namespace", a.Record.Namespace, "version", a.Record.Version)
 		}
+		// Resolve in the background. Startup must not wait for the platform: the
+		// health endpoints answer immediately, and an unavailable platform shows
+		// up as GatewayReachable=False instead of a delayed rollout. The API
+		// reader is uncached on purpose — the manager cache is not running yet.
+		go wiring.ResolveWithRetry(mgrCtx,
+			func(ctx context.Context) (*wiring.Adapters, error) {
+				return wiring.Build(ctx, mgr.GetAPIReader(), cfg)
+			},
+			func(a *wiring.Adapters) {
+				reconciler.UseAdapters(a.Discovery, a.Gateway, a.Record)
+				setupLog.Info("external adapters ready",
+					"gateway", a.Record.Name, "namespace", a.Record.Namespace, "version", a.Record.Version)
+			},
+			func(buildErr error, delay time.Duration) {
+				setupLog.Error(buildErr,
+					"external adapters unavailable; workspace status reports GatewayReachable=False",
+					"gateway", gatewayName, "retry-in", delay.String())
+			},
+			wiring.Retry{Initial: 2 * time.Second, Max: 60 * time.Second},
+		)
 	} else {
 		setupLog.Info("external adapters disabled (set --hypershell-url and --gateway-name)")
 	}
 
-	reconciler := controller.NewWorkspaceReconciler(mgr.GetClient(), mgr.GetScheme())
-	reconciler.Resync = resync
-	reconciler.CredentialRef = parseNamespacedName(credentialSecret)
-	if adapters != nil {
-		reconciler.Discovery = adapters.Discovery
-		reconciler.Gateway = adapters.Gateway
-		reconciler.Record = adapters.Record
-	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "workspace")
 		os.Exit(1)
@@ -262,7 +272,7 @@ func main() {
 	}
 
 	setupLog.Info("Starting manager", "namespace", namespace, "read-only", readOnly)
-	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
+	if err := mgr.Start(mgrCtx); err != nil {
 		setupLog.Error(err, "Failed to run manager")
 		os.Exit(1)
 	}

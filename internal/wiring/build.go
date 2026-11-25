@@ -15,8 +15,8 @@ limitations under the License.
 */
 
 // Package wiring constructs the external adapters for the manager. It is the
-// only place that knows how a credential becomes a gateway client, keeping the
-// controller package free of SDK imports.
+// only place that knows how a credential becomes a platform and gateway client,
+// keeping the controller package free of SDK imports.
 package wiring
 
 import (
@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ai-openshell/sdk-go/openshell/v1/oidc"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -40,7 +39,7 @@ type Config struct {
 	CredentialRef types.NamespacedName
 	// GatewayName is the platform Gateway name (or namespace) to resolve.
 	GatewayName string
-	// Timeout bounds credential minting and discovery.
+	// Timeout bounds one build attempt.
 	Timeout time.Duration
 }
 
@@ -48,16 +47,16 @@ type Config struct {
 type Adapters struct {
 	Discovery hypershell.Discovery
 	Gateway   gateway.Gateway
-	// Gateway record resolved at startup (namespace, endpoint, version).
+	// Record is the gateway record resolved by this build.
 	Record hypershell.Gateway
 }
 
-// Build loads the credential, mints a platform token, resolves the gateway and
-// constructs the OpenShell adapter.
+// Build loads the credential, resolves the gateway and constructs the OpenShell
+// adapter.
 //
-// The platform token is minted once at startup. Periodic renewal is part of the
-// credential increment; S0 only performs startup discovery and per-reconcile
-// reads through the OpenShell adapter (which renews in memory).
+// Both clients mint their bearer tokens on demand from a renewing source, so a
+// long-lived operator keeps working across token expiry and can be re-resolved
+// after the gateway is reprovisioned.
 func Build(ctx context.Context, reader client.Reader, cfg Config) (*Adapters, error) {
 	if cfg.HypershellURL == "" {
 		return nil, fmt.Errorf("hypershell URL is empty")
@@ -77,18 +76,7 @@ func Build(ctx context.Context, reader client.Reader, cfg Config) (*Adapters, er
 		return nil, fmt.Errorf("load credential %s: %w", cfg.CredentialRef, err)
 	}
 
-	token, err := oidc.ClientCredentials(ctx,
-		oidc.WithIssuer(cred.Issuer),
-		oidc.WithClientID(cred.ClientID),
-		oidc.WithClientSecret(cred.ClientSecret),
-		oidc.WithAudience(cred.Audience),
-		oidc.WithInMemory(),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("mint platform token: %w", err)
-	}
-
-	discovery, err := hypershell.NewSDK(cfg.HypershellURL, token.AccessToken)
+	discovery, err := hypershell.NewSDK(cfg.HypershellURL, cred)
 	if err != nil {
 		return nil, fmt.Errorf("platform client: %w", err)
 	}
@@ -111,4 +99,69 @@ func Build(ctx context.Context, reader client.Reader, cfg Config) (*Adapters, er
 	}
 
 	return &Adapters{Discovery: discovery, Gateway: gw, Record: record}, nil
+}
+
+// Retry controls the background resolution loop.
+type Retry struct {
+	// Initial is the first wait after a failure (default 2s).
+	Initial time.Duration
+	// Max caps the wait (default 60s).
+	Max time.Duration
+}
+
+func (r Retry) normalized() (time.Duration, time.Duration) {
+	initial := r.Initial
+	if initial <= 0 {
+		initial = 2 * time.Second
+	}
+	maxWait := r.Max
+	if maxWait < initial {
+		maxWait = 60 * time.Second
+	}
+	return initial, maxWait
+}
+
+// ResolveWithRetry builds the adapters until it succeeds, then hands them to
+// onReady and returns. It is meant to run in a goroutine: startup must never
+// wait for the platform, so the health endpoints answer immediately and a
+// failure is reported as a condition instead of a delayed rollout.
+//
+// build must be safe to call repeatedly; onReady is called exactly once, on the
+// goroutine that runs this loop.
+func ResolveWithRetry(
+	ctx context.Context,
+	build func(context.Context) (*Adapters, error),
+	onReady func(*Adapters),
+	onFailure func(error, time.Duration),
+	retry Retry,
+) {
+	initial, maxWait := retry.normalized()
+	delay := initial
+
+	for {
+		adapters, err := build(ctx)
+		if err == nil {
+			if onReady != nil {
+				onReady(adapters)
+			}
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if onFailure != nil {
+			onFailure(err, delay)
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+
+		delay *= 2
+		if delay > maxWait {
+			delay = maxWait
+		}
+	}
 }

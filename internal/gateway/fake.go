@@ -20,6 +20,11 @@ import "context"
 
 // Fake is an in-memory Gateway for unit and envtest use.
 type Fake struct {
+	// Endpoint and Retargets record re-discovery: the controller must retarget
+	// the adapter when the platform reports a new gateway address.
+	Endpoint  string
+	Retargets []string
+
 	StatusFn        func(ctx context.Context) (Status, error)
 	GetSandboxFn    func(ctx context.Context, name string) (Sandbox, error)
 	ListSandboxesFn func(ctx context.Context) ([]Sandbox, error)
@@ -60,4 +65,14 @@ func (f *Fake) PolicyStatus(ctx context.Context, sandbox string) (PolicyStatus, 
 		return f.PolicyStatusFn(ctx, sandbox)
 	}
 	return PolicyStatus{}, nil
+}
+
+// Retarget implements Retargeter.
+func (f *Fake) Retarget(endpoint string) error {
+	if endpoint == "" {
+		return ErrInvalid
+	}
+	f.Endpoint = endpoint
+	f.Retargets = append(f.Retargets, endpoint)
+	return nil
 }

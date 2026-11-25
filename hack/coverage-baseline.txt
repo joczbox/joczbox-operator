@@ -4,10 +4,14 @@
 # classification branch is covered by internal/gateway/sdk_test.go, which is the
 # 100% requirement for the taxonomy rather than a package percentage.
 #
-# Packages absent from this file have no floor. cmd is listed for its one
-# decision (the containment namespace); api/v1alpha1 is generated deepcopy only.
-internal/controller 80
-internal/gateway 40
-internal/wiring 47
+# internal/gateway dropped when credential renewal moved to internal/token; the
+# floor was re-based for the move, then raised again with the retarget tests.
+# The SDK read methods need a live server and are covered by the compatibility
+# spike, not by unit tests.
+internal/controller 83
+internal/gateway 44
+internal/hypershell 60
+internal/token 95
+internal/wiring 72
 cmd 4
 test/guardrails 0

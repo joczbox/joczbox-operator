@@ -20,9 +20,10 @@ import "context"
 
 // FakeDiscovery is an in-memory Discovery for tests.
 type FakeDiscovery struct {
-	Gateway Gateway
-	Err     error
-	Calls   int
+	Gateway     Gateway
+	Err         error
+	Calls       int
+	Invalidated bool
 }
 
 func (f *FakeDiscovery) FindGateway(_ context.Context, _ string) (Gateway, error) {
@@ -32,3 +33,6 @@ func (f *FakeDiscovery) FindGateway(_ context.Context, _ string) (Gateway, error
 	}
 	return f.Gateway, nil
 }
+
+// Invalidate records that the cached platform token was dropped.
+func (f *FakeDiscovery) Invalidate() { f.Invalidated = true }

@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	osdk "github.com/ai-openshell/sdk-go/openshell/v1"
@@ -38,9 +39,15 @@ type SDKConfig struct {
 }
 
 // SDK adapts ai-openshell/sdk-go to the read-only Gateway interface.
+//
+// The client is replaceable so a reprovisioned gateway can be followed without a
+// restart: Retarget rebuilds it for the new endpoint, keeping the credential.
 type SDK struct {
-	client *osdk.Client
-	auth   *Auth
+	mu       sync.RWMutex
+	client   *osdk.Client
+	auth     *Auth
+	endpoint string
+	timeout  time.Duration
 }
 
 // NewSDK builds the adapter with a renewing in-memory client-credentials
@@ -72,13 +79,54 @@ func NewSDK(cfg SDKConfig) (*SDK, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: gateway client", ErrInvalid)
 	}
-	return &SDK{client: client, auth: auth}, nil
+	return &SDK{client: client, auth: auth, endpoint: cfg.Endpoint, timeout: timeout}, nil
+}
+
+// Retarget rebuilds the client for a new endpoint. It is a no-op when the
+// endpoint is unchanged, so a periodic re-discovery costs nothing.
+func (s *SDK) Retarget(endpoint string) error {
+	if endpoint == "" {
+		return ErrInvalid
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if endpoint == s.endpoint && s.client != nil {
+		return nil
+	}
+
+	client, err := osdk.NewClient(osdk.Config{
+		Address: endpoint,
+		Auth:    s.auth,
+		Timeout: s.timeout,
+	})
+	if err != nil {
+		return fmt.Errorf("%w: gateway client", ErrInvalid)
+	}
+	s.client = client
+	s.endpoint = endpoint
+	return nil
+}
+
+// Endpoint reports the gateway address the adapter currently uses.
+func (s *SDK) Endpoint() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.endpoint
+}
+
+// clientSnapshot returns the current client; a concurrent Retarget swaps it
+// without disturbing an in-flight call.
+func (s *SDK) clientSnapshot() *osdk.Client {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.client
 }
 
 // Status reports gateway version and reachability.
 func (s *SDK) Status(ctx context.Context) (Status, error) {
 	return observed("Status", func() (Status, error) {
-		info, err := s.client.Health().GetGatewayInfo(ctx)
+		info, err := s.clientSnapshot().Health().GetGatewayInfo(ctx)
 		if err != nil {
 			return Status{}, s.fail(err)
 		}
@@ -89,7 +137,7 @@ func (s *SDK) Status(ctx context.Context) (Status, error) {
 // GetSandbox reads one sandbox.
 func (s *SDK) GetSandbox(ctx context.Context, name string) (Sandbox, error) {
 	return observed("GetSandbox", func() (Sandbox, error) {
-		sb, err := s.client.Sandboxes().Get(ctx, Workspace, name)
+		sb, err := s.clientSnapshot().Sandboxes().Get(ctx, Workspace, name)
 		if err != nil {
 			return Sandbox{}, s.fail(err)
 		}
@@ -100,7 +148,7 @@ func (s *SDK) GetSandbox(ctx context.Context, name string) (Sandbox, error) {
 // ListSandboxes lists sandboxes in the workspace.
 func (s *SDK) ListSandboxes(ctx context.Context) ([]Sandbox, error) {
 	return observed("ListSandboxes", func() ([]Sandbox, error) {
-		list, err := s.client.Sandboxes().ListAll(ctx, Workspace)
+		list, err := s.clientSnapshot().Sandboxes().ListAll(ctx, Workspace)
 		if err != nil {
 			return nil, s.fail(err)
 		}
@@ -118,7 +166,7 @@ func (s *SDK) ListSandboxes(ctx context.Context) ([]Sandbox, error) {
 // ListServices lists exposed services for a sandbox.
 func (s *SDK) ListServices(ctx context.Context, sandbox string) ([]Service, error) {
 	return observed("ListServices", func() ([]Service, error) {
-		list, err := s.client.Services().ListAll(ctx, Workspace, sandbox)
+		list, err := s.clientSnapshot().Services().ListAll(ctx, Workspace, sandbox)
 		if err != nil {
 			return nil, s.fail(err)
 		}
@@ -141,7 +189,7 @@ func (s *SDK) ListServices(ctx context.Context, sandbox string) ([]Service, erro
 // PolicyStatus reads the loaded policy revision.
 func (s *SDK) PolicyStatus(ctx context.Context, sandbox string) (PolicyStatus, error) {
 	return observed("PolicyStatus", func() (PolicyStatus, error) {
-		st, err := s.client.Policy().GetStatus(ctx, Workspace, sandbox)
+		st, err := s.clientSnapshot().Policy().GetStatus(ctx, Workspace, sandbox)
 		if err != nil {
 			return PolicyStatus{}, s.fail(err)
 		}

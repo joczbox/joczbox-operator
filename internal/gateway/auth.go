@@ -19,16 +19,12 @@ package gateway
 import (
 	"context"
 	"fmt"
-	"strings"
-	"sync"
 	"time"
 
 	"github.com/ai-openshell/sdk-go/openshell/v1/oidc"
-)
 
-// credentialLeeway renews a token this long before it expires so an in-flight
-// request never uses a token that expires mid-call.
-const credentialLeeway = 30 * time.Second
+	"github.com/joczbox/joczbox-operator/internal/token"
+)
 
 // Credential is an OIDC client-credentials grant for the gateway. Values are
 // held in memory only and never logged.
@@ -39,29 +35,14 @@ type Credential struct {
 	Audience     string
 }
 
-// MintFunc exchanges the credential for an access token and its expiry.
-type MintFunc func(ctx context.Context) (token string, expiry time.Time, err error)
-
-// Auth is the renewing OIDC client-credentials provider handed to the SDK.
+// Auth adapts the shared renewing token source to the SDK's AuthProvider.
 //
 // It caches the access token and mints a new one once the cached token is
-// within credentialLeeway of expiry — or immediately, when Invalidate reports
+// within the source's leeway of expiry — or immediately, when Invalidate reports
 // that the server rejected a token which still looked valid (revocation, clock
-// skew, or a rotated secret). A token minted without an expiry is renewed on
-// every use rather than trusted indefinitely.
-//
-// Minting happens under the lock: S0 reconciles serially with a single worker,
-// so serialising token exchange is simpler and safer than a second
-// concurrency mechanism.
+// skew, or a rotated secret).
 type Auth struct {
-	mu     sync.Mutex
-	mint   MintFunc
-	now    func() time.Time
-	leeway time.Duration
-	token  string
-	expiry time.Time
-	// redact lists values that must never appear in an error message.
-	redact []string
+	source *token.Source
 }
 
 // NewAuth builds the provider from a gateway credential.
@@ -74,22 +55,18 @@ func NewAuth(cred Credential) (*Auth, error) {
 
 // newAuth builds the provider around an injectable mint function. The secret,
 // when present, is redacted from every error this provider returns.
-func newAuth(mint MintFunc, secret string) *Auth {
-	auth := &Auth{mint: mint, now: time.Now, leeway: credentialLeeway}
-	if secret != "" {
-		auth.redact = []string{secret}
-	}
-	return auth
+func newAuth(mint token.MintFunc, secret string) *Auth {
+	return &Auth{source: token.New(mint, secret)}
 }
 
 // GetRequestMetadata implements the SDK's AuthProvider interface. The only
 // value it ever returns is the bearer token.
 func (a *Auth) GetRequestMetadata(ctx context.Context, _ ...string) (map[string]string, error) {
-	token, err := a.AccessToken(ctx)
+	accessToken, err := a.AccessToken(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]string{"authorization": "Bearer " + token}, nil
+	return map[string]string{"authorization": "Bearer " + accessToken}, nil
 }
 
 // RequireTransportSecurity implements the SDK's AuthProvider interface.
@@ -100,40 +77,21 @@ func (*Auth) String() string { return "gateway.Auth" }
 // AccessToken returns a valid access token, minting one when the cache is
 // empty, expiring, or was invalidated.
 func (a *Auth) AccessToken(ctx context.Context) (string, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-
-	if a.token != "" && a.now().Add(a.leeway).Before(a.expiry) {
-		return a.token, nil
-	}
-
-	token, expiry, err := a.mint(ctx)
+	accessToken, err := a.source.Token(ctx)
 	if err != nil {
-		// The cause is not wrapped: an exchange error can quote the request,
-		// and only a redacted message may leave this package.
-		return "", fmt.Errorf("%w: token exchange failed: %s", ErrUnauthenticated, scrub(err.Error(), a.redact...))
+		return "", fmt.Errorf("%w: %s", ErrUnauthenticated, err)
 	}
-	if token == "" {
-		return "", fmt.Errorf("%w: token exchange returned an empty token", ErrUnauthenticated)
-	}
-	a.token = token
-	a.expiry = expiry
-	return token, nil
+	return accessToken, nil
 }
 
 // Invalidate drops the cached token so the next call mints a new one.
-func (a *Auth) Invalidate() {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.token = ""
-	a.expiry = time.Time{}
-}
+func (a *Auth) Invalidate() { a.source.Invalidate() }
 
-// defaultMint exchanges client credentials through the SDK. Failures are
-// scrubbed of the client secret before they leave this closure.
-func defaultMint(cred Credential) MintFunc {
+// defaultMint exchanges client credentials through the SDK. Failure messages are
+// redacted by the token source before they leave it.
+func defaultMint(cred Credential) token.MintFunc {
 	return func(ctx context.Context) (string, time.Time, error) {
-		token, err := oidc.ClientCredentials(ctx,
+		accessToken, err := oidc.ClientCredentials(ctx,
 			oidc.WithIssuer(cred.Issuer),
 			oidc.WithClientID(cred.ClientID),
 			oidc.WithClientSecret(cred.ClientSecret),
@@ -143,21 +101,6 @@ func defaultMint(cred Credential) MintFunc {
 		if err != nil {
 			return "", time.Time{}, err
 		}
-		return token.AccessToken, token.Expiry, nil
+		return accessToken.AccessToken, accessToken.Expiry, nil
 	}
-}
-
-// scrub removes secret values from a message. Empty values are skipped so a
-// misconfigured credential cannot rewrite the whole message.
-func scrub(message string, secrets ...string) string {
-	for _, secret := range secrets {
-		if secret == "" {
-			continue
-		}
-		message = strings.ReplaceAll(message, secret, "[redacted]")
-	}
-	if message == "" {
-		return "[redacted]"
-	}
-	return message
 }

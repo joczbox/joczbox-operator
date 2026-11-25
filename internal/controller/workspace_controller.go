@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -45,6 +46,11 @@ const (
 	// authRetryDelay bounds how long a rejected credential waits before the
 	// next attempt mints a new one.
 	authRetryDelay = 30 * time.Second
+	// defaultResolveInterval is how often the gateway record is re-read even
+	// while reads succeed.
+	defaultResolveInterval = 5 * time.Minute
+	// defaultMinResolveInterval bounds failure-driven re-discovery.
+	defaultMinResolveInterval = 5 * time.Second
 
 	// Sandbox phases reported by the gateway that map to a stopped workspace.
 	sandboxPhaseReady      = "Ready"
@@ -60,6 +66,12 @@ const (
 // with writes enabled. S0 has exactly one write: its own status subresource.
 var ErrWriteModeUnsupported = errors.New("S0 is read-only: --read-only=false is not supported")
 
+// errNoDiscovery and errNoGatewayName describe an unusable re-discovery setup.
+var (
+	errNoDiscovery   = errors.New("platform discovery is not configured")
+	errNoGatewayName = errors.New("gateway name is not configured")
+)
+
 // CheckReadOnlyMode rejects a request to enable writes. Startup calls it so an
 // operator built for S0 can never be reconfigured into a writer.
 func CheckReadOnlyMode(readOnly bool) error {
@@ -70,18 +82,22 @@ func CheckReadOnlyMode(readOnly bool) error {
 }
 
 // WorkspaceReconciler reports the observed state of a Workspace. It reads the
-// platform gateway and the agent-sandbox CR and writes nothing but the status
-// subresource of the Workspace itself.
+// platform gateway and writes nothing but the status subresource of the
+// Workspace itself.
 type WorkspaceReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
 
-	// Discovery resolves the platform gateway record; Record is the record
-	// resolved at startup.
-	Discovery hypershell.Discovery
-	Record    hypershell.Gateway
-	// Gateway is the read-only OpenShell surface.
-	Gateway gateway.Gateway
+	// GatewayName is the platform Gateway name (or namespace) that re-discovery
+	// asks for. It is what keeps the operator following a reprovisioned gateway.
+	GatewayName string
+	// ResolveInterval re-reads the gateway record even while reads succeed
+	// (default 5m). A reprovisioned gateway usually surfaces as a read failure
+	// first, which triggers an immediate refresh.
+	ResolveInterval time.Duration
+	// MinResolveInterval bounds how often a failure may trigger re-discovery
+	// (default 5s), so an outage cannot hammer the platform API.
+	MinResolveInterval time.Duration
 
 	// ReadOnly must be set. A false value stops the reconciler.
 	ReadOnly bool
@@ -90,16 +106,139 @@ type WorkspaceReconciler struct {
 	// CredentialRef names the Secret holding the platform credential. It is
 	// used by startup wiring, not by a reconcile.
 	CredentialRef types.NamespacedName
+
+	// platformMu guards the adapters: they may arrive after startup, and the
+	// gateway record changes when the gateway is reprovisioned.
+	platformMu  sync.RWMutex
+	discovery   hypershell.Discovery
+	gateway     gateway.Gateway
+	record      hypershell.Gateway
+	resolvedAt  time.Time
+	lastResolve time.Time
+	refresh     bool
 }
 
 // NewWorkspaceReconciler builds a reconciler in read-only mode with the
-// default resync. Callers add adapters and the resolved gateway record.
+// default resync. Callers install the platform adapters with UseAdapters.
 func NewWorkspaceReconciler(c client.Client, scheme *runtime.Scheme) *WorkspaceReconciler {
 	return &WorkspaceReconciler{
-		Client:   c,
-		Scheme:   scheme,
-		ReadOnly: true,
-		Resync:   defaultResync,
+		Client:             c,
+		Scheme:             scheme,
+		ReadOnly:           true,
+		Resync:             defaultResync,
+		ResolveInterval:    defaultResolveInterval,
+		MinResolveInterval: defaultMinResolveInterval,
+	}
+}
+
+// UseAdapters installs the platform clients and the record they resolve. Startup
+// calls it from a background resolver, so the manager never waits for the
+// platform.
+func (r *WorkspaceReconciler) UseAdapters(discovery hypershell.Discovery, gw gateway.Gateway, record hypershell.Gateway) {
+	r.platformMu.Lock()
+	defer r.platformMu.Unlock()
+	if discovery != nil {
+		r.discovery = discovery
+	}
+	if gw != nil {
+		r.gateway = gw
+	}
+	r.record = record
+	r.resolvedAt = time.Now()
+	r.refresh = false
+}
+
+// adapters returns a consistent snapshot of the platform clients.
+func (r *WorkspaceReconciler) adapters() (hypershell.Discovery, gateway.Gateway, hypershell.Gateway) {
+	r.platformMu.RLock()
+	defer r.platformMu.RUnlock()
+	return r.discovery, r.gateway, r.record
+}
+
+// requestRefresh asks the next reconcile to re-resolve the gateway record.
+func (r *WorkspaceReconciler) requestRefresh() {
+	r.platformMu.Lock()
+	defer r.platformMu.Unlock()
+	r.refresh = true
+}
+
+// shouldRefresh reports whether the record is missing, stale, or was marked
+// dirty by a failed read.
+func (r *WorkspaceReconciler) shouldRefresh() bool {
+	r.platformMu.RLock()
+	defer r.platformMu.RUnlock()
+	if r.gateway == nil || r.record.Endpoint == "" || r.refresh {
+		return true
+	}
+	interval := r.ResolveInterval
+	if interval <= 0 {
+		interval = defaultResolveInterval
+	}
+	return !r.resolvedAt.IsZero() && time.Since(r.resolvedAt) >= interval
+}
+
+// refreshGateway re-resolves the gateway record and retargets the client when
+// the endpoint moved. It is best effort: a failure leaves the previous record in
+// place and is reported by the next read.
+func (r *WorkspaceReconciler) refreshGateway(ctx context.Context) error {
+	minInterval := r.MinResolveInterval
+	if minInterval <= 0 {
+		minInterval = defaultMinResolveInterval
+	}
+
+	r.platformMu.Lock()
+	if !r.lastResolve.IsZero() && time.Since(r.lastResolve) < minInterval {
+		r.platformMu.Unlock()
+		return nil
+	}
+	r.lastResolve = time.Now()
+	discovery, gw, previous := r.discovery, r.gateway, r.record
+	r.platformMu.Unlock()
+
+	if discovery == nil {
+		return errNoDiscovery
+	}
+	name := firstNonEmpty(r.GatewayName, previous.Name)
+	if name == "" {
+		return errNoGatewayName
+	}
+
+	record, err := discovery.FindGateway(ctx, name)
+	if err != nil {
+		// A rejected platform token must not be replayed: drop it so the next
+		// attempt mints a new one.
+		if errors.Is(err, hypershell.ErrUnauthenticated) {
+			if invalidator, ok := discovery.(interface{ Invalidate() }); ok {
+				invalidator.Invalidate()
+			}
+		}
+		return err
+	}
+
+	if gw != nil && record.Endpoint != "" {
+		if retargeter, ok := gw.(gateway.Retargeter); ok {
+			if err := retargeter.Retarget(record.Endpoint); err != nil {
+				return err
+			}
+		}
+	}
+
+	r.platformMu.Lock()
+	r.record = record
+	r.resolvedAt = time.Now()
+	r.refresh = false
+	r.platformMu.Unlock()
+	return nil
+}
+
+// maybeRefresh re-resolves the gateway record when it is missing, stale, or a
+// previous read failed.
+func (r *WorkspaceReconciler) maybeRefresh(ctx context.Context) {
+	if !r.shouldRefresh() {
+		return
+	}
+	if err := r.refreshGateway(ctx); err != nil {
+		logf.FromContext(ctx).V(1).Info("gateway re-discovery failed", "error", err)
 	}
 }
 
@@ -186,21 +325,23 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	workspace.Status.BoundGeneration = generation
 	workspace.Status.ObservedGeneration = generation
 
-	if r.Gateway == nil {
-		return r.reportGatewayFailure(workspace, generation,
+	r.maybeRefresh(ctx)
+	_, gw, record := r.adapters()
+	if gw == nil {
+		return r.reportGatewayFailure(workspace, generation, record,
 			NewTransientError(joczboxv1alpha1.ReasonGatewayUnreachable, "no gateway client is configured")), nil
 	}
 
-	status, err := r.Gateway.Status(ctx)
+	status, err := gw.Status(ctx)
 	if err != nil {
-		return r.reportGatewayFailure(workspace, generation, err), nil
+		return r.reportGatewayFailure(workspace, generation, record, err), nil
 	}
 
 	workspace.Status.Gateway = joczboxv1alpha1.GatewayState{
-		Name:      r.Record.Name,
-		Namespace: r.Record.Namespace,
-		Endpoint:  r.Record.Endpoint,
-		Version:   firstNonEmpty(status.Version, r.Record.Version),
+		Name:      record.Name,
+		Namespace: record.Namespace,
+		Endpoint:  record.Endpoint,
+		Version:   firstNonEmpty(status.Version, record.Version),
 		Reachable: true,
 	}
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionGatewayReachable,
@@ -213,7 +354,7 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	}
 
 	sandboxName := workspace.Status.SandboxName
-	sandbox, err := r.Gateway.GetSandbox(ctx, sandboxName)
+	sandbox, err := gw.GetSandbox(ctx, sandboxName)
 	if err != nil {
 		if errors.Is(err, gateway.ErrNotFound) {
 			message := fmt.Sprintf("sandbox %q was not found; a pinned sandbox is never created", sandboxName)
@@ -226,17 +367,17 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 			workspace.Status.PolicyVersion = 0
 			return ctrl.Result{RequeueAfter: r.resync()}, nil
 		}
-		return r.reportGatewayFailure(workspace, generation, err), nil
+		return r.reportGatewayFailure(workspace, generation, record, err), nil
 	}
 
-	services, err := r.Gateway.ListServices(ctx, sandbox.Name)
+	services, err := gw.ListServices(ctx, sandbox.Name)
 	if err != nil {
-		return r.reportGatewayFailure(workspace, generation, err), nil
+		return r.reportGatewayFailure(workspace, generation, record, err), nil
 	}
 	workspace.Status.ExposedServices = exposedServices(services)
 
 	workspace.Status.PolicyVersion = sandbox.PolicyVersion
-	if policy, err := r.Gateway.PolicyStatus(ctx, sandbox.Name); err == nil && policy.Version > workspace.Status.PolicyVersion {
+	if policy, err := gw.PolicyStatus(ctx, sandbox.Name); err == nil && policy.Version > workspace.Status.PolicyVersion {
 		workspace.Status.PolicyVersion = policy.Version
 	}
 
@@ -292,14 +433,19 @@ func applySandboxReadiness(workspace *joczboxv1alpha1.Workspace, generation int6
 
 // reportGatewayFailure records GatewayReachable=False and preserves the last
 // known phase, so an outage does not flap the reported state or crash-loop.
-func (r *WorkspaceReconciler) reportGatewayFailure(workspace *joczboxv1alpha1.Workspace, generation int64, err error) ctrl.Result {
+func (r *WorkspaceReconciler) reportGatewayFailure(workspace *joczboxv1alpha1.Workspace, generation int64, record hypershell.Gateway, err error) ctrl.Result {
+	if errors.Is(err, gateway.ErrUnauthenticated) || errors.Is(err, gateway.ErrUnavailable) {
+		// The endpoint or the credential may have changed under us; ask the next
+		// reconcile to re-resolve before it reads again.
+		r.requestRefresh()
+	}
 	state := workspace.Status.Gateway
 	if state.Name == "" {
 		state = joczboxv1alpha1.GatewayState{
-			Name:      r.Record.Name,
-			Namespace: r.Record.Namespace,
-			Endpoint:  r.Record.Endpoint,
-			Version:   r.Record.Version,
+			Name:      record.Name,
+			Namespace: record.Namespace,
+			Endpoint:  record.Endpoint,
+			Version:   record.Version,
 		}
 	}
 	state.Reachable = false

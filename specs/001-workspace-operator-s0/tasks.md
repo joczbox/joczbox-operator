@@ -120,9 +120,13 @@ writes except status.
 
 - [x] T049 Contain the operator to one project namespace with Role/RoleBinding only: `hack/namespaced-rbac.sh` rewrites the generated ClusterRole to a Role and refuses cluster-scoped rules; the deploy bundle is Deployment/ServiceAccount/Role/RoleBinding/Service in `joczbox`; the cache is scoped with `--namespace`; metrics move to plain HTTP `:8080` (authn/authz needs cluster scope); leader election, metrics-auth and human-role ClusterRoles removed; the Sandbox CR is no longer watched or permitted; guardrail tests assert every part of this.
 
+## Phase 4b: Credential and gateway lifetime (FR-004, FR-005, SC-006)
+
+- [x] T051 [US1] Renewable platform credential and gateway re-discovery: shared `internal/token` source (leeway renewal, invalidation, redaction) used by both the gateway and platform clients; the platform client mints per call and drops a rejected token; the gateway adapter exposes `Retarget`, separate from the read-only `Gateway` interface; the controller re-resolves on a failed read and every 5 minutes, retargets when the endpoint moves, and bounds failure-driven re-discovery. Adapters now resolve in the background with exponential backoff, so health and readiness answer immediately and an unavailable platform is a condition, not a delayed rollout (SC-006). Envtest proves endpoint A→B without a restart; a real HTTP OIDC+platform fake proves fail-closed discovery, dedupe and token reuse — and caught a nil `ListOptions` panic in the SDK's `ListAll`.
+
 ## Phase 5: Polish & Cross-Cutting Concerns
 
-- [ ] T042 [P] `hack/capture-golden.sh` and `hack/parity-diff.sh` with redaction and normalisation — **deferred to the shadow session**: the capture must record a real gateway response, and a script written without one cannot be validated
+- [x] T042 [P] `hack/capture-golden.sh` and `hack/parity-diff.sh` with redaction and normalisation: status-only capture, volatile fields dropped, lists sorted, hostnames redacted with `--redact-hosts`, `--from-file` for offline validation, and parity exit codes 0/1/2. Validated offline against identical and drifted fixtures; the live capture happens with T047
 - [x] T043 [P] Metrics (`reconcile_total`, `gateway_request_duration_seconds`, `gateway_auth_failures_total`) and health endpoints
 - [x] T044 [P] Documentation: operator README, shadow runbook, CRD reference
 - [x] T045 [P] Coverage ratchet in CI (≥80% new packages, 100% error-classification branches)
