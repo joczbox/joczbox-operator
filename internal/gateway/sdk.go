@@ -148,7 +148,7 @@ func toSandbox(sb *osdk.Sandbox) Sandbox {
 	for _, c := range sb.Status.Conditions {
 		conds = append(conds, Condition{
 			Type:    c.Type,
-			Status:  string(c.Status),
+			Status:  c.Status,
 			Reason:  c.Reason,
 			Message: c.Message,
 		})

@@ -28,19 +28,19 @@ import (
 // Secret keys holding the platform credential. Values never leave this
 // package: errors name the missing key, never a value.
 const (
-	KeyClientID     = "client-id"
-	KeyClientSecret = "client-secret"
-	KeyIssuer       = "issuer"
-	KeyAudience     = "audience"
+	KeyClientID      = "client-id"
+	KeyClientSecret  = "client-secret"
+	KeyIssuer        = "issuer"
+	KeyAudience      = "audience"
 	KeyTokenEndpoint = "token-endpoint"
 )
 
 // Credential is an OIDC client credential for the platform API.
 type Credential struct {
-	ClientID     string
-	ClientSecret string
-	Issuer       string
-	Audience     string
+	ClientID      string
+	ClientSecret  string
+	Issuer        string
+	Audience      string
 	TokenEndpoint string
 }
 

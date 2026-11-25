@@ -28,11 +28,11 @@ import (
 
 // Sentinel errors mapped by the controller onto conditions.
 var (
-	ErrNotFound       = errors.New("hypershell: gateway not found")
-	ErrAmbiguous      = errors.New("hypershell: multiple gateways match")
+	ErrNotFound        = errors.New("hypershell: gateway not found")
+	ErrAmbiguous       = errors.New("hypershell: multiple gateways match")
 	ErrUnauthenticated = errors.New("hypershell: unauthenticated")
-	ErrUnavailable    = errors.New("hypershell: unavailable")
-	ErrInvalid        = errors.New("hypershell: invalid configuration")
+	ErrUnavailable     = errors.New("hypershell: unavailable")
+	ErrInvalid         = errors.New("hypershell: invalid configuration")
 )
 
 // Gateway is the subset of the platform Gateway record the operator needs.

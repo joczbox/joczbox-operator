@@ -1,0 +1,87 @@
+name: ci
+
+on:
+  push:
+    branches: ["main", "001-*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: build, vet, test, lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+
+      - name: Generate and verify no drift
+        run: |
+          make generate manifests
+          git diff --exit-code
+
+      - name: Vet
+        run: make vet
+
+      - name: Test (envtest)
+        run: make test
+
+      - name: Lint
+        run: make lint
+
+  read-only-guard:
+    name: read-only guardrails
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+
+      - name: Regenerate RBAC and assert no write verbs
+        run: |
+          make manifests
+          if grep -nE '^\s+- (create|delete)$' config/rbac/role.yaml; then
+            echo "::error::S0 must not grant create/delete verbs"
+            exit 1
+          fi
+          if grep -nE '^\s+- (create|delete|patch|update)$' config/rbac/role.yaml | grep -B2 -A2 'sandboxes'; then
+            echo "::error::S0 must not write to agent-sandbox Sandbox resources"
+            exit 1
+          fi
+
+      - name: Assert the gateway interface has no write methods
+        run: |
+          if grep -nE '^\s+(Create|Update|Delete|Patch)[A-Za-z]*\(' internal/gateway/gateway.go; then
+            echo "::error::S0 gateway interface must be read-only"
+            exit 1
+          fi
+
+      - name: Scan for secret-like material in status, logs and fixtures
+        run: |
+          if grep -rnE '(client-secret|password|GH_TOKEN|OPENCODE_SERVER_PASSWORD)\s*[:=]\s*[^ ]' \
+              internal/ api/ config/ specs/ 2>/dev/null | grep -vE 'KeyClientSecret|_test.go|\.md:'; then
+            echo "::error::possible secret material committed"
+            exit 1
+          fi
+
+  compatibility:
+    name: SDK compatibility spike (informational)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+      - name: Build the read-only spike
+        run: go build ./...
+      - name: Note
+        run: |
+          echo "The live gateway spike runs only where a gateway is reachable;"
+          echo "see joczbox-image/docs/operator-s0-requirements.md."

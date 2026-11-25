@@ -1,0 +1,27 @@
+# Adopt the live workspace sandbox for read-only reporting (S0).
+#
+# Apply after installing the CRD and deploying the manager in read-only mode:
+#   kubectl apply -f config/samples/workspace_joczbox_adopt.yaml
+#
+# The operator reports state only; it never mutates the sandbox, its exposure
+# or its policy.
+apiVersion: joczbox.kieley.io/v1alpha1
+kind: Workspace
+metadata:
+  name: joczbox
+  namespace: joczbox
+  labels:
+    app.kubernetes.io/name: joczbox-operator
+    app.kubernetes.io/part-of: joczbox
+spec:
+  org: github.com/joczbox
+  # Adopt the existing sandbox by name. A missing sandbox is an error; the
+  # operator must not create a differently named one.
+  sandbox:
+    name: sandbox-1
+  exposure:
+    mode: service
+    port: 15000
+  secrets:
+    runtime: joczbox-runtime
+    github: joczbox-gh

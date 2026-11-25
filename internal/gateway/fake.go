@@ -20,11 +20,11 @@ import "context"
 
 // Fake is an in-memory Gateway for unit and envtest use.
 type Fake struct {
-	StatusFn       func(ctx context.Context) (Status, error)
-	GetSandboxFn   func(ctx context.Context, name string) (Sandbox, error)
+	StatusFn        func(ctx context.Context) (Status, error)
+	GetSandboxFn    func(ctx context.Context, name string) (Sandbox, error)
 	ListSandboxesFn func(ctx context.Context) ([]Sandbox, error)
-	ListServicesFn func(ctx context.Context, sandbox string) ([]Service, error)
-	PolicyStatusFn func(ctx context.Context, sandbox string) (PolicyStatus, error)
+	ListServicesFn  func(ctx context.Context, sandbox string) ([]Service, error)
+	PolicyStatusFn  func(ctx context.Context, sandbox string) (PolicyStatus, error)
 }
 
 func (f *Fake) Status(ctx context.Context) (Status, error) {
