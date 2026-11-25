@@ -11,13 +11,28 @@ spec:
     kind: Workspace
     listKind: WorkspaceList
     plural: workspaces
+    shortNames:
+    - jbws
     singular: workspace
   scope: Namespaced
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - description: The state of the workspace
+      jsonPath: .status.conditions[?(@.type=='Ready')].status
+      name: Ready
+      type: string
+    - description: The observed sandbox instance
+      jsonPath: .status.sandboxName
+      name: Sandbox
+      type: string
+    - description: The age of the resource
+      jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
     schema:
       openAPIV3Schema:
-        description: Workspace is the Schema for the workspaces API
+        description: Workspace is the Schema for the workspaces API.
         properties:
           apiVersion:
             description: |-
@@ -37,27 +52,146 @@ spec:
           metadata:
             type: object
           spec:
-            description: spec defines the desired state of Workspace
+            description: WorkspaceSpec is the declared organization workspace.
             properties:
-              foo:
-                description: foo is an example field of Workspace. Edit workspace_types.go
-                  to remove/update
+              egressPolicyRefs:
+                items:
+                  type: string
+                type: array
+              exposure:
+                description: Exposure describes the published service intent. Reported
+                  only in S0.
+                properties:
+                  mode:
+                    default: service
+                    description: ExposureMode selects whether the workspace publishes
+                      a service.
+                    enum:
+                    - service
+                    - none
+                    type: string
+                  port:
+                    default: 15000
+                    format: int32
+                    maximum: 65535
+                    minimum: 1
+                    type: integer
+                type: object
+              image:
+                description: ImageSpec carries the image intent. Reported only in
+                  S0.
+                properties:
+                  digest:
+                    type: string
+                  stream:
+                    type: string
+                type: object
+              org:
+                description: |-
+                  Org is the full organization path, e.g. github.com/joczbox. Its last
+                  segment SHOULD equal metadata.name.
+                minLength: 1
                 type: string
+              sandbox:
+                description: Sandbox pins an existing sandbox (adoption).
+                properties:
+                  name:
+                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                    type: string
+                type: object
+              secrets:
+                description: |-
+                  SecretNames references credentials by name. Values are never part of the
+                  resource.
+                properties:
+                  github:
+                    type: string
+                  runtime:
+                    type: string
+                type: object
+              size:
+                description: Size is the requested workspace size. Reported only in
+                  S0.
+                type: string
+            required:
+            - org
             type: object
           status:
-            description: status defines the observed state of Workspace
+            description: WorkspaceStatus is the observed state. It is derived only
+              from reads.
             properties:
-              conditions:
+              boundGeneration:
+                description: BoundGeneration is the generation of BoundSpec.
+                format: int64
+                type: integer
+              boundSpec:
                 description: |-
-                  conditions represent the current state of the Workspace resource.
-                  Each condition has a unique type and reflects the status of a specific aspect of the resource.
-
-                  Standard condition types include:
-                  - "Available": the resource is fully functional
-                  - "Progressing": the resource is being created or updated
-                  - "Degraded": the resource failed to reach or maintain its desired state
-
-                  The status of each condition is one of True, False, or Unknown.
+                  BoundSpec is the last validated spec (firewall): downstream changes never
+                  disturb a running sandbox because of an invalid new spec.
+                properties:
+                  egressPolicyRefs:
+                    items:
+                      type: string
+                    type: array
+                  exposure:
+                    description: Exposure describes the published service intent.
+                      Reported only in S0.
+                    properties:
+                      mode:
+                        default: service
+                        description: ExposureMode selects whether the workspace publishes
+                          a service.
+                        enum:
+                        - service
+                        - none
+                        type: string
+                      port:
+                        default: 15000
+                        format: int32
+                        maximum: 65535
+                        minimum: 1
+                        type: integer
+                    type: object
+                  image:
+                    description: ImageSpec carries the image intent. Reported only
+                      in S0.
+                    properties:
+                      digest:
+                        type: string
+                      stream:
+                        type: string
+                    type: object
+                  org:
+                    description: |-
+                      Org is the full organization path, e.g. github.com/joczbox. Its last
+                      segment SHOULD equal metadata.name.
+                    minLength: 1
+                    type: string
+                  sandbox:
+                    description: Sandbox pins an existing sandbox (adoption).
+                    properties:
+                      name:
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
+                    type: object
+                  secrets:
+                    description: |-
+                      SecretNames references credentials by name. Values are never part of the
+                      resource.
+                    properties:
+                      github:
+                        type: string
+                      runtime:
+                        type: string
+                    type: object
+                  size:
+                    description: Size is the requested workspace size. Reported only
+                      in S0.
+                    type: string
+                required:
+                - org
+                type: object
+              conditions:
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -116,9 +250,56 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              exposedServices:
+                items:
+                  description: ExposedService is one published service endpoint.
+                  properties:
+                    name:
+                      type: string
+                    port:
+                      format: int32
+                      type: integer
+                    url:
+                      type: string
+                  required:
+                  - name
+                  - port
+                  type: object
+                type: array
+              gateway:
+                description: GatewayState is the observed platform gateway record.
+                properties:
+                  endpoint:
+                    type: string
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                  reachable:
+                    type: boolean
+                  version:
+                    type: string
+                type: object
+              observedGeneration:
+                description: ObservedGeneration is the generation reflected by Phase.
+                format: int64
+                type: integer
+              phase:
+                description: WorkspacePhase is the derived operational phase.
+                enum:
+                - Pending
+                - Ready
+                - Degraded
+                - Stopped
+                type: string
+              policyVersion:
+                format: int32
+                type: integer
+              sandboxName:
+                description: SandboxName is the observed sandbox instance (pinned
+                  name or CR name).
+                type: string
             type: object
-        required:
-        - spec
         type: object
     served: true
     storage: true

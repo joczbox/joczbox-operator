@@ -21,38 +21,165 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
-// NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
+// Condition types reported by the operator (reference-operator convention:
+// Valid / Deployed / Ready, plus gateway reachability).
+const (
+	ConditionValid            = "Valid"
+	ConditionDeployed         = "Deployed"
+	ConditionReady            = "Ready"
+	ConditionGatewayReachable = "GatewayReachable"
+)
 
-// WorkspaceSpec defines the desired state of Workspace
-type WorkspaceSpec struct {
-	// INSERT ADDITIONAL SPEC FIELDS - desired state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
-	// The following markers will use OpenAPI v3 schema to validate the value
-	// More info: https://book.kubebuilder.io/reference/markers/crd-validation.html
+// Condition reasons shared by the S0 reconciler.
+const (
+	ReasonValidationSucceeded = "ValidationSucceeded"
+	ReasonValidationFailed    = "ValidationFailed"
+	ReasonSandboxFound        = "SandboxFound"
+	ReasonSandboxNotFound     = "SandboxNotFound"
+	ReasonDuplicateClaim      = "DuplicateClaim"
+	ReasonGatewayUnreachable  = "GatewayUnreachable"
+	ReasonGatewayReady        = "GatewayReady"
+	ReasonReconciled          = "Reconciled"
+)
 
-	// foo is an example field of Workspace. Edit workspace_types.go to remove/update
+// SandboxRef pins an existing sandbox by name (adoption). When set, a missing
+// sandbox is an error and the operator never creates a differently named one.
+type SandboxRef struct {
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
 	// +optional
-	Foo *string `json:"foo,omitempty"`
+	Name string `json:"name,omitempty"`
 }
 
-// WorkspaceStatus defines the observed state of Workspace.
+// ImageSpec carries the image intent. Reported only in S0.
+type ImageSpec struct {
+	// +optional
+	Stream string `json:"stream,omitempty"`
+	// +optional
+	Digest string `json:"digest,omitempty"`
+}
+
+// ExposureMode selects whether the workspace publishes a service.
+// +kubebuilder:validation:Enum=service;none
+type ExposureMode string
+
+const (
+	ExposureModeService ExposureMode = "service"
+	ExposureModeNone    ExposureMode = "none"
+)
+
+// Exposure describes the published service intent. Reported only in S0.
+type Exposure struct {
+	// +kubebuilder:default=service
+	// +optional
+	Mode ExposureMode `json:"mode,omitempty"`
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	// +kubebuilder:default=15000
+	// +optional
+	Port int32 `json:"port,omitempty"`
+}
+
+// SecretNames references credentials by name. Values are never part of the
+// resource.
+type SecretNames struct {
+	// +optional
+	Runtime string `json:"runtime,omitempty"`
+	// +optional
+	GitHub string `json:"github,omitempty"`
+}
+
+// WorkspaceSpec is the declared organization workspace.
+type WorkspaceSpec struct {
+	// Org is the full organization path, e.g. github.com/joczbox. Its last
+	// segment SHOULD equal metadata.name.
+	// +kubebuilder:validation:MinLength=1
+	Org string `json:"org"`
+
+	// Sandbox pins an existing sandbox (adoption).
+	// +optional
+	Sandbox SandboxRef `json:"sandbox,omitempty"`
+
+	// +optional
+	Image ImageSpec `json:"image,omitempty"`
+
+	// Size is the requested workspace size. Reported only in S0.
+	// +optional
+	Size string `json:"size,omitempty"`
+
+	// +optional
+	Exposure Exposure `json:"exposure,omitempty"`
+
+	// +optional
+	EgressPolicyRefs []string `json:"egressPolicyRefs,omitempty"`
+
+	// +optional
+	Secrets SecretNames `json:"secrets,omitempty"`
+}
+
+// GatewayState is the observed platform gateway record.
+type GatewayState struct {
+	// +optional
+	Name string `json:"name,omitempty"`
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
+	// +optional
+	Endpoint string `json:"endpoint,omitempty"`
+	// +optional
+	Version string `json:"version,omitempty"`
+	// +optional
+	Reachable bool `json:"reachable,omitempty"`
+}
+
+// ExposedService is one published service endpoint.
+type ExposedService struct {
+	Name string `json:"name"`
+	Port int32  `json:"port"`
+	// +optional
+	URL string `json:"url,omitempty"`
+}
+
+// WorkspacePhase is the derived operational phase.
+// +kubebuilder:validation:Enum=Pending;Ready;Degraded;Stopped
+type WorkspacePhase string
+
+const (
+	WorkspacePhasePending  WorkspacePhase = "Pending"
+	WorkspacePhaseReady    WorkspacePhase = "Ready"
+	WorkspacePhaseDegraded WorkspacePhase = "Degraded"
+	WorkspacePhaseStopped  WorkspacePhase = "Stopped"
+)
+
+// WorkspaceStatus is the observed state. It is derived only from reads.
 type WorkspaceStatus struct {
-	// INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
+	// +optional
+	Phase WorkspacePhase `json:"phase,omitempty"`
 
-	// For Kubernetes API conventions, see:
-	// https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#typical-status-properties
+	// SandboxName is the observed sandbox instance (pinned name or CR name).
+	// +optional
+	SandboxName string `json:"sandboxName,omitempty"`
 
-	// conditions represent the current state of the Workspace resource.
-	// Each condition has a unique type and reflects the status of a specific aspect of the resource.
-	//
-	// Standard condition types include:
-	// - "Available": the resource is fully functional
-	// - "Progressing": the resource is being created or updated
-	// - "Degraded": the resource failed to reach or maintain its desired state
-	//
-	// The status of each condition is one of True, False, or Unknown.
+	// +optional
+	Gateway GatewayState `json:"gateway,omitempty"`
+
+	// +optional
+	ExposedServices []ExposedService `json:"exposedServices,omitempty"`
+
+	// +optional
+	PolicyVersion uint32 `json:"policyVersion,omitempty"`
+
+	// BoundSpec is the last validated spec (firewall): downstream changes never
+	// disturb a running sandbox because of an invalid new spec.
+	// +optional
+	BoundSpec *WorkspaceSpec `json:"boundSpec,omitempty"`
+
+	// BoundGeneration is the generation of BoundSpec.
+	// +optional
+	BoundGeneration int64 `json:"boundGeneration,omitempty"`
+
+	// ObservedGeneration is the generation reflected by Phase.
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
 	// +listType=map
 	// +listMapKey=type
 	// +optional
@@ -61,30 +188,26 @@ type WorkspaceStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
+// +kubebuilder:resource:path=workspaces,shortName=jbws,scope=Namespaced
+// +kubebuilder:printcolumn:name="Ready",type="string",JSONPath=".status.conditions[?(@.type=='Ready')].status",description="The state of the workspace"
+// +kubebuilder:printcolumn:name="Sandbox",type="string",JSONPath=".status.sandboxName",description="The observed sandbox instance"
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp",description="The age of the resource"
 
-// Workspace is the Schema for the workspaces API
+// Workspace is the Schema for the workspaces API.
 type Workspace struct {
-	metav1.TypeMeta `json:",inline"`
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
 
-	// metadata is a standard object metadata
-	// +optional
-	metav1.ObjectMeta `json:"metadata,omitzero"`
-
-	// spec defines the desired state of Workspace
-	// +required
-	Spec WorkspaceSpec `json:"spec"`
-
-	// status defines the observed state of Workspace
-	// +optional
-	Status WorkspaceStatus `json:"status,omitzero"`
+	Spec   WorkspaceSpec   `json:"spec,omitempty"`
+	Status WorkspaceStatus `json:"status,omitempty"`
 }
 
 // +kubebuilder:object:root=true
 
-// WorkspaceList contains a list of Workspace
+// WorkspaceList contains a list of Workspace.
 type WorkspaceList struct {
 	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitzero"`
+	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []Workspace `json:"items"`
 }
 
