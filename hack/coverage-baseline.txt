@@ -5,13 +5,16 @@
 # 100% requirement for the taxonomy rather than a package percentage.
 #
 # internal/gateway dropped when credential renewal moved to internal/token; the
-# floor was re-based for the move, then raised again with the retarget tests.
-# The SDK read methods need a live server and are covered by the compatibility
-# spike, not by unit tests.
+# floor was re-based for the move, then raised again with the retarget tests and
+# the write-adapter construction tests. The SDK read and write methods need a
+# live server and are covered by the compatibility spike and the probe tests,
+# not by unit tests.
+#
+# cmd rose when the write flags moved into bindWriteFlags, which a test can pin.
 internal/controller 83
-internal/gateway 45
+internal/gateway 54
 internal/hypershell 80
 internal/token 95
-internal/wiring 72
-cmd 17
+internal/wiring 76
+cmd 19
 test/guardrails 0

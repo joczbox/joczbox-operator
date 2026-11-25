@@ -27,22 +27,22 @@ Single Go module: `cmd/`, `api/`, `internal/`, `config/`, `hack/`, `test/`.
 ## Phase 1: Setup
 
 - [x] T001 Create the feature branch and artifacts (`specs/002-workspace-create-expose/`) from plan 0002
-- [ ] T002 Extend `api/v1alpha1/workspace_types.go`: `exposure.baseDomain`, `exposure.serviceName`, `policyProfile`, `status.imageDigest`, `ConditionExposed`, reasons (`ExposureReady`, `ExposureDisabled`, `GatewayExposeFailed`, `RouteNotApplied`, `BaseDomainMissing`, `WritesDisabled`, `DeleteConfirmationRequired`, `ImagePullDenied`), annotation `confirm-delete`; regenerate deepcopy and CRD
-- [ ] T003 Add `--enable-writes` (default false), `--gateway-base-domain`, `--gateway-listener` (default `example-gateway-listener`), `--default-image`; build the writer in `internal/wiring` only when enabled; a nil writer yields `WritesDisabled`
-- [ ] T004 Extend RBAC markers: `rolebindings` (get/list/watch/create/update/patch), `secrets` (get/list/watch/create/update/patch), `configmaps` get, `imagestreams`/`imagestreamtags` get; regenerate and assert the role stays namespaced
-- [ ] T005 `config/bootstrap/gateway-route-role.yaml`: Role + RoleBinding in the gateway namespace for `httproutes` and `backendtrafficpolicies`, with a README explaining why and when to apply
-- [ ] T006 Policy profile: loader structs for the YAML and a sample ConfigMap manifest
+- [x] T002 Extend `api/v1alpha1/workspace_types.go`: `exposure.baseDomain`, `exposure.serviceName`, `policyProfile`, `status.imageDigest`, `ConditionExposed`, reasons (`ExposureReady`, `ExposureDisabled`, `GatewayExposeFailed`, `RouteNotApplied`, `BaseDomainMissing`, `WritesDisabled`, `DeleteConfirmationRequired`, `ImagePullDenied`), annotation `confirm-delete`; regenerate deepcopy and CRD
+- [x] T003 Add `--enable-writes` (default false), `--gateway-base-domain`, `--gateway-listener` (default `example-gateway-listener`), `--default-image`; build the writer in `internal/wiring` only when enabled; a nil writer yields `WritesDisabled`
+- [x] T004 Extend RBAC markers: `rolebindings` (get/list/watch/create/update/patch), `secrets` (get/list/watch/create/update/patch), `configmaps` get, `imagestreams`/`imagestreamtags` get; regenerate and assert the role stays namespaced
+- [x] T005 `config/bootstrap/gateway-route-role.yaml`: Role + RoleBinding in the gateway namespace for `httproutes` and `backendtrafficpolicies`, with a README explaining why and when to apply
+- [x] T006 Policy profile: loader structs for the YAML and a sample ConfigMap manifest
 
 ## Phase 2: Foundational
 
-- [ ] T007 `internal/gateway/writer.go`: `Writer` interface and `CreateSpec`, separate from `Gateway`
-- [ ] T008 `internal/gateway/sdk_writer.go`: SDK implementation (create/delete/stop/start/expose/unexpose/exec) with the taxonomy mapping and timeouts
-- [ ] T009 Writer fake and unit tests: `AlreadyExists`, `AllowMissing`, idempotent expose, delete-timeout retry, exec failure
-- [ ] T010 Policy loader tests: YAML → SDK struct, including parity against `joczbox-image`'s `scripts/k8s-sandbox-policy.yaml` field by field
-- [ ] T011 Image resolution tests and implementation: digest → stream → default; report the digest
-- [ ] T012 Credential manager tests and implementation: generate-once password, read runtime/GitHub Secrets, build env, redaction
-- [ ] T013 Image-pull RoleBinding reconciler and tests for the workspace-namespace service account
-- [ ] T014 envtest baseline: writes disabled refuses create/delete with `WritesDisabled`; the recording client records zero writes
+- [x] T007 `internal/gateway/writer.go`: `Writer` interface and `CreateSpec`, separate from `Gateway`
+- [x] T008 `internal/gateway/sdk_writer.go`: SDK implementation (create/delete/stop/start/expose/unexpose/exec) with the taxonomy mapping and timeouts
+- [x] T009 Writer fake and unit tests: `AlreadyExists`, `AllowMissing`, idempotent expose, delete-timeout retry, exec failure
+- [x] T010 Policy loader tests: YAML → SDK struct, including parity against `joczbox-image`'s `scripts/k8s-sandbox-policy.yaml` field by field
+- [x] T011 Image resolution tests and implementation: digest → stream → default; report the digest
+- [x] T012 Credential manager tests and implementation: generate-once password, read runtime/GitHub Secrets, build env, redaction
+- [x] T013 Image-pull RoleBinding reconciler and tests for the workspace-namespace service account
+- [x] T014 envtest baseline: writes disabled refuses create/delete with `WritesDisabled`; the recording client records zero writes
 
 ## Phase 3: User Story 1 — Create from one manifest (P1)
 

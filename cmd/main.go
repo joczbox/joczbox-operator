@@ -112,6 +112,8 @@ func main() {
 	var namespace string
 	flag.StringVar(&namespace, "namespace", operatorNamespace(),
 		"The single namespace this operator is contained to (default $POD_NAMESPACE, else joczbox).")
+	var writes writeFlags
+	bindWriteFlags(flag.CommandLine, &writes)
 	opts := zap.Options{
 		Development: true,
 	}
@@ -231,12 +233,17 @@ func main() {
 	reconciler.GatewayName = gatewayName
 	reconciler.Resync = resync
 	reconciler.CredentialRef = parseNamespacedName(credentialSecret)
+	reconciler.GatewayBaseDomain = writes.BaseDomain
+	reconciler.GatewayListener = writes.Listener
+	reconciler.DefaultImage = writes.DefaultImage
+	reconciler.APIReader = mgr.GetAPIReader()
 
 	if hypershellURL != "" && gatewayName != "" {
 		cfg := wiring.Config{
 			HypershellURL: hypershellURL,
 			CredentialRef: reconciler.CredentialRef,
 			GatewayName:   gatewayName,
+			EnableWrites:  writes.Enable,
 		}
 		// Resolve in the background. Startup must not wait for the platform: the
 		// health endpoints answer immediately, and an unavailable platform shows
@@ -248,8 +255,10 @@ func main() {
 			},
 			func(a *wiring.Adapters) {
 				reconciler.UseAdapters(a.Discovery, a.Gateway, a.Record)
+				reconciler.UseWriter(a.Writer)
 				setupLog.Info("external adapters ready",
-					"gateway", a.Record.Name, "namespace", a.Record.Namespace, "version", a.Record.Version)
+					"gateway", a.Record.Name, "namespace", a.Record.Namespace,
+					"version", a.Record.Version, "writes", a.Writer != nil)
 			},
 			func(buildErr error, delay time.Duration) {
 				setupLog.Error(buildErr,
@@ -277,7 +286,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	setupLog.Info("Starting manager", "namespace", namespace, "read-only", readOnly)
+	setupLog.Info("Starting manager", "namespace", namespace, "read-only", readOnly, "writes", writes.Enable)
 	if err := mgr.Start(mgrCtx); err != nil {
 		setupLog.Error(err, "Failed to run manager")
 		os.Exit(1)
@@ -300,4 +309,29 @@ func operatorNamespace() string {
 		return ns
 	}
 	return "joczbox"
+}
+
+// writeFlags are the flags that control the gateway write path. They are bound
+// through a function so the defaults are pinned by a test instead of by
+// recollection.
+type writeFlags struct {
+	// Enable turns on create, expose and delete.
+	Enable bool
+	// BaseDomain is the public service domain used when a spec does not set one.
+	BaseDomain string
+	// Listener is the Gateway API listener name routes attach to.
+	Listener string
+	// DefaultImage is used when a spec declares neither a digest nor a stream.
+	DefaultImage string
+}
+
+func bindWriteFlags(fs *flag.FlagSet, writes *writeFlags) {
+	fs.BoolVar(&writes.Enable, "enable-writes", false,
+		"Enable the gateway write path (create, expose, delete). False keeps the operator read-only.")
+	fs.StringVar(&writes.BaseDomain, "gateway-base-domain", os.Getenv("JOCZBOX_BASE_DOMAIN"),
+		"Public base domain for exposed services (e.g. gw.example.com).")
+	fs.StringVar(&writes.Listener, "gateway-listener", "example-gateway-listener",
+		"Gateway API listener parent name used by exposed route objects.")
+	fs.StringVar(&writes.DefaultImage, "default-image", os.Getenv("JOCZBOX_DEFAULT_IMAGE"),
+		"Image used when the spec declares neither a digest nor a stream.")
 }

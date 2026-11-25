@@ -39,6 +39,9 @@ type Config struct {
 	CredentialRef types.NamespacedName
 	// GatewayName is the platform Gateway name (or namespace) to resolve.
 	GatewayName string
+	// EnableWrites constructs the gateway write adapter. False keeps the
+	// operator read-only even though the flag exists.
+	EnableWrites bool
 	// Timeout bounds one build attempt.
 	Timeout time.Duration
 }
@@ -47,6 +50,8 @@ type Config struct {
 type Adapters struct {
 	Discovery hypershell.Discovery
 	Gateway   gateway.Gateway
+	// Writer is nil unless writes are enabled.
+	Writer gateway.Writer
 	// Record is the gateway record resolved by this build.
 	Record hypershell.Gateway
 }
@@ -101,7 +106,22 @@ func Build(ctx context.Context, reader client.Reader, cfg Config) (*Adapters, er
 		return nil, fmt.Errorf("gateway client: %w", err)
 	}
 
-	return &Adapters{Discovery: discovery, Gateway: gw, Record: record}, nil
+	var writer gateway.Writer
+	if cfg.EnableWrites {
+		writer, err = gateway.NewSDKWriter(gateway.SDKConfig{
+			Endpoint:     record.Address,
+			Issuer:       creds.Gateway.Issuer,
+			ClientID:     creds.Gateway.ClientID,
+			ClientSecret: creds.Gateway.ClientSecret,
+			Audience:     creds.Gateway.Audience,
+			Timeout:      30 * time.Second,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("gateway write client: %w", err)
+		}
+	}
+
+	return &Adapters{Discovery: discovery, Gateway: gw, Writer: writer, Record: record}, nil
 }
 
 // Retry controls the background resolution loop.

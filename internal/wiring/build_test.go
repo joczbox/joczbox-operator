@@ -19,12 +19,16 @@ package wiring
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/joczbox/joczbox-operator/internal/hypershell"
@@ -126,5 +130,46 @@ func TestRetryDefaults(t *testing.T) {
 	initial, maxWait = Retry{Initial: 5 * time.Second, Max: time.Second}.normalized()
 	if initial != 5*time.Second || maxWait != 60*time.Second {
 		t.Fatalf("max below initial = %v/%v, want 5s/60s", initial, maxWait)
+	}
+}
+
+// TestBuildReadsBothGrants proves the credential is fully consumed before the
+// platform is contacted: with a readable Secret and an issuer that refuses
+// discovery, the failure is the gateway lookup, not the credential.
+func TestBuildReadsBothGrants(t *testing.T) {
+	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "no discovery here", http.StatusNotFound)
+	}))
+	defer issuer.Close()
+
+	scheme := runtime.NewScheme()
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatalf("add core scheme: %v", err)
+	}
+	credential := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "platform", Namespace: "joczbox"},
+		Data: map[string][]byte{
+			"client-id":     []byte("gateway-client"),
+			"client-secret": []byte("gateway-secret"),
+			"issuer":        []byte(issuer.URL),
+			"audience":      []byte("openshell-gateway"),
+		},
+	}
+	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(credential).Build()
+
+	_, err := Build(context.Background(), reader, Config{
+		HypershellURL: "https://api.example",
+		CredentialRef: types.NamespacedName{Namespace: "joczbox", Name: "platform"},
+		GatewayName:   "openshell",
+		Timeout:       2 * time.Second,
+	})
+	if err == nil {
+		t.Fatal("Build succeeded without a reachable platform")
+	}
+	if !strings.Contains(err.Error(), "resolve gateway") {
+		t.Fatalf("error = %v, want a gateway resolution failure", err)
+	}
+	if strings.Contains(err.Error(), "gateway-secret") {
+		t.Fatalf("error leaks the client secret: %v", err)
 	}
 }

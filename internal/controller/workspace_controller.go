@@ -103,6 +103,15 @@ type WorkspaceReconciler struct {
 	ReadOnly bool
 	// Resync is the periodic requeue for remote state.
 	Resync time.Duration
+	// GatewayBaseDomain is the public service domain used when the spec does
+	// not set one.
+	GatewayBaseDomain string
+	// GatewayListener is the Gateway API parent listener for exposed routes.
+	GatewayListener string
+	// DefaultImage is used when the spec declares neither a digest nor a stream.
+	DefaultImage string
+	// APIReader reads objects uncached (ImageStreams, if configured).
+	APIReader client.Reader
 	// CredentialRef names the Secret holding the platform credential. It is
 	// used by startup wiring, not by a reconcile.
 	CredentialRef types.NamespacedName
@@ -112,6 +121,7 @@ type WorkspaceReconciler struct {
 	platformMu  sync.RWMutex
 	discovery   hypershell.Discovery
 	gateway     gateway.Gateway
+	writer      gateway.Writer
 	record      hypershell.Gateway
 	resolvedAt  time.Time
 	lastResolve time.Time
@@ -148,11 +158,25 @@ func (r *WorkspaceReconciler) UseAdapters(discovery hypershell.Discovery, gw gat
 	r.refresh = false
 }
 
+// UseWriter installs the write adapter. It is nil unless writes are enabled.
+func (r *WorkspaceReconciler) UseWriter(writer gateway.Writer) {
+	r.platformMu.Lock()
+	defer r.platformMu.Unlock()
+	r.writer = writer
+}
+
 // adapters returns a consistent snapshot of the platform clients.
 func (r *WorkspaceReconciler) adapters() (hypershell.Discovery, gateway.Gateway, hypershell.Gateway) {
 	r.platformMu.RLock()
 	defer r.platformMu.RUnlock()
 	return r.discovery, r.gateway, r.record
+}
+
+// writerAdapter returns the current write adapter, if any.
+func (r *WorkspaceReconciler) writerAdapter() gateway.Writer {
+	r.platformMu.RLock()
+	defer r.platformMu.RUnlock()
+	return r.writer
 }
 
 // requestRefresh asks the next reconcile to re-resolve the gateway record.
@@ -219,6 +243,13 @@ func (r *WorkspaceReconciler) refreshGateway(ctx context.Context) error {
 	// URL here makes the SDK append its own port ("too many colons").
 	if gw != nil && record.Address != "" {
 		if retargeter, ok := gw.(gateway.Retargeter); ok {
+			if err := retargeter.Retarget(record.Address); err != nil {
+				return err
+			}
+		}
+	}
+	if writer := r.writerAdapter(); writer != nil && record.Address != "" {
+		if retargeter, ok := writer.(gateway.Retargeter); ok {
 			if err := retargeter.Retarget(record.Address); err != nil {
 				return err
 			}
@@ -371,6 +402,20 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	sandbox, err := gw.GetSandbox(ctx, sandboxName)
 	if err != nil {
 		if errors.Is(err, gateway.ErrNotFound) {
+			// A workspace with no pin expects a sandbox named after it. If writes
+			// are disabled the operator must say so, not report a phantom
+			// not-found for something it is not allowed to create.
+			if strings.TrimSpace(workspace.Spec.Sandbox.Name) == "" && r.writerAdapter() == nil {
+				message := fmt.Sprintf("no sandbox exists and writes are disabled; enable --enable-writes to create workspace %q", workspace.Name)
+				SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionDeployed,
+					metav1.ConditionFalse, joczboxv1alpha1.ReasonWritesDisabled, message, generation)
+				SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionReady,
+					metav1.ConditionFalse, joczboxv1alpha1.ReasonWritesDisabled, message, generation)
+				workspace.Status.Phase = joczboxv1alpha1.WorkspacePhaseDegraded
+				workspace.Status.ExposedServices = nil
+				workspace.Status.PolicyVersion = 0
+				return ctrl.Result{RequeueAfter: r.resync()}, nil
+			}
 			message := fmt.Sprintf("sandbox %q was not found; a pinned sandbox is never created", sandboxName)
 			SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionDeployed,
 				metav1.ConditionFalse, joczboxv1alpha1.ReasonSandboxNotFound, message, generation)

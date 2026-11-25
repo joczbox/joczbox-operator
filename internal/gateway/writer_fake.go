@@ -1,0 +1,156 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package gateway
+
+import (
+	"context"
+	"sync"
+)
+
+// FakeWriter is an in-memory Writer for tests. Hooks override behaviour; every
+// call is recorded so a test can assert the exact write set.
+type FakeWriter struct {
+	mu sync.Mutex
+
+	Created []CreateCall
+	Deleted []string
+	Stopped []string
+	Started []string
+	Exposed []ExposeCall
+	Unposed []string
+	Execs   []ExecCall
+
+	CreateFn   func(ctx context.Context, name string, spec CreateSpec) (Sandbox, error)
+	DeleteFn   func(ctx context.Context, name string) error
+	StopFn     func(ctx context.Context, name string) error
+	StartFn    func(ctx context.Context, name string) error
+	ExposeFn   func(ctx context.Context, sandbox, service string, port uint32) (Service, error)
+	UnexposeFn func(ctx context.Context, sandbox, service string) error
+	ExecFn     func(ctx context.Context, sandbox string, command []string) (string, error)
+
+	// Endpoint/Retargets record re-discovery.
+	Endpoint  string
+	Retargets []string
+}
+
+// CreateCall records one create.
+type CreateCall struct {
+	Name string
+	Spec CreateSpec
+}
+
+// ExposeCall records one expose.
+type ExposeCall struct {
+	Sandbox string
+	Service string
+	Port    uint32
+}
+
+// ExecCall records one exec.
+type ExecCall struct {
+	Sandbox string
+	Command []string
+}
+
+func (f *FakeWriter) CreateSandbox(ctx context.Context, name string, spec CreateSpec) (Sandbox, error) {
+	f.mu.Lock()
+	f.Created = append(f.Created, CreateCall{Name: name, Spec: spec})
+	f.mu.Unlock()
+	if f.CreateFn != nil {
+		return f.CreateFn(ctx, name, spec)
+	}
+	return Sandbox{Name: name, Phase: "Provisioning"}, nil
+}
+
+func (f *FakeWriter) DeleteSandbox(ctx context.Context, name string) error {
+	f.mu.Lock()
+	f.Deleted = append(f.Deleted, name)
+	f.mu.Unlock()
+	if f.DeleteFn != nil {
+		return f.DeleteFn(ctx, name)
+	}
+	return nil
+}
+
+func (f *FakeWriter) StopSandbox(ctx context.Context, name string) error {
+	f.mu.Lock()
+	f.Stopped = append(f.Stopped, name)
+	f.mu.Unlock()
+	if f.StopFn != nil {
+		return f.StopFn(ctx, name)
+	}
+	return nil
+}
+
+func (f *FakeWriter) StartSandbox(ctx context.Context, name string) error {
+	f.mu.Lock()
+	f.Started = append(f.Started, name)
+	f.mu.Unlock()
+	if f.StartFn != nil {
+		return f.StartFn(ctx, name)
+	}
+	return nil
+}
+
+func (f *FakeWriter) Expose(ctx context.Context, sandbox, service string, targetPort uint32) (Service, error) {
+	f.mu.Lock()
+	f.Exposed = append(f.Exposed, ExposeCall{Sandbox: sandbox, Service: service, Port: targetPort})
+	f.mu.Unlock()
+	if f.ExposeFn != nil {
+		return f.ExposeFn(ctx, sandbox, service, targetPort)
+	}
+	return Service{Name: service, TargetPort: targetPort}, nil
+}
+
+func (f *FakeWriter) Unexpose(ctx context.Context, sandbox, service string) error {
+	f.mu.Lock()
+	f.Unposed = append(f.Unposed, sandbox+"/"+service)
+	f.mu.Unlock()
+	if f.UnexposeFn != nil {
+		return f.UnexposeFn(ctx, sandbox, service)
+	}
+	return nil
+}
+
+func (f *FakeWriter) Exec(ctx context.Context, sandbox string, command []string) (string, error) {
+	f.mu.Lock()
+	f.Execs = append(f.Execs, ExecCall{Sandbox: sandbox, Command: command})
+	f.mu.Unlock()
+	if f.ExecFn != nil {
+		return f.ExecFn(ctx, sandbox, command)
+	}
+	return "", nil
+}
+
+// Retarget implements Retargeter so re-discovery is observable.
+func (f *FakeWriter) Retarget(endpoint string) error {
+	if endpoint == "" {
+		return ErrInvalid
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Endpoint = endpoint
+	f.Retargets = append(f.Retargets, endpoint)
+	return nil
+}
+
+// Snapshot returns copies of the recorded calls.
+func (f *FakeWriter) Snapshot() (created []CreateCall, deleted []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]CreateCall(nil), f.Created...), append([]string(nil), f.Deleted...)
+}
