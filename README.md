@@ -135,12 +135,20 @@ The manager needs three things to reach the platform:
 | `--hypershell-url` | empty | Platform API base URL; empty disables the adapters and reports `GatewayReachable=False` |
 | `--gateway-name` | `$JOCZBOX_GATEWAY` | Platform `Gateway` name (or namespace) to resolve |
 | `--credential-secret` | `joczbox/joczbox-operator-oidc` | Secret with the gateway grant (`client-id`, `client-secret`, `issuer`, `audience`, `token-endpoint`) and the optional platform grant (`platform-client-id`, `platform-client-secret`, `platform-audience`) |
-| `--read-only` | `true` | Must stay true; `false` is rejected at startup |
+| `--enable-writes` | `false` | Build the gateway write adapter. False is the read-only operator: create paths report `WritesDisabled` |
+| `--gateway-base-domain` | `$JOCZBOX_BASE_DOMAIN` | Public service domain used when `spec.exposure.baseDomain` is empty |
+| `--gateway-listener` | `example-gateway-listener` | Gateway API listener the exposed routes attach to |
+| `--default-image` | `$JOCZBOX_DEFAULT_IMAGE` | Image used when the spec declares neither a digest nor a stream |
 | `--resync` | `60s` | Periodic requeue for remote state |
 | `--namespace` | `$POD_NAMESPACE`, else `joczbox` | The single namespace the operator is contained to; must match the Role and the Workspace location |
 
 Startup discovery failure is logged and leaves `GatewayReachable=False`; the
 operator keeps running and recovers on the next resync.
+
+Writes are off by default. With `--enable-writes`, the operator creates a
+sandbox for a `Workspace` that has no pin, adopts one that does, and applies
+`config/bootstrap/policy-profile.yaml` as the policy it passes at create. That
+ConfigMap must exist in the operator's namespace before the first create.
 
 ## Status at a glance
 

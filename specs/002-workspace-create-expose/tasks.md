@@ -53,7 +53,7 @@ Single Go module: `cmd/`, `api/`, `internal/`, `config/`, `hack/`, `test/`.
 - [x] T019 [US1] Implement the create flow (password, pull grant, `CreateSandbox`, `imageDigest`)
 - [x] T020 [US1] Implement the adopt path and the create/adopt conditions
 - [x] T021 [US1] Status and metrics for create outcomes
-- [ ] T022 [US1] Live: create a second workspace and verify `Ready`; leave it for the delete task
+- [x] T022 [US1] Live: create a second workspace and verify `Ready`; leave it for the delete task
 
 ## Phase 4: User Story 2 — Expose the service (P1)
 

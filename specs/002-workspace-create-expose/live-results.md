@@ -1,0 +1,81 @@
+# Live results — create and expose (002)
+
+Evidence for T022: a second workspace created from one manifest by the operator
+itself. Recorded 2026-11-25 against `okd` (`api.example.com`), gateway
+`openshell-example`, OpenShell workspace `default`.
+
+## Deployment
+
+- Image `joczbox-operator@sha256:5fd48b16…` (build `joczbox-operator-11`).
+- Flags: the S0 set plus `--enable-writes=true` and
+  `--gateway-base-domain=gw.example.com`. `--read-only` is gone: the writer,
+  not a mode flag, is the boundary.
+- CRD refreshed (`make install`); `config/bootstrap/policy-profile.yaml`
+  applied as ConfigMap `joczbox-sandbox-policy`.
+- The live `Role` gained the declared write rules (secrets, rolebindings,
+  configmaps get, imagestreams get). No ClusterRole, no delete verb.
+
+Log line at startup:
+
+```text
+setup  external adapters ready  {"gateway": "example-gateway", "namespace": "openshell-example", "version": "0.1.10", "writes": true}
+```
+
+## The manifest
+
+```yaml
+apiVersion: joczbox.kieley.io/v1alpha1
+kind: Workspace
+metadata:
+  name: sandbox-1
+  namespace: joczbox
+spec:
+  org: github.com/joczbox-sandbox-1
+  image:
+    stream: joczbox-image
+  exposure:
+    mode: service
+    port: 15000
+    baseDomain: gw.example.com
+  secrets:
+    runtime: joczbox-runtime
+    github: joczbox-gh
+```
+
+## What happened
+
+| Check | Observed |
+|---|---|
+| Created sandbox | `sandbox-1` in `openshell-example-default` |
+| Resolved image | `…/joczbox/joczbox-image@sha256:a8af12f5…` (ImageStream `latest`), reported in `status.imageDigest` |
+| Policy | `version: 1` from the ConfigMap, passed at create; sandbox reports policy generation 1 |
+| Ownership | The gateway record carries `joczbox.kieley.io/workspace=sandbox-1` and `app.kubernetes.io/managed-by=joczbox-operator`; a later reconcile still reports `SandboxFound`, so the create is idempotent |
+| Pull grant | RoleBinding `sandbox-1-image-puller` → ClusterRole `system:image-puller` for `openshell-gateway-sandbox` in `openshell-example-default` |
+| Runtime password | `joczbox-runtime` created with `OPENCODE_SERVER_PASSWORD`; unchanged across a forced reconcile |
+| Pair URL | `https://default--sandbox-1--svc.gw.example.com/` on the pod, exactly the contract shape |
+| Web origin | `https://default--sandbox-1--web.gw.example.com` (CORS only) |
+| Reached Ready | ~60 s from apply (the sandbox itself reported ready in ~25 s in the create probe) |
+| Existing workspace | `joczbox` stayed `Ready`, still adopting `sandbox-1` |
+| Parity | `hack/parity-diff.sh` identical after regenerating the fixture (see below) |
+
+## Findings recorded during the run
+
+1. **The cache demanded ConfigMap list/watch.** Reading the policy profile
+   through the cached client started a ConfigMap informer, and the Role grants
+   `get` only, so the manager logged `configmaps is forbidden` and the first
+   reconcile stalled with no status. The profile is now read through the same
+   uncached reader as the ImageStream. The RBAC stays `get`-only.
+2. **The S0 `--read-only` guard made writes unreachable.** It rejected
+   `--read-only=false` at startup, so the flag and `ErrWriteModeUnsupported`
+   were removed; the write adapter is the boundary.
+3. **The adopted sandbox now reports two honest changes.** `Deployed` says
+   `SandboxAdopted` (the sandbox has no ownership markers, so it is adopted
+   because the pin asserts it), and `Valid` says `CredentialsIncomplete`
+   because `joczbox-gh` is referenced but does not exist. Both are truthful and
+   the golden fixture was regenerated to match. Either create `joczbox-gh` or
+   drop the reference from the live workspace to clear the second.
+
+## Left in place
+
+`sandbox-1` and its sandbox are deliberately left running for the delete task
+(T033–T035), which needs a workspace it may safely remove.
