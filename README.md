@@ -200,7 +200,7 @@ hack/                    guardrail, coverage, secret-scan, bootstrap and golden 
 config/verify/           optional drift-check CronJob (verify subcommand)
 test/guardrails/         artifact-level read-only and single-namespace assertions
 specs/001-.../           spec, plan, research, data model, contracts, tasks
-docs/                    CRD reference, cross-namespace access model, shadow runbook
+docs/                    CRD reference, cross-namespace access model, shadow runbook, upstream asks
 ```
 
 ## Product context
