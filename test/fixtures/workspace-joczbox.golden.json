@@ -1,0 +1,60 @@
+{
+  "boundSpec": {
+    "exposure": {
+      "mode": "service",
+      "port": 15000
+    },
+    "image": {},
+    "org": "github.com/joczbox",
+    "sandbox": {
+      "name": "sandbox-1"
+    },
+    "secrets": {
+      "github": "joczbox-gh",
+      "runtime": "joczbox-runtime"
+    }
+  },
+  "conditions": [
+    {
+      "message": "sandbox \"sandbox-1\" observed",
+      "reason": "SandboxFound",
+      "status": "True",
+      "type": "Deployed"
+    },
+    {
+      "message": "gateway responded",
+      "reason": "GatewayReady",
+      "status": "True",
+      "type": "GatewayReachable"
+    },
+    {
+      "message": "sandbox is ready",
+      "reason": "Reconciled",
+      "status": "True",
+      "type": "Ready"
+    },
+    {
+      "message": "spec accepted",
+      "reason": "ValidationSucceeded",
+      "status": "True",
+      "type": "Valid"
+    }
+  ],
+  "exposedServices": [
+    {
+      "name": "svc",
+      "port": 15000,
+      "url": "https://example.test/"
+    }
+  ],
+  "gateway": {
+    "endpoint": "https://gateway.example",
+    "name": "example-gateway",
+    "namespace": "openshell-example",
+    "reachable": true,
+    "version": "0.1.10"
+  },
+  "phase": "Ready",
+  "policyVersion": 1,
+  "sandboxName": "sandbox-1"
+}

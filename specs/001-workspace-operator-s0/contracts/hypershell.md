@@ -24,6 +24,7 @@ func LoadCredential(ctx context.Context, reader client.Reader, ref types.Namespa
 |---|---|
 | `Gateway` | `ID`, `Name`, `Namespace`, `Endpoint`, `Version`, `Phase` |
 | `Credential` | `ClientID`, `ClientSecret`, `Issuer`, `Audience`, `TokenEndpoint` |
+| `Credentials` | `Platform`, `Gateway` — two grants, because the audiences differ |
 
 `Endpoint` prefers the record's `RouteAddress`, then `Route`.
 
@@ -33,8 +34,20 @@ func LoadCredential(ctx context.Context, reader client.Reader, ref types.Namespa
    `ErrAmbiguous`. There is no partial configuration and no fallback: the
    `grpcroutes` path from the design study was removed (decision Q1 — the
    hypershell-managed gateway is the only target).
-2. **Credentials are read-only.** `LoadCredential` reads `client-id`,
-   `client-secret`, `issuer`, `audience` and `token-endpoint` from one Secret.
+2. **Credentials are read-only, and there are two of them.** `LoadCredentials`
+   reads one Secret:
+   - gateway grant: `client-id`, `client-secret`, `issuer`, `audience`,
+     `token-endpoint` (hypershell-provisioned service account, audience = the
+     gateway's Keycloak client);
+   - platform grant (optional, overrides key by key): `platform-client-id`,
+     `platform-client-secret`, `platform-issuer`, `platform-audience`,
+     `platform-token-endpoint`.
+
+   They cannot be one grant: the management API only accepts tokens with
+   `aud=hypershell-api`, a gateway only accepts tokens with `aud=<gateway
+   client>`, and the platform's service-account reconciler owns its clients'
+   mappers and removes anything extra. Verified live 2026-11-25.
+
    `EnsureServiceAccount` (creating a platform service account) is **not
    implemented**: S0 must not write to the platform, and provisioning belongs to
    the credential increment. The contract previously promised it; it does not.
@@ -52,7 +65,16 @@ func LoadCredential(ctx context.Context, reader client.Reader, ref types.Namespa
    not a Kubernetes one. See `docs/cross-namespace-access.md`.
 6. **Startup does not depend on it.** Discovery failures surface as
    `GatewayReachable=False`; the manager starts regardless and retries in the
-   background.
+   background with backoff.
+
+7. **Endpoint normalisation.** The Gateway record's `route`/`route_address` is a
+   URL (`grpcs://host:443`); `Gateway.Endpoint` is the `host:port` the SDK dials.
+   Passing the URL through makes the gRPC layer append a second port.
+
+8. **Prerequisites the adapter cannot grant.** The platform identity needs a
+   `gateway:viewer` role binding, and the gateway service account needs
+   membership of the gateway workspace. Both are platform-side bootstrap steps;
+   see `shadow-results.md`.
 
 ## Implementation
 

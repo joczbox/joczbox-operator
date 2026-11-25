@@ -134,7 +134,7 @@ The manager needs three things to reach the platform:
 |---|---|---|
 | `--hypershell-url` | empty | Platform API base URL; empty disables the adapters and reports `GatewayReachable=False` |
 | `--gateway-name` | `$JOCZBOX_GATEWAY` | Platform `Gateway` name (or namespace) to resolve |
-| `--credential-secret` | `joczbox/joczbox-operator-oidc` | Secret with `client-id`, `client-secret`, `issuer`, `audience`, `token-endpoint` |
+| `--credential-secret` | `joczbox/joczbox-operator-oidc` | Secret with the gateway grant (`client-id`, `client-secret`, `issuer`, `audience`, `token-endpoint`) and the optional platform grant (`platform-client-id`, `platform-client-secret`, `platform-audience`) |
 | `--read-only` | `true` | Must stay true; `false` is rejected at startup |
 | `--resync` | `60s` | Periodic requeue for remote state |
 | `--namespace` | `$POD_NAMESPACE`, else `joczbox` | The single namespace the operator is contained to; must match the Role and the Workspace location |

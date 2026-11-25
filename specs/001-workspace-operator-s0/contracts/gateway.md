@@ -36,8 +36,13 @@ type Retargeter interface {
 
 1. **Errors are typed**: `ErrNotFound`, `ErrUnauthenticated`, `ErrUnavailable`,
    `ErrInvalid`, `ErrUnknown`. Controllers map them to conditions; no
-   human-formatted parse. Every SDK error code has a pinned classification.
+   human-formatted parse. Every SDK error code has a pinned classification, and
+   the SDK cause stays in the chain so a condition can explain itself (dial, TLS,
+   audience) without leaking a credential.
 2. **Timeouts**: every call carries a deadline (`Config.Timeout`, default 15 s).
+   `Status` proves reachability by listing sandboxes — a read the operator's
+   `openshell-user` role actually grants. `Health().GetGatewayInfo` requires
+   `openshell-admin` and is not used; the version comes from the platform record.
 3. **No retry inside the adapter.** A failed read returns immediately; the
    controller records the condition and requeues (60 s for unavailability, 30 s
    for a rejected credential). Retrying here would multiply API calls without

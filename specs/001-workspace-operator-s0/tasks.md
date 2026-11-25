@@ -122,6 +122,7 @@ writes except status.
 
 ## Phase 4b: Credential and gateway lifetime (FR-004, FR-005, SC-006)
 
+- [x] T052 [US1] Two platform grants: the management API (`aud=hypershell-api`) and the gateway (`aud=<gateway client>`) cannot share a Keycloak client — the platform's reconciler owns its clients' mappers. `hypershell.Credentials` reads both from one Secret; the wiring builds each client from its own grant; `normalizeEndpoint` converts the record URL to `host:port`; `Status` proves reachability with a sandbox list instead of the admin-only health RPC.
 - [x] T051 [US1] Renewable platform credential and gateway re-discovery: shared `internal/token` source (leeway renewal, invalidation, redaction) used by both the gateway and platform clients; the platform client mints per call and drops a rejected token; the gateway adapter exposes `Retarget`, separate from the read-only `Gateway` interface; the controller re-resolves on a failed read and every 5 minutes, retargets when the endpoint moves, and bounds failure-driven re-discovery. Adapters now resolve in the background with exponential backoff, so health and readiness answer immediately and an unavailable platform is a condition, not a delayed rollout (SC-006). Envtest proves endpoint A→B without a restart; a real HTTP OIDC+platform fake proves fail-closed discovery, dedupe and token reuse — and caught a nil `ListOptions` panic in the SDK's `ListAll`.
 
 ## Phase 5: Polish & Cross-Cutting Concerns
@@ -131,8 +132,8 @@ writes except status.
 - [x] T044 [P] Documentation: operator README, shadow runbook, CRD reference
 - [x] T045 [P] Coverage ratchet in CI (≥80% new packages, 100% error-classification branches)
 - [x] T046 [P] SDK/gateway and hypershell compatibility test (read-only spike) in CI
-- [ ] T047 Validate `quickstart.md` end to end in the `joczbox` namespace (needs the cluster)
-- [ ] T048 Record shadow results (SC-001…SC-006) in the feature directory (needs the shadow deployment; runbook at `docs/shadow-runbook.md`)
+- [x] T047 Validate `quickstart.md` end to end in the `joczbox` namespace: CRD, namespaced bundle from the in-cluster ImageStream reference, adoption, four conditions True, live gateway reads (version, policy 1, one exposed service), RBAC and audit checks, and the behavioural exercises. Image `sha256:5ef2652c…`.
+- [x] T048 Record shadow results (SC-001…SC-006) in `specs/001-workspace-operator-s0/shadow-results.md`: five PASS with live evidence, SC-004 covered by envtest (not induced live), the platform bootstrap, and the six findings that changed the code (audience split, endpoint URL normalisation, admin-only health RPC, workspace membership, buildah `.dockerignore`, nil `ListOptions`).
 
 ---
 

@@ -10,7 +10,8 @@ workspace; the operator only reads and reports.
 | OKD cluster with a hypershell-managed OpenShell gateway and a live sandbox (`sandbox-1`) | the subject the operator reports on |
 | `joczbox` namespace | the operator is contained to one namespace; it must match `--namespace` |
 | A pinned kubeconfig for this workspace | the shared `~/.kube/config` is machine-global; see the workspace `AGENTS.md` |
-| Secret `joczbox/joczbox-operator-oidc` | `client-id`, `client-secret`, `issuer`, `audience` for the platform and gateway; provisioned out of band, never created by the operator |
+| Secret `joczbox/joczbox-operator-oidc` | gateway grant (`client-id`, `client-secret`, `issuer`, `audience`, `token-endpoint`) plus platform grant (`platform-client-id`, `platform-client-secret`, `platform-audience`); provisioned out of band |
+| Platform role binding and gateway workspace membership | `gateway:viewer` for the platform identity; the gateway service account must be a member of the gateway workspace. Both are platform-side steps; see `shadow-results.md` |
 | Gateway discoverable by the credential's identity | otherwise the platform API answers `401`; the service-account binding is a platform-team action |
 | Go 1.26 | local builds and tests |
 

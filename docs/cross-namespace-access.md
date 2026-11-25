@@ -32,6 +32,7 @@ agent-sandbox `Sandbox` CR, and S0 deliberately does not read it.
 | hypershell API | `hypershell` | HTTP `:8000` (`hypershell.example.com`) | Egress + OIDC client credential | No RBAC |
 | Keycloak token endpoint | `hypershell-keycloak` (route) | HTTPS `443` | Egress + credential | No RBAC |
 | OpenShell gateway | `openshell-<gateway-id>` (route) | HTTPS `443` gRPC | Egress + OIDC client credential | No RBAC |
+| Platform identity | realm `hypershell` | token audiences | Two grants: `platform-*` (API, `aud=hypershell-api`) and `client-*` (gateway, `aud=<gateway client>`) | No RBAC |
 | agent-sandbox `Sandbox` | `openshell-<gateway-id>-<workspace>` | `get` **if** corroboration is enabled | `Role` + `RoleBinding` in that namespace | No (opt-in artifact, not applied) |
 | CRD | cluster | install `workspaces.joczbox.kieley.io` | `make install` by an admin | **Yes, install-time only** |
 
@@ -61,9 +62,12 @@ rules:
   comes from a per-gateway `OpenShellGatewayServiceAccount`.
 - Kubernetes permission required in `hypershell`: **none**. A Service is
   reachable cluster-wide; RBAC does not gate it.
-- Prerequisite: the operator's service account must be a *service account* in
-  hypershell's terms (bound identity), or the API answers `401`. That binding is
-  a platform-team action and is the blocker recorded in the migration notes.
+- Prerequisite: the platform identity must hold a `gateway:viewer` role binding
+  for the gateway, or the API returns an empty list; and its token must carry
+  `aud=hypershell-api`, which a hypershell-provisioned gateway service account
+  never does (the platform's reconciler removes extra mappers). That is why the
+  operator carries two grants. Both are platform-team actions; the bootstrap
+  used for the shadow run is recorded in `specs/001-workspace-operator-s0/shadow-results.md`.
 
 ### OpenShell gateway — network and credential, not RBAC
 
