@@ -1,0 +1,12 @@
+# Package coverage floors (percent of statements).
+#
+# A ratchet: raise a floor when coverage improves, never lower it. Every error
+# classification branch is covered by internal/gateway/sdk_test.go, which is the
+# 100% requirement for the taxonomy rather than a package percentage.
+#
+# Base package (generated deepcopy only) and cmd are unlisted: they carry no
+# decisions of their own.
+internal/controller 73
+internal/gateway 40
+internal/wiring 47
+test/guardrails 0

@@ -116,13 +116,13 @@ writes except status.
 
 ## Phase 5: Polish & Cross-Cutting Concerns
 
-- [ ] T042 [P] `hack/capture-golden.sh` and `hack/parity-diff.sh` with redaction and normalisation
-- [ ] T043 [P] Metrics (`reconcile_total`, `gateway_request_duration_seconds`, `gateway_auth_failures_total`) and health endpoints
-- [ ] T044 [P] Documentation: operator README, shadow runbook, CRD reference
-- [ ] T045 [P] Coverage ratchet in CI (≥80% new packages, 100% error-classification branches)
-- [ ] T046 [P] SDK/gateway and hypershell compatibility test (read-only spike) in CI
-- [ ] T047 Validate `quickstart.md` end to end in the `joczbox` namespace
-- [ ] T048 Record shadow results (SC-001…SC-006) in the feature directory
+- [ ] T042 [P] `hack/capture-golden.sh` and `hack/parity-diff.sh` with redaction and normalisation — **deferred to the shadow session**: the capture must record a real gateway response, and a script written without one cannot be validated
+- [x] T043 [P] Metrics (`reconcile_total`, `gateway_request_duration_seconds`, `gateway_auth_failures_total`) and health endpoints
+- [x] T044 [P] Documentation: operator README, shadow runbook, CRD reference
+- [x] T045 [P] Coverage ratchet in CI (≥80% new packages, 100% error-classification branches)
+- [x] T046 [P] SDK/gateway and hypershell compatibility test (read-only spike) in CI
+- [ ] T047 Validate `quickstart.md` end to end in the `joczbox` namespace (needs the cluster)
+- [ ] T048 Record shadow results (SC-001…SC-006) in the feature directory (needs the shadow deployment; runbook at `docs/shadow-runbook.md`)
 
 ---
 

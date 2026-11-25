@@ -30,6 +30,9 @@ jobs:
       - name: Test (envtest)
         run: make test
 
+      - name: Coverage ratchet
+        run: bash hack/coverage.sh
+
       - name: Lint
         run: make lint
 
@@ -77,9 +80,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26.x"
-      - name: Build the read-only spike
-        run: go build ./...
-      - name: Note
+      - name: Run the read-only spike
         run: |
-          echo "The live gateway spike runs only where a gateway is reachable;"
-          echo "see joczbox-image/docs/operator-s0-requirements.md."
+          # The spike skips itself without a reachable gateway; the shadow
+          # deployment runs it with OPENSHELL_COMPAT_* set (see README).
+          go test ./internal/gateway -run TestLiveGatewayCompatibility -v

@@ -77,70 +77,80 @@ func NewSDK(cfg SDKConfig) (*SDK, error) {
 
 // Status reports gateway version and reachability.
 func (s *SDK) Status(ctx context.Context) (Status, error) {
-	info, err := s.client.Health().GetGatewayInfo(ctx)
-	if err != nil {
-		return Status{}, s.fail(err)
-	}
-	return Status{Version: info.Version, Reachable: true, AuthMode: "oidc"}, nil
+	return observed("Status", func() (Status, error) {
+		info, err := s.client.Health().GetGatewayInfo(ctx)
+		if err != nil {
+			return Status{}, s.fail(err)
+		}
+		return Status{Version: info.Version, Reachable: true, AuthMode: "oidc"}, nil
+	})
 }
 
 // GetSandbox reads one sandbox.
 func (s *SDK) GetSandbox(ctx context.Context, name string) (Sandbox, error) {
-	sb, err := s.client.Sandboxes().Get(ctx, Workspace, name)
-	if err != nil {
-		return Sandbox{}, s.fail(err)
-	}
-	return toSandbox(sb), nil
+	return observed("GetSandbox", func() (Sandbox, error) {
+		sb, err := s.client.Sandboxes().Get(ctx, Workspace, name)
+		if err != nil {
+			return Sandbox{}, s.fail(err)
+		}
+		return toSandbox(sb), nil
+	})
 }
 
 // ListSandboxes lists sandboxes in the workspace.
 func (s *SDK) ListSandboxes(ctx context.Context) ([]Sandbox, error) {
-	list, err := s.client.Sandboxes().ListAll(ctx, Workspace)
-	if err != nil {
-		return nil, s.fail(err)
-	}
-	out := make([]Sandbox, 0, len(list))
-	for _, sb := range list {
-		if sb == nil {
-			continue
+	return observed("ListSandboxes", func() ([]Sandbox, error) {
+		list, err := s.client.Sandboxes().ListAll(ctx, Workspace)
+		if err != nil {
+			return nil, s.fail(err)
 		}
-		out = append(out, toSandbox(sb))
-	}
-	return out, nil
+		out := make([]Sandbox, 0, len(list))
+		for _, sb := range list {
+			if sb == nil {
+				continue
+			}
+			out = append(out, toSandbox(sb))
+		}
+		return out, nil
+	})
 }
 
 // ListServices lists exposed services for a sandbox.
 func (s *SDK) ListServices(ctx context.Context, sandbox string) ([]Service, error) {
-	list, err := s.client.Services().ListAll(ctx, Workspace, sandbox)
-	if err != nil {
-		return nil, s.fail(err)
-	}
-	out := make([]Service, 0, len(list))
-	for _, svc := range list {
-		if svc == nil {
-			continue
+	return observed("ListServices", func() ([]Service, error) {
+		list, err := s.client.Services().ListAll(ctx, Workspace, sandbox)
+		if err != nil {
+			return nil, s.fail(err)
 		}
-		out = append(out, Service{
-			Name:              svc.Name,
-			TargetPort:        svc.TargetPort,
-			URL:               svc.URL,
-			AuthorizationMode: authMode(svc.AuthorizationMode),
-		})
-	}
-	return out, nil
+		out := make([]Service, 0, len(list))
+		for _, svc := range list {
+			if svc == nil {
+				continue
+			}
+			out = append(out, Service{
+				Name:              svc.Name,
+				TargetPort:        svc.TargetPort,
+				URL:               svc.URL,
+				AuthorizationMode: authMode(svc.AuthorizationMode),
+			})
+		}
+		return out, nil
+	})
 }
 
 // PolicyStatus reads the loaded policy revision.
 func (s *SDK) PolicyStatus(ctx context.Context, sandbox string) (PolicyStatus, error) {
-	st, err := s.client.Policy().GetStatus(ctx, Workspace, sandbox)
-	if err != nil {
-		return PolicyStatus{}, s.fail(err)
-	}
-	return PolicyStatus{
-		Version: st.ActiveVersion,
-		Hash:    st.Revision.PolicyHash,
-		Loaded:  st.Revision.Status == oserr.PolicyLoadStatusLoaded,
-	}, nil
+	return observed("PolicyStatus", func() (PolicyStatus, error) {
+		st, err := s.client.Policy().GetStatus(ctx, Workspace, sandbox)
+		if err != nil {
+			return PolicyStatus{}, s.fail(err)
+		}
+		return PolicyStatus{
+			Version: st.ActiveVersion,
+			Hash:    st.Revision.PolicyHash,
+			Loaded:  st.Revision.Status == oserr.PolicyLoadStatusLoaded,
+		}, nil
+	})
 }
 
 func toSandbox(sb *osdk.Sandbox) Sandbox {

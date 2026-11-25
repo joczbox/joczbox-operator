@@ -144,11 +144,14 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, nil
 	}
 
+	start := time.Now()
 	before := workspace.Status.DeepCopy()
 	result, err := r.reconcile(ctx, workspace)
 	if statusErr := r.writeStatus(ctx, workspace, before); statusErr != nil {
+		observeReconcile("", time.Since(start).Seconds(), true)
 		return ctrl.Result{}, statusErr
 	}
+	observeReconcile(string(workspace.Status.Phase), time.Since(start).Seconds(), err != nil)
 	return result, err
 }
 
