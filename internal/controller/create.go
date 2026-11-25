@@ -115,7 +115,9 @@ func (r *WorkspaceReconciler) loadPolicyProfile(ctx context.Context, workspace *
 	name := policyProfileName(workspace)
 	configMap := &corev1.ConfigMap{}
 	key := types.NamespacedName{Namespace: workspace.Namespace, Name: name}
-	if err := r.Get(ctx, key, configMap); err != nil {
+	// Read uncached: a ConfigMap informer would need list/watch permission the
+	// operator does not hold, and the profile is read once per create.
+	if err := r.uncachedReader().Get(ctx, key, configMap); err != nil {
 		if apierrors.IsNotFound(err) {
 			return gateway.Policy{}, NewTransientError(joczboxv1alpha1.ReasonReadFailed,
 				"policy profile ConfigMap %s/%s was not found; apply config/bootstrap/policy-profile.yaml", workspace.Namespace, name)

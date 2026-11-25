@@ -73,14 +73,20 @@ func (r *WorkspaceReconciler) resolveImage(ctx context.Context, workspace *joczb
 		"spec.image needs a digest or a stream, or the operator needs --default-image")
 }
 
-// imageStreamReference reads the latest tag's pull reference from an
-// ImageStream. The reader is uncached when the manager provides one: an
-// ImageStream informer is not worth a cache for a value read once per create.
-func (r *WorkspaceReconciler) imageStreamReference(ctx context.Context, namespace, name string) (string, error) {
-	reader := client.Reader(r.Client)
+// uncachedReader returns the reader for objects read once per create. Using the
+// cache would start an informer, and an informer needs list/watch permission
+// the operator deliberately does not hold for ImageStreams or ConfigMaps.
+func (r *WorkspaceReconciler) uncachedReader() client.Reader {
 	if r.APIReader != nil {
-		reader = r.APIReader
+		return r.APIReader
 	}
+	return r.Client
+}
+
+// imageStreamReference reads the latest tag's pull reference from an
+// ImageStream.
+func (r *WorkspaceReconciler) imageStreamReference(ctx context.Context, namespace, name string) (string, error) {
+	reader := r.uncachedReader()
 
 	imageStream := &unstructured.Unstructured{}
 	imageStream.SetGroupVersionKind(imageStreamGVK)
