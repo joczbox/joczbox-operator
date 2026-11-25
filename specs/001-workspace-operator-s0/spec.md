@@ -4,7 +4,8 @@
 
 **Created**: 2026-11-24
 
-**Status**: Draft
+**Status**: **Delivered — shadow-verified 2026-11-25.** Evidence, platform
+bootstrap and findings: [shadow-results.md](./shadow-results.md).
 
 **Input**: User description: "Read-only Workspace operator: declare a joczbox organization workspace as a Kubernetes custom resource and report its live state from the OpenShell gateway and the hypershell API without mutating anything (shadow mode)."
 
@@ -28,8 +29,9 @@ version and conditions match a hand-captured baseline, twice in a row.
 
 1. **Given** a deployed operator and a workspace resource naming an existing
    sandbox, **When** the resource is read, **Then** the reported phase is
-   `Ready`, the exposed service endpoint is listed, and conditions explain
-   gateway reachability, sandbox presence, policy state and exposure.
+   `Ready`, the exposed service endpoint is listed, and the status and
+   conditions explain gateway reachability, sandbox presence, policy state and
+   exposure.
 2. **Given** the same resource, **When** it is reconciled twice with no
    underlying change, **Then** the second report is identical to the first.
 3. **Given** the gateway becomes unreachable, **When** the resource is read,
@@ -177,11 +179,17 @@ multi-organization onboarding.
   endpoint, and two consecutive reconciles produce byte-identical status.
 - **SC-002**: During a shadow period, the operator's audit trail contains zero
   write operations other than status updates.
-- **SC-003**: Letting the platform credential expire results in a failed
-  reachability condition followed by recovery within two reconcile intervals,
-  with no process restart and no other condition churn.
+- **SC-003**: Letting the platform credential expire produces no failed
+  reachability condition and no process restart: the credential is renewed
+  before expiry. A credential the server rejects anyway is renewed and the
+  condition returns to `True` within two reconcile intervals, with no other
+  condition churn. (The rejection path is proven in envtest; the live run held
+  `GatewayReachable=True` for more than 45 minutes against 300 s tokens.)
 - **SC-004**: Removing gateway availability produces an explicit condition
   within one reconcile interval while the last known phase remains unchanged.
+  Evidence is envtest: the gateway is never stopped on the single node, and the
+  same read path is exercised by the blackholed-platform run recorded under
+  SC-006.
 - **SC-005**: No secret value appears in status, events, logs or fixtures —
   verified by an automated scan in continuous integration.
 - **SC-006**: The operator starts and reports readiness in under five seconds
@@ -203,3 +211,17 @@ multi-organization onboarding.
   are handled by later increments.
 - The target cluster supports the Kubernetes API features the platform already
   uses (status subresource, custom resource validation).
+
+## Delivery status (2026-11-25)
+
+The P1 scope of this specification — US1 and US2 — is delivered and
+shadow-verified on the `okd` cluster: 8 of 8 acceptance scenarios have evidence,
+and the success criteria are covered as described above. The evidence, the
+platform bootstrap and the findings that changed the code are in
+[shadow-results.md](./shadow-results.md).
+
+US3 and US4 remain out of scope for this increment, as stated in their own
+sections. Two items are carried forward **by decision** rather than left open:
+credential provisioning (the four platform acts, in the S4 increment) and events
+(until a component consumes them). Both are recorded in
+[tasks.md](./tasks.md).
