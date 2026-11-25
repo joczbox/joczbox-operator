@@ -1,0 +1,124 @@
+# CRD sketch — Workspace (`joczbox.kieley.io/v1alpha1`)
+
+Design sketch for the plan; the generated CRD (`config/crd`) is authoritative
+once the types exist.
+
+```yaml
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: workspaces.joczbox.kieley.io
+spec:
+  group: joczbox.kieley.io
+  scope: Namespaced
+  names:
+    kind: Workspace
+    listKind: WorkspaceList
+    plural: workspaces
+    singular: workspace
+    shortNames: [jbws]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Ready
+          type: string
+          jsonPath: .status.conditions[?(@.type=='Ready')].status
+        - name: Sandbox
+          type: string
+          jsonPath: .status.sandboxName
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [org]
+              properties:
+                org:
+                  type: string
+                  minLength: 1
+                sandbox:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                      pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+                image:
+                  type: object
+                  properties:
+                    stream: { type: string }
+                    digest: { type: string }
+                size: { type: string }
+                exposure:
+                  type: object
+                  properties:
+                    mode:
+                      type: string
+                      enum: [service, none]
+                      default: service
+                    port:
+                      type: integer
+                      minimum: 1
+                      maximum: 65535
+                egressPolicyRefs:
+                  type: array
+                  items: { type: string }
+                secrets:
+                  type: object
+                  properties:
+                    runtime: { type: string }
+                    github: { type: string }
+            status:
+              type: object
+              properties:
+                phase:
+                  type: string
+                sandboxName: { type: string }
+                gateway:
+                  type: object
+                  properties:
+                    name: { type: string }
+                    namespace: { type: string }
+                    endpoint: { type: string }
+                    version: { type: string }
+                    reachable: { type: boolean }
+                exposedServices:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      name: { type: string }
+                      port: { type: integer }
+                      url: { type: string }
+                policyVersion: { type: integer }
+                observedGeneration: { type: integer, format: int64 }
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    required: [type, status, reason, lastTransitionTime]
+                    properties:
+                      type: { type: string }
+                      status: { type: string }
+                      reason: { type: string }
+                      message: { type: string }
+                      observedGeneration: { type: integer, format: int64 }
+                      lastTransitionTime: { type: string, format: date-time }
+```
+
+Notes:
+
+- `status.boundSpec` is intentionally omitted from this sketch: it is added in
+  the same version but as an opaque object so the shape can evolve without a
+  new version.
+- Validation uses OpenAPI schema rules (no webhook) for S0; CEL rules are added
+  where they express cross-field constraints (e.g. `sandbox.name` move
+  confirmation) once the types exist.
