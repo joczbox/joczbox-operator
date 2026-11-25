@@ -215,9 +215,11 @@ func (r *WorkspaceReconciler) refreshGateway(ctx context.Context) error {
 		return err
 	}
 
-	if gw != nil && record.Endpoint != "" {
+	// Dial the derived address, exactly as startup does. Passing the published
+	// URL here makes the SDK append its own port ("too many colons").
+	if gw != nil && record.Address != "" {
 		if retargeter, ok := gw.(gateway.Retargeter); ok {
-			if err := retargeter.Retarget(record.Endpoint); err != nil {
+			if err := retargeter.Retarget(record.Address); err != nil {
 				return err
 			}
 		}
@@ -328,13 +330,13 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	r.maybeRefresh(ctx)
 	_, gw, record := r.adapters()
 	if gw == nil {
-		return r.reportGatewayFailure(workspace, generation, record,
+		return r.reportGatewayFailure(ctx, workspace, generation, record,
 			NewTransientError(joczboxv1alpha1.ReasonGatewayUnreachable, "no gateway client is configured")), nil
 	}
 
 	status, err := gw.Status(ctx)
 	if err != nil {
-		return r.reportGatewayFailure(workspace, generation, record, err), nil
+		return r.reportGatewayFailure(ctx, workspace, generation, record, err), nil
 	}
 
 	workspace.Status.Gateway = joczboxv1alpha1.GatewayState{
@@ -368,12 +370,12 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 			workspace.Status.PolicyVersion = 0
 			return ctrl.Result{RequeueAfter: r.resync()}, nil
 		}
-		return r.reportGatewayFailure(workspace, generation, record, err), nil
+		return r.reportGatewayFailure(ctx, workspace, generation, record, err), nil
 	}
 
 	services, err := gw.ListServices(ctx, sandbox.Name)
 	if err != nil {
-		return r.reportGatewayFailure(workspace, generation, record, err), nil
+		return r.reportGatewayFailure(ctx, workspace, generation, record, err), nil
 	}
 	workspace.Status.ExposedServices = exposedServices(services)
 
@@ -434,7 +436,7 @@ func applySandboxReadiness(workspace *joczboxv1alpha1.Workspace, generation int6
 
 // reportGatewayFailure records GatewayReachable=False and preserves the last
 // known phase, so an outage does not flap the reported state or crash-loop.
-func (r *WorkspaceReconciler) reportGatewayFailure(workspace *joczboxv1alpha1.Workspace, generation int64, record hypershell.Gateway, err error) ctrl.Result {
+func (r *WorkspaceReconciler) reportGatewayFailure(ctx context.Context, workspace *joczboxv1alpha1.Workspace, generation int64, record hypershell.Gateway, err error) ctrl.Result {
 	if errors.Is(err, gateway.ErrUnauthenticated) || errors.Is(err, gateway.ErrUnavailable) {
 		// The endpoint or the credential may have changed under us; ask the next
 		// reconcile to re-resolve before it reads again.
@@ -469,6 +471,7 @@ func (r *WorkspaceReconciler) reportGatewayFailure(workspace *joczboxv1alpha1.Wo
 	}
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionGatewayReachable,
 		metav1.ConditionFalse, reason, message, generation)
+	logf.FromContext(ctx).Info("gateway read failed", "reason", reason, "error", err.Error())
 	return ctrl.Result{RequeueAfter: requeue}
 }
 

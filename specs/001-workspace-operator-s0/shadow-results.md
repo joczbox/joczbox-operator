@@ -133,3 +133,19 @@ gated on `PLATFORM_ADMIN=yes`.
 plain Deployment whose realm is rendered from hypershell's own ConfigMap. A realm
 import is all-or-nothing and would replace that realm; the script leaves
 ownership with hypershell and makes the gap explicit.
+
+### Incident caught by the drift run
+
+The first 5-minute re-discovery retargeted the gateway client with the
+**published URL** (`grpcs://…:443`) instead of the derived address, so the SDK
+appended a second port and every read failed with `too many colons`. Startup used
+the address, which is why the operator was healthy until the first refresh.
+
+- Detected by `hack/parity-diff.sh` (status flipped to `GatewayReachable=False`)
+  and explained by the new failure log; `verify` stayed green because it builds
+  the adapter from scratch.
+- The envtest assertion had encoded the same mistake (`Retarget` expected the
+  endpoint). It now expects the address, which is the regression guard.
+- Fixed in `refreshGateway`: retarget with `record.Address`, skip when empty.
+  After redeploy: no read failures across a refresh, `reachable=true`, parity
+  identical.

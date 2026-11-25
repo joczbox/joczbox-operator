@@ -113,7 +113,7 @@ var _ = Describe("Gateway re-discovery (FR-004, FR-005)", func() {
 		Expect(got.Status.Gateway.Endpoint).To(Equal(movedRecord.Endpoint))
 		Expect(got.Status.Gateway.Address).To(Equal(movedRecord.Address))
 		Expect(got.Status.Gateway.Namespace).To(Equal(movedRecord.Namespace))
-		Expect(gw.Retargets).To(ContainElement(movedRecord.Endpoint))
+		Expect(gw.Retargets).To(ContainElement(movedRecord.Address))
 		expectCondition(got, joczboxv1alpha1.ConditionGatewayReachable, metav1.ConditionTrue, joczboxv1alpha1.ReasonGatewayReady)
 		Expect(got.Status.Phase).To(Equal(joczboxv1alpha1.WorkspacePhaseReady))
 		Expect(discovery.callsCount()).To(Equal(1))
@@ -132,7 +132,7 @@ var _ = Describe("Gateway re-discovery (FR-004, FR-005)", func() {
 		got := fetchWorkspace(workspace)
 		Expect(got.Status.Gateway.Endpoint).To(Equal(movedRecord.Endpoint))
 		Expect(got.Status.Gateway.Address).To(Equal(movedRecord.Address))
-		Expect(gw.Retargets).To(Equal([]string{movedRecord.Endpoint}))
+		Expect(gw.Retargets).To(Equal([]string{movedRecord.Address}))
 		Expect(got.Status.Phase).To(Equal(joczboxv1alpha1.WorkspacePhaseReady))
 	})
 
