@@ -252,10 +252,15 @@ func (r *WorkspaceReconciler) resync() time.Duration {
 	return defaultResync
 }
 
-// S0 RBAC: read-only. The only write is the status subresource.
+// RBAC. Reads are namespaced; writes are limited to the status subresource, the
+// credential Secrets, the image-pull RoleBindings and the gateway-route Role
+// installed separately (config/bootstrap).
 // +kubebuilder:rbac:groups=joczbox.kieley.io,resources=workspaces,verbs=get;list;watch
 // +kubebuilder:rbac:groups=joczbox.kieley.io,resources=workspaces/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=get
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups="",resources=configmaps,verbs=get
+// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=rolebindings,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups=image.openshift.io,resources=imagestreams;imagestreamtags,verbs=get
 
 // Reconcile derives the workspace status from reads. The single status write is
 // skipped when the derived status is unchanged, so a steady workspace produces

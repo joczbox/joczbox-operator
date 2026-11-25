@@ -1,0 +1,78 @@
+# Sandbox policy profile. The operator reads this ConfigMap and passes the
+# policy at sandbox create. Kept in sync with
+# joczbox-image/scripts/k8s-sandbox-policy.yaml; the shape is validated by
+# internal/gateway/policy_test.go.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: joczbox-sandbox-policy
+  namespace: joczbox
+  labels:
+    app.kubernetes.io/name: joczbox-operator
+    app.kubernetes.io/part-of: joczbox
+data:
+  policy.yaml: |
+    version: 1
+    filesystem_policy:
+      include_workdir: true
+      read_only:
+        - /bin
+        - /usr
+        - /lib
+        - /proc
+        - /dev/urandom
+        - /etc
+        - /var/log
+      read_write:
+        - /tmp
+        - /dev/null
+        - /dev/pts
+        - /dev/ptmx
+        - /dev/tty
+        - /dev/shm
+    landlock:
+      compatibility: best_effort
+
+    # Minimal lab-inference egress. OpenShell's Kubernetes runtime enforces
+    # network policy with binary identity, so each rule MUST name the binaries
+    # that may connect (an empty `binaries` list does not mean "any" at
+    # enforcement time). Paths are kernel-resolved /proc/<pid>/exe targets.
+    network_policies:
+      lab_inference:
+        name: lab_inference
+        endpoints:
+          - host: 10.0.0.20
+            port: 11434   # Ollama embeddings (dewey)
+          - host: 10.0.0.20
+            port: 8080    # LLM API (opencode)
+        binaries:
+          - path: /usr/local/bin/dewey
+          - path: /usr/local/bin/opencode
+          - path: /usr/bin/curl   # entrypoint reachability probe / diagnostics
+      github:
+        name: github
+        endpoints:
+          - host: github.com
+            port: 443
+          - host: api.github.com
+            port: 443
+          - host: codeload.github.com
+            port: 443
+        binaries:
+          - path: /usr/bin/git
+          - path: /usr/libexec/git-core/git-remote-http
+          - path: /usr/libexec/git-core/git-remote-https
+          - path: /usr/bin/gh
+          - path: /usr/bin/curl
+      # Explicit per-URL egress for browser/web testing. Every host a tool must
+      # reach needs its own endpoint (and any redirect target or asset CDN).
+      freshnews:
+        name: freshnews
+        endpoints:
+          - host: www.freshnews.org
+            port: 443
+          - host: freshnews.org
+            port: 443
+        binaries:
+          - path: /usr/local/bin/opencode   # built-in fetch tool
+          - path: /usr/bin/curl             # bash tool / diagnostics

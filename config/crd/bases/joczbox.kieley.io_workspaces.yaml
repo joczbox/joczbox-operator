@@ -63,9 +63,13 @@ spec:
                   type: string
                 type: array
               exposure:
-                description: Exposure describes the published service intent. Reported
-                  only in S0.
+                description: Exposure describes the published service intent.
                 properties:
+                  baseDomain:
+                    description: |-
+                      BaseDomain is the public service domain, e.g. gw.example.com. Empty
+                      falls back to --gateway-base-domain.
+                    type: string
                   mode:
                     default: service
                     description: ExposureMode selects whether the workspace publishes
@@ -80,10 +84,16 @@ spec:
                     maximum: 65535
                     minimum: 1
                     type: integer
+                  serviceName:
+                    description: ServiceName is the gateway service name; default
+                      svc.
+                    type: string
                 type: object
               image:
-                description: ImageSpec carries the image intent. Reported only in
-                  S0.
+                description: |-
+                  ImageSpec carries the image intent. A digest wins over a stream; a stream is
+                  resolved from the project's ImageStream; otherwise the configured default is
+                  used.
                 properties:
                   digest:
                     type: string
@@ -95,6 +105,11 @@ spec:
                   Org is the full organization path, e.g. github.com/joczbox. Its last
                   segment SHOULD equal metadata.name.
                 minLength: 1
+                type: string
+              policyProfile:
+                description: |-
+                  PolicyProfile names the ConfigMap holding the sandbox policy profile.
+                  Empty falls back to joczbox-sandbox-policy.
                 type: string
               sandbox:
                 description: Sandbox pins an existing sandbox (adoption).
@@ -139,8 +154,12 @@ spec:
                     type: array
                   exposure:
                     description: Exposure describes the published service intent.
-                      Reported only in S0.
                     properties:
+                      baseDomain:
+                        description: |-
+                          BaseDomain is the public service domain, e.g. gw.example.com. Empty
+                          falls back to --gateway-base-domain.
+                        type: string
                       mode:
                         default: service
                         description: ExposureMode selects whether the workspace publishes
@@ -155,10 +174,16 @@ spec:
                         maximum: 65535
                         minimum: 1
                         type: integer
+                      serviceName:
+                        description: ServiceName is the gateway service name; default
+                          svc.
+                        type: string
                     type: object
                   image:
-                    description: ImageSpec carries the image intent. Reported only
-                      in S0.
+                    description: |-
+                      ImageSpec carries the image intent. A digest wins over a stream; a stream is
+                      resolved from the project's ImageStream; otherwise the configured default is
+                      used.
                     properties:
                       digest:
                         type: string
@@ -170,6 +195,11 @@ spec:
                       Org is the full organization path, e.g. github.com/joczbox. Its last
                       segment SHOULD equal metadata.name.
                     minLength: 1
+                    type: string
+                  policyProfile:
+                    description: |-
+                      PolicyProfile names the ConfigMap holding the sandbox policy profile.
+                      Empty falls back to joczbox-sandbox-policy.
                     type: string
                   sandbox:
                     description: Sandbox pins an existing sandbox (adoption).

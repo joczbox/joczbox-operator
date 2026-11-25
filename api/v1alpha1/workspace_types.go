@@ -28,6 +28,9 @@ const (
 	ConditionDeployed         = "Deployed"
 	ConditionReady            = "Ready"
 	ConditionGatewayReachable = "GatewayReachable"
+	// ConditionExposed reports whether the declared service exposure exists and
+	// its public route is applied.
+	ConditionExposed = "Exposed"
 )
 
 // Condition reasons shared by the S0 reconciler.
@@ -46,6 +49,14 @@ const (
 	ReasonGatewayUnauthenticated = "GatewayUnauthenticated"
 	ReasonGatewayReady           = "GatewayReady"
 	ReasonReconciled             = "Reconciled"
+	ReasonExposureReady          = "ExposureReady"
+	ReasonExposureDisabled       = "ExposureDisabled"
+	ReasonGatewayExposeFailed    = "GatewayExposeFailed"
+	ReasonRouteNotApplied        = "RouteNotApplied"
+	ReasonBaseDomainMissing      = "BaseDomainMissing"
+	ReasonWritesDisabled         = "WritesDisabled"
+	ReasonDeleteConfirmation     = "DeleteConfirmationRequired"
+	ReasonImagePullDenied        = "ImagePullDenied"
 )
 
 // Annotations that drive reconcile behaviour. They are triggers and gates, not
@@ -56,6 +67,9 @@ const (
 	// AnnotationConfirmMove must name the new sandbox before a live workspace
 	// may change its sandbox pin.
 	AnnotationConfirmMove = "joczbox.kieley.io/confirm-move"
+	// AnnotationConfirmDelete must name the workspace before the operator
+	// deletes its sandbox. Deleting a sandbox garbage-collects its storage.
+	AnnotationConfirmDelete = "joczbox.kieley.io/confirm-delete"
 )
 
 // SandboxRef pins an existing sandbox by name (adoption). When set, a missing
@@ -66,7 +80,9 @@ type SandboxRef struct {
 	Name string `json:"name,omitempty"`
 }
 
-// ImageSpec carries the image intent. Reported only in S0.
+// ImageSpec carries the image intent. A digest wins over a stream; a stream is
+// resolved from the project's ImageStream; otherwise the configured default is
+// used.
 type ImageSpec struct {
 	// +optional
 	Stream string `json:"stream,omitempty"`
@@ -83,7 +99,7 @@ const (
 	ExposureModeNone    ExposureMode = "none"
 )
 
-// Exposure describes the published service intent. Reported only in S0.
+// Exposure describes the published service intent.
 type Exposure struct {
 	// +kubebuilder:default=service
 	// +optional
@@ -93,6 +109,15 @@ type Exposure struct {
 	// +kubebuilder:default=15000
 	// +optional
 	Port int32 `json:"port,omitempty"`
+
+	// BaseDomain is the public service domain, e.g. gw.example.com. Empty
+	// falls back to --gateway-base-domain.
+	// +optional
+	BaseDomain string `json:"baseDomain,omitempty"`
+
+	// ServiceName is the gateway service name; default svc.
+	// +optional
+	ServiceName string `json:"serviceName,omitempty"`
 }
 
 // SecretNames references credentials by name. Values are never part of the
@@ -124,6 +149,11 @@ type WorkspaceSpec struct {
 
 	// +optional
 	Exposure Exposure `json:"exposure,omitempty"`
+
+	// PolicyProfile names the ConfigMap holding the sandbox policy profile.
+	// Empty falls back to joczbox-sandbox-policy.
+	// +optional
+	PolicyProfile string `json:"policyProfile,omitempty"`
 
 	// +optional
 	EgressPolicyRefs []string `json:"egressPolicyRefs,omitempty"`

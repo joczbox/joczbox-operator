@@ -52,9 +52,6 @@ type roleManifest struct {
 // readOnlyVerbs are the verbs a read-only operator may hold on any resource.
 var readOnlyVerbs = map[string]bool{"get": true, "list": true, "watch": true}
 
-// statusVerbs are the verbs allowed on its own status subresource.
-var statusVerbs = map[string]bool{"get": true, "list": true, "watch": true, "update": true, "patch": true}
-
 // clusterScopedResources cannot be granted by a Role, so their presence in the
 // generated role would mean the namespaced model silently does not hold.
 var clusterScopedResources = map[string]bool{
@@ -98,27 +95,33 @@ func TestManagerRoleIsNamespaced(t *testing.T) {
 	}
 }
 
-// TestRenderedRBACIsReadOnly asserts the shipped Role grants no write verb
-// except on the Workspace status subresource.
-func TestRenderedRBACIsReadOnly(t *testing.T) {
+// TestRenderedRBACIsScoped asserts each resource carries at most its declared
+// verbs: reads everywhere, the declared writes on secrets/rolebindings/status,
+// and never a delete.
+func TestRenderedRBACIsScoped(t *testing.T) {
+	declaredWrites := map[string]map[string]bool{
+		"secrets":           {"create": true, "update": true, "patch": true},
+		"rolebindings":      {"create": true, "update": true, "patch": true},
+		"workspaces/status": {"update": true, "patch": true},
+	}
 	for _, rule := range loadRole(t).Rules {
 		for _, resource := range rule.Resources {
-			allowed := readOnlyVerbs
-			if resource == "workspaces/status" {
-				allowed = statusVerbs
-			}
 			for _, verb := range rule.Verbs {
-				if !allowed[verb] {
-					t.Errorf("rule for %v/%s grants %q", rule.APIGroups, resource, verb)
+				if readOnlyVerbs[verb] {
+					continue
 				}
+				if declaredWrites[resource][verb] {
+					continue
+				}
+				t.Errorf("rule for %v/%s grants undeclared verb %q", rule.APIGroups, resource, verb)
 			}
 		}
 	}
 }
 
-// TestOnlyStatusIsWritable pins the exception: the operator may patch/update
-// exactly one resource, its own status.
-func TestOnlyStatusIsWritable(t *testing.T) {
+// TestWritesAreLimitedToTheDeclaredSet pins the exact write surface. Nothing may
+// be deleted, and the workload kinds stay read-only.
+func TestWritesAreLimitedToTheDeclaredSet(t *testing.T) {
 	var writable []string
 	for _, rule := range loadRole(t).Rules {
 		for _, resource := range rule.Resources {
@@ -130,8 +133,18 @@ func TestOnlyStatusIsWritable(t *testing.T) {
 		}
 	}
 	sort.Strings(writable)
-	if len(writable) != 2 || writable[0] != "workspaces/status:patch" || writable[1] != "workspaces/status:update" {
-		t.Fatalf("writable verbs = %v, want only workspaces/status patch and update", writable)
+	want := []string{
+		"rolebindings:create", "rolebindings:patch", "rolebindings:update",
+		"secrets:create", "secrets:patch", "secrets:update",
+		"workspaces/status:patch", "workspaces/status:update",
+	}
+	if len(writable) != len(want) {
+		t.Fatalf("writable verbs = %v, want %v", writable, want)
+	}
+	for i := range want {
+		if writable[i] != want[i] {
+			t.Fatalf("writable verbs = %v, want %v", writable, want)
+		}
 	}
 }
 
@@ -150,7 +163,7 @@ func TestNoClusterScopedAccess(t *testing.T) {
 	}
 }
 
-// TestPermissionSurfaceIsMinimal asserts exactly the resources S0 reads or
+// TestPermissionSurfaceIsMinimal asserts exactly the resources the operator reads or
 // writes, so an accidental marker shows up as a test failure.
 func TestPermissionSurfaceIsMinimal(t *testing.T) {
 	got := map[string][]string{}
@@ -161,6 +174,10 @@ func TestPermissionSurfaceIsMinimal(t *testing.T) {
 	}
 	want := map[string]bool{
 		"secrets":           true,
+		"configmaps":        true,
+		"rolebindings":      true,
+		"imagestreams":      true,
+		"imagestreamtags":   true,
 		"workspaces":        true,
 		"workspaces/status": true,
 	}
@@ -246,5 +263,53 @@ func TestNoFinalizerOnWorkspace(t *testing.T) {
 		if strings.Contains(string(source), banned) {
 			t.Errorf("controller contains %q; S0 must not manage finalizers", banned)
 		}
+	}
+}
+
+// TestBootstrapRouteRoleIsRouteOnly asserts the bootstrap grant outside joczbox
+// is a Role for the two route kinds, with no sandbox access and no cluster
+// scope.
+func TestBootstrapRouteRoleIsRouteOnly(t *testing.T) {
+	data, err := os.ReadFile("../../config/bootstrap/gateway-route-role.yaml")
+	if err != nil {
+		t.Fatalf("read bootstrap role: %v", err)
+	}
+	documents := strings.Split(string(data), "\n---\n")
+	var kinds []string
+	for _, document := range documents {
+		var parsed struct {
+			Kind  string `json:"kind"`
+			Rules []struct {
+				APIGroups []string `json:"apiGroups"`
+				Resources []string `json:"resources"`
+				Verbs     []string `json:"verbs"`
+			} `json:"rules"`
+		}
+		if err := yaml.Unmarshal([]byte(document), &parsed); err != nil {
+			t.Fatalf("parse bootstrap role: %v", err)
+		}
+		if parsed.Kind == "" {
+			continue
+		}
+		kinds = append(kinds, parsed.Kind)
+		if parsed.Kind != "Role" && parsed.Kind != "RoleBinding" {
+			t.Errorf("bootstrap contains a %s; the grant must stay namespaced", parsed.Kind)
+		}
+		for _, rule := range parsed.Rules {
+			for _, resource := range rule.Resources {
+				switch resource {
+				case "httproutes", "backendtrafficpolicies":
+				default:
+					t.Errorf("bootstrap role grants %q", resource)
+				}
+			}
+			verbs := strings.Join(rule.Verbs, ",")
+			if strings.Contains(verbs, "deletecollection") {
+				t.Error("bootstrap role must not grant deletecollection")
+			}
+		}
+	}
+	if len(kinds) != 2 {
+		t.Fatalf("bootstrap documents = %v, want a Role and a RoleBinding", kinds)
 	}
 }

@@ -49,7 +49,7 @@ jobs:
         with:
           go-version: "1.26.x"
 
-      - name: Regenerate RBAC and assert the namespaced read-only model
+      - name: Regenerate RBAC and assert the namespaced write model
         run: |
           make manifests
           if ! grep -q '^kind: Role$' config/rbac/role.yaml; then
@@ -60,14 +60,15 @@ jobs:
             echo "::error::the deploy bundle must contain no cluster-scoped RBAC"
             exit 1
           fi
-          if grep -nE '^\s+- (create|delete)$' config/rbac/role.yaml; then
-            echo "::error::S0 must not grant create/delete verbs"
+          if grep -nE '^\s+- delete$' config/rbac/role.yaml; then
+            echo "::error::the operator must not hold delete verbs; sandbox deletion goes through the gateway"
             exit 1
           fi
           if grep -q 'agents.x-k8s.io' config/rbac/role.yaml; then
-            echo "::error::S0 must hold no permission on the agent-sandbox CR"
+            echo "::error::the operator must hold no permission on the agent-sandbox CR"
             exit 1
           fi
+          # The exact write set is pinned by test/guardrails.
 
       - name: Assert the gateway interface has no write methods
         run: |
