@@ -1,0 +1,43 @@
+# OPT-IN, NOT APPLIED. Nothing includes this file.
+#
+# Read-only access to the agent-sandbox Sandbox CR for corroboration. S0 does not
+# read that CR: the gateway API already reports the state the operator needs. Apply
+# this only when a corroboration read exists in the binary, and only to the
+# workspace namespace the sandbox actually lives in:
+#
+#   hack/grant-sandbox-read.sh openshell-<gateway-id>-default
+#
+# `get` only. `list`/`watch` would pull that namespace into the manager cache,
+# coupling the operator to a namespace owned by hypershell.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: joczbox-operator-agent-sandbox-reader
+  namespace: __SANDBOX_NAMESPACE__
+  labels:
+    app.kubernetes.io/name: joczbox-operator
+    app.kubernetes.io/part-of: joczbox
+rules:
+- apiGroups:
+  - agents.x-k8s.io
+  resources:
+  - sandboxes
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: joczbox-operator-agent-sandbox-reader
+  namespace: __SANDBOX_NAMESPACE__
+  labels:
+    app.kubernetes.io/name: joczbox-operator
+    app.kubernetes.io/part-of: joczbox
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: joczbox-operator-agent-sandbox-reader
+subjects:
+- kind: ServiceAccount
+  name: joczbox-operator-controller-manager
+  namespace: joczbox

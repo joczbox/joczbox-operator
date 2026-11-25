@@ -116,6 +116,8 @@ writes except status.
 
 ## Phase 4a: Namespaced deployment model
 
+- [x] T050 Document cross-namespace access target by target (`docs/cross-namespace-access.md`): hypershell and the OpenShell gateway are network + credential, needing no Kubernetes RBAC; the agent-sandbox `Sandbox` is the only foreign object and S0 does not read it. The optional grant is namespaced, `get`-only, inert by default, and guarded by tests.
+
 - [x] T049 Contain the operator to one project namespace with Role/RoleBinding only: `hack/namespaced-rbac.sh` rewrites the generated ClusterRole to a Role and refuses cluster-scoped rules; the deploy bundle is Deployment/ServiceAccount/Role/RoleBinding/Service in `joczbox`; the cache is scoped with `--namespace`; metrics move to plain HTTP `:8080` (authn/authz needs cluster scope); leader election, metrics-auth and human-role ClusterRoles removed; the Sandbox CR is no longer watched or permitted; guardrail tests assert every part of this.
 
 ## Phase 5: Polish & Cross-Cutting Concerns

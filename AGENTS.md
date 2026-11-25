@@ -30,7 +30,14 @@ report workspace state, never mutate. Later increments add writes.
 4. **Fail closed.** Zero or multiple gateway matches, an empty discovery result,
    or unparseable API output must yield a condition — never a partial
    configuration.
-5. **No CRD deletion or re-apply.** Upgrading or removing the agent-sandbox
+5. **Cross-namespace access is network and credentials, not RBAC.** hypershell
+   and the OpenShell gateway are APIs; the operator holds no permission in their
+   namespaces. The only Kubernetes object outside the project namespace is the
+   agent-sandbox `Sandbox`, which S0 does not read; its opt-in grant in
+   `config/cross-namespace/` is `get`-only, namespaced, and must stay out of
+   every deploy target. No `ClusterRole` or `ClusterRoleBinding`, ever, without
+   an explicit decision recorded here.
+6. **No CRD deletion or re-apply.** Upgrading or removing the agent-sandbox
    CRDs previously garbage-collected a live workspace.
 
 ## Conventions (from the reference operator)

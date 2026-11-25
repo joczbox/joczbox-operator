@@ -88,12 +88,24 @@ What makes this sufficient:
   require cluster-scoped `TokenReview`/`SubjectAccessReview`, which this model
   deliberately does not grant. Restrict access with a NetworkPolicy if needed.
 
+Cross-namespace access — hypershell, the OpenShell gateway and the optional
+agent-sandbox read — is documented target by target in
+[`docs/cross-namespace-access.md`](docs/cross-namespace-access.md). The short
+version: hypershell and the gateway are APIs reached over the network with a
+credential, so they need **no Kubernetes RBAC at all**; the sandbox CR is the only
+Kubernetes object in a foreign namespace and S0 does not read it.
+
 Two things remain cluster-scoped and are install-time, not runtime:
 
 | Step | Why |
 |---|---|
 | `make install` | CustomResourceDefinition is inherently cluster-scoped. Needs cluster-admin once; `make undeploy` never removes it. |
-| Nothing else | `make deploy` applies only namespaced objects. |
+| Nothing else | `make deploy` applies only namespaced objects, and **no ClusterRole or ClusterRoleBinding exists at runtime**. |
+
+The opt-in sandbox grant lives in `config/cross-namespace/` and is referenced by
+no kustomization, so no deploy target applies it:
+`hack/grant-sandbox-read.sh <workspace-namespace>` grants `get` on `sandboxes` in
+that one namespace, and a guardrail test keeps it inert and get-only.
 
 Consequences worth knowing:
 
@@ -186,7 +198,7 @@ config/                  kustomize: crd, rbac, manager, samples
 hack/                    guardrail, coverage and secret-scan scripts
 test/guardrails/         artifact-level read-only and single-namespace assertions
 specs/001-.../           spec, plan, research, data model, contracts, tasks
-docs/                    CRD reference and shadow runbook
+docs/                    CRD reference, cross-namespace access model, shadow runbook
 ```
 
 ## Product context

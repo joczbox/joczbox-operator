@@ -18,6 +18,9 @@ collection, not a deployment of new behaviour.
       `audience`. Provisioned out of band; the operator never creates it.
 - [ ] The gateway is discoverable by name:
       `openshell gateway list` (refresh the token first with `gw-discover.sh`).
+- [ ] Cross-namespace reachability, not RBAC, is in place: the operator needs
+      egress to `hypershell.example.com:8000`, the gateway route on 443 and the
+      Keycloak route on 443. See `docs/cross-namespace-access.md`.
 
 ## 1. Baseline
 
