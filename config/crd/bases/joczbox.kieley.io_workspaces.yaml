@@ -269,7 +269,12 @@ spec:
               gateway:
                 description: GatewayState is the observed platform gateway record.
                 properties:
+                  address:
+                    description: Address is the host:port the operator dials.
+                    type: string
                   endpoint:
+                    description: Endpoint is the address the platform publishes (e.g.
+                      grpcs://host:443).
                     type: string
                   name:
                     type: string

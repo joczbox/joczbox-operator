@@ -60,6 +60,12 @@ func init() {
 
 // nolint:gocyclo
 func main() {
+	// `manager verify` is the bootstrap drift check; it shares the binary and
+	// the same wiring as the reconciler.
+	if len(os.Args) > 1 && os.Args[1] == "verify" {
+		os.Exit(runVerify(os.Args[2:]))
+	}
+
 	var metricsAddr string
 	var metricsCertPath, metricsCertName, metricsCertKey string
 	var webhookCertPath, webhookCertName, webhookCertKey string

@@ -13,5 +13,5 @@ internal/gateway 45
 internal/hypershell 80
 internal/token 95
 internal/wiring 72
-cmd 4
+cmd 17
 test/guardrails 0

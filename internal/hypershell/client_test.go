@@ -134,8 +134,11 @@ func TestFindGatewayResolvesOneRecord(t *testing.T) {
 	if record.ID != "gw-1" || record.Namespace != "openshell-abc" || record.Version != "0.1.10" {
 		t.Fatalf("unexpected record: %+v", record)
 	}
-	if record.Endpoint != "gw.example:443" {
-		t.Fatalf("endpoint = %q, want the route address as host:port", record.Endpoint)
+	if record.Endpoint != "https://gw.example" {
+		t.Fatalf("endpoint = %q, want the platform's published address", record.Endpoint)
+	}
+	if record.Address != "gw.example:443" {
+		t.Fatalf("address = %q, want the dial address", record.Address)
 	}
 }
 
@@ -157,7 +160,10 @@ func TestFindGatewayMatchesNamespaceAndFallsBackToRoute(t *testing.T) {
 		t.Fatalf("FindGateway by namespace: %v", err)
 	}
 	if record.Endpoint != "route.example:443" {
-		t.Fatalf("endpoint = %q, want the route fallback as host:port", record.Endpoint)
+		t.Fatalf("endpoint = %q, want the route fallback", record.Endpoint)
+	}
+	if record.Address != "route.example:443" {
+		t.Fatalf("address = %q, want the dial address", record.Address)
 	}
 }
 

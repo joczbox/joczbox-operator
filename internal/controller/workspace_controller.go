@@ -341,6 +341,7 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 		Name:      record.Name,
 		Namespace: record.Namespace,
 		Endpoint:  record.Endpoint,
+		Address:   record.Address,
 		Version:   firstNonEmpty(status.Version, record.Version),
 		Reachable: true,
 	}
@@ -445,6 +446,7 @@ func (r *WorkspaceReconciler) reportGatewayFailure(workspace *joczboxv1alpha1.Wo
 			Name:      record.Name,
 			Namespace: record.Namespace,
 			Endpoint:  record.Endpoint,
+			Address:   record.Address,
 			Version:   record.Version,
 		}
 	}

@@ -1,0 +1,5 @@
+# Optional: the bootstrap drift check. Not part of config/default, because a
+# deployment without platform wiring would fail every run. Include it from the
+# overlay that also supplies JOCZBOX_GATEWAY and JOCZBOX_HYPERSHELL_URL.
+resources:
+- cronjob.yaml

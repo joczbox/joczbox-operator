@@ -19,6 +19,7 @@ package controller
 import (
 	"context"
 	"reflect"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -71,7 +72,8 @@ var gatewayRecord = hypershell.Gateway{
 	ID:        "gw-1",
 	Name:      "openshell",
 	Namespace: "openshell-example",
-	Endpoint:  gatewayURL,
+	Endpoint:  "grpcs://" + gatewayURL,
+	Address:   strings.TrimPrefix(gatewayURL, "https://"),
 	Version:   gatewayVersion,
 	Phase:     "Ready",
 }
@@ -166,7 +168,8 @@ var _ = Describe("Workspace status (US1)", func() {
 		Expect(got.Status.Phase).To(Equal(joczboxv1alpha1.WorkspacePhaseReady))
 		Expect(got.Status.SandboxName).To(Equal(adoptedSandbox))
 		Expect(got.Status.Gateway.Reachable).To(BeTrue())
-		Expect(got.Status.Gateway.Endpoint).To(Equal(gatewayURL))
+		Expect(got.Status.Gateway.Endpoint).To(Equal("grpcs://" + gatewayURL))
+		Expect(got.Status.Gateway.Address).To(Equal(strings.TrimPrefix(gatewayURL, "https://")))
 		Expect(got.Status.Gateway.Namespace).To(Equal(gatewayRecord.Namespace))
 		Expect(got.Status.Gateway.Version).To(Equal(gatewayVersion))
 		Expect(got.Status.PolicyVersion).To(Equal(uint32(12)))
@@ -223,7 +226,7 @@ var _ = Describe("Workspace status (US1)", func() {
 		got := fetchWorkspace(workspace)
 		Expect(got.Status.Phase).To(Equal(joczboxv1alpha1.WorkspacePhaseReady), "an outage must not flap the phase")
 		Expect(got.Status.Gateway.Reachable).To(BeFalse())
-		Expect(got.Status.Gateway.Endpoint).To(Equal(gatewayURL), "the last known gateway identity is kept")
+		Expect(got.Status.Gateway.Endpoint).To(Equal("grpcs://"+gatewayURL), "the last known gateway identity is kept")
 		expectCondition(got, joczboxv1alpha1.ConditionGatewayReachable, metav1.ConditionFalse, joczboxv1alpha1.ReasonGatewayUnreachable)
 		expectCondition(got, joczboxv1alpha1.ConditionReady, metav1.ConditionTrue, joczboxv1alpha1.ReasonReconciled)
 	})

@@ -50,9 +50,14 @@ type Gateway struct {
 	ID        string
 	Name      string
 	Namespace string
-	Endpoint  string
-	Version   string
-	Phase     string
+	// Endpoint is the address the platform publishes (a URL such as
+	// grpcs://host:443). It is what status reports.
+	Endpoint string
+	// Address is the host:port the gateway client dials. It is derived from
+	// Endpoint because the SDK appends its own port.
+	Address string
+	Version string
+	Phase   string
 }
 
 // Discovery resolves a gateway by name or namespace. Exactly one match is
@@ -113,15 +118,16 @@ func (s *SDK) FindGateway(ctx context.Context, nameOrNamespace string) (Gateway,
 			continue
 		}
 		seen[g.ID] = struct{}{}
-		endpoint := normalizeEndpoint(g.RouteAddress)
+		endpoint := g.RouteAddress
 		if endpoint == "" {
-			endpoint = normalizeEndpoint(g.Route)
+			endpoint = g.Route
 		}
 		matches = append(matches, Gateway{
 			ID:        g.ID,
 			Name:      g.Name,
 			Namespace: g.Namespace,
 			Endpoint:  endpoint,
+			Address:   normalizeEndpoint(endpoint),
 			Version:   g.GatewayVersion,
 			Phase:     g.Phase,
 		})

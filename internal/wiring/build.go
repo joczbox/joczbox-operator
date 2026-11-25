@@ -89,7 +89,7 @@ func Build(ctx context.Context, reader client.Reader, cfg Config) (*Adapters, er
 	// The gateway is authenticated with its own grant: its audience names the
 	// gateway, never the management API.
 	gw, err := gateway.NewSDK(gateway.SDKConfig{
-		Endpoint:     record.Endpoint,
+		Endpoint:     record.Address,
 		Issuer:       creds.Gateway.Issuer,
 		ClientID:     creds.Gateway.ClientID,
 		ClientSecret: creds.Gateway.ClientSecret,

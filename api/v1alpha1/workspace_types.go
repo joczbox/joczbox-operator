@@ -138,8 +138,12 @@ type GatewayState struct {
 	Name string `json:"name,omitempty"`
 	// +optional
 	Namespace string `json:"namespace,omitempty"`
+	// Endpoint is the address the platform publishes (e.g. grpcs://host:443).
 	// +optional
 	Endpoint string `json:"endpoint,omitempty"`
+	// Address is the host:port the operator dials.
+	// +optional
+	Address string `json:"address,omitempty"`
 	// +optional
 	Version string `json:"version,omitempty"`
 	// +optional

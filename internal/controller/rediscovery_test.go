@@ -77,7 +77,8 @@ var _ = Describe("Gateway re-discovery (FR-004, FR-005)", func() {
 		ID:        "gw-2",
 		Name:      "openshell",
 		Namespace: "openshell-reprovisioned",
-		Endpoint:  "https://gw-openshell-reprovisioned.gw.example.com",
+		Endpoint:  "grpcs://gw-openshell-reprovisioned.gw.example.com:443",
+		Address:   "gw-openshell-reprovisioned.gw.example.com:443",
 		Version:   "0.1.7-rhaiv.1",
 		Phase:     "Ready",
 	}
@@ -110,6 +111,7 @@ var _ = Describe("Gateway re-discovery (FR-004, FR-005)", func() {
 		reconcileOnce(reconciler, workspace)
 		got := fetchWorkspace(workspace)
 		Expect(got.Status.Gateway.Endpoint).To(Equal(movedRecord.Endpoint))
+		Expect(got.Status.Gateway.Address).To(Equal(movedRecord.Address))
 		Expect(got.Status.Gateway.Namespace).To(Equal(movedRecord.Namespace))
 		Expect(gw.Retargets).To(ContainElement(movedRecord.Endpoint))
 		expectCondition(got, joczboxv1alpha1.ConditionGatewayReachable, metav1.ConditionTrue, joczboxv1alpha1.ReasonGatewayReady)
@@ -129,6 +131,7 @@ var _ = Describe("Gateway re-discovery (FR-004, FR-005)", func() {
 		reconcileOnce(reconciler, workspace)
 		got := fetchWorkspace(workspace)
 		Expect(got.Status.Gateway.Endpoint).To(Equal(movedRecord.Endpoint))
+		Expect(got.Status.Gateway.Address).To(Equal(movedRecord.Address))
 		Expect(gw.Retargets).To(Equal([]string{movedRecord.Endpoint}))
 		Expect(got.Status.Phase).To(Equal(joczboxv1alpha1.WorkspacePhaseReady))
 	})
