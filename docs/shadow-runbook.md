@@ -16,9 +16,10 @@ collection, not a deployment of new behaviour.
 - [ ] Namespace `joczbox` exists. The operator is contained to it: a `Role` and
       `RoleBinding`, no `ClusterRole`, no `ClusterRoleBinding`, and no
       `Workspace` outside it is visible by design.
-- [ ] A platform credential is available: Secret `joczbox/joczbox-operator-oidc`
-      with `client-id`, `client-secret`, `issuer` (`.../realms/hypershell`),
-      `audience`. Provisioned out of band; the operator never creates it.
+- [ ] The platform bootstrap has run: `PLATFORM_ADMIN=yes hack/bootstrap-platform.sh all`
+      (platform client with the `hypershell-api` audience, `gateway:viewer`
+      binding, gateway service account, workspace membership) and the operator
+      Secret `joczbox/joczbox-operator-oidc` carries both grants.
 - [ ] The gateway is discoverable by name:
       `openshell gateway list` (refresh the token first with `gw-discover.sh`).
 - [ ] Cross-namespace reachability, not RBAC, is in place: the operator needs
@@ -81,6 +82,7 @@ kubectl -n joczbox get jbws joczbox -o yaml
 | All conditions true | `... -o jsonpath='{.status.conditions[*].type} {.status.conditions[*].status}'` | four types, all `True` |
 | Idempotent | read `metadata.resourceVersion`, wait 2 min, read again | unchanged between resyncs |
 | Parity | `hack/parity-diff.sh` | identical to the captured fixture |
+| Drift check | `kubectl -n joczbox create job --from=cronjob/verify verify-manual` | `verify: ok …` and the Job succeeds |
 | No writes | `kubectl -n joczbox get events --field-selector involvedObject.name=joczbox` | no events from the operator |
 | Contained | `kubectl auth can-i --list --as=system:serviceaccount:joczbox:<sa>` | namespaced only; no cluster-scoped verb |
 | Nothing changed | repeat the section 1 captures | identical to the baseline |

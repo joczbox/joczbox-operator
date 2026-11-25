@@ -99,3 +99,37 @@ oc adm node-logs --role=master --path=kube-apiserver/audit.log |
   jq -r 'select(.user.username=="system:serviceaccount:joczbox:joczbox-operator-controller-manager") |
          [.verb, .objectRef.resource, .objectRef.subresource] | @tsv' | sort | uniq -c
 ```
+
+## Follow-up, same day: bootstrap durability and fixture shape
+
+**Shape decision.** `status.gateway.endpoint` is the platform's published address
+(`grpcs://…:443`); `status.gateway.address` is the `host:port` the operator
+dials. `status.exposedServices[].url` stays the gateway's verbatim URL, which
+carries the gateway's internal port (`:8080`) — the routed 443 URL belongs to the
+increment that owns exposure.
+
+**Fixture.** `--redact-hosts` now rewrites only the host, so scheme and port are
+part of the compared shape. `hack/check-golden-scripts.sh` proves that a port
+change fails parity, a host change does not, and both endpoint forms survive
+redaction. The fixture was re-captured deliberately; it now pins
+`grpcs://gateway.example:443`, `gateway.example:443` and
+`https://example.test:8080/`.
+
+**Drift check.** `manager verify` performs the reconciler's own reads (load both
+grants, resolve exactly one gateway, list sandboxes) and exits non-zero on the
+first failure. It runs as the optional `verify` CronJob every 15 minutes with
+the operator's ServiceAccount, so it needs no admin credential. First manual job:
+`1 succeeded`, output `verify: ok gateway=example-gateway … sandboxes=1`.
+
+**Bootstrap.** `hack/bootstrap-platform.sh` consolidates the four platform acts
+(client + `hypershell-api` audience, `gateway:viewer` binding, gateway service
+account + Secret, workspace membership). All four were re-run idempotently
+against the live cluster: no change to the client, the binding, the service
+account or the membership, and the Secret kept both grants. The two writes that
+are platform-side (the role-binding row and the admin-only membership grant) are
+gated on `PLATFORM_ADMIN=yes`.
+
+**Why not KeycloakRealmImport.** The operator is installed, but Keycloak is a
+plain Deployment whose realm is rendered from hypershell's own ConfigMap. A realm
+import is all-or-nothing and would replace that realm; the script leaves
+ownership with hypershell and makes the gap explicit.

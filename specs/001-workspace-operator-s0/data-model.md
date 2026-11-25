@@ -28,8 +28,8 @@ state transitions). `org` is immutable.
 |---|---|---|
 | `phase` | enum | `Pending`, `Ready`, `Degraded`, `Stopped` derived from the source conditions |
 | `sandboxName` | string | The observed sandbox instance (pinned name or CR name) |
-| `gateway` | object | `{name, namespace, endpoint, version, reachable}` from the Gateway record |
-| `exposedServices` | []object | `{name, port, url}` observed from the gateway |
+| `gateway` | object | `{name, namespace, endpoint, address, version, reachable}`. `endpoint` is the platform's published URL; `address` is the dial target derived from it. |
+| `exposedServices` | []object | `{name, port, url}` observed from the gateway. `url` is reported verbatim; the operator does not rewrite the port to the routed listener. |
 | `policyVersion` | integer | Current policy version observed from the gateway |
 | `boundSpec` | object | Last validated spec + `generation` (firewall) |
 | `conditions` | []metav1.Condition | See below |

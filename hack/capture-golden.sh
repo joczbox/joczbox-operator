@@ -57,13 +57,23 @@ else
 fi
 
 jq -S --argjson redact "$redact" '
+  # Redact only the host. Scheme, port and path are part of the contract, so a
+  # port regression must still fail parity after redaction.
+  def redact_host($placeholder):
+    if test("://") then sub("//[^/:]+"; "//" + $placeholder)
+    else sub("^[^:]+"; $placeholder)
+    end;
+
   .status
   | del(.observedGeneration, .boundGeneration)
   | .conditions = ((.conditions // [])
       | map(del(.lastTransitionTime, .observedGeneration))
       | sort_by(.type))
   | .exposedServices = ((.exposedServices // [])
-      | map(if $redact == 1 then .url = "https://example.test/" else . end)
+      | map(if $redact == 1 then .url |= redact_host("example.test") else . end)
       | sort_by(.name))
-  | if $redact == 1 then .gateway.endpoint = "https://gateway.example" else . end
+  | if $redact == 1 then
+      (.gateway.endpoint // "") |= redact_host("gateway.example")
+      | (if .gateway.address then .gateway.address |= redact_host("gateway.example") else . end)
+    else . end
 ' <<<"$document"

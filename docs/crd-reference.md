@@ -24,8 +24,8 @@ When `sandbox.name` is empty the reported sandbox is the resource name.
 |---|---|
 | `phase` | `Pending`, `Ready`, `Degraded` or `Stopped`, derived from the conditions and the sandbox phase. Preserved across a gateway outage. |
 | `sandboxName` | The observed sandbox (pinned name or resource name). |
-| `gateway` | `{name, namespace, endpoint, version, reachable}` from the platform `Gateway` record, plus the gateway-reported version. |
-| `exposedServices` | `[{name, port, url}]`, ordered by name. |
+| `gateway` | `{name, namespace, endpoint, address, version, reachable}`. `endpoint` is the platform's published address (`grpcs://host:443`); `address` is the `host:port` the operator dials. |
+| `exposedServices` | `[{name, port, url}]`, ordered by name. `url` is the gateway's own service URL verbatim (it may carry an internal port, e.g. `:8080`); the routed URL is a later increment's concern. |
 | `policyVersion` | Highest policy version observed for the sandbox. |
 | `boundSpec` / `boundGeneration` | The last spec that passed validation, and its generation. Never overwritten by a rejected spec. |
 | `observedGeneration` | The generation `phase` describes. |

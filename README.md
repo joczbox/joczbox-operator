@@ -173,6 +173,7 @@ make test                   # envtest; writes cover.out
 bash hack/coverage.sh       # ratchet against hack/coverage-baseline.txt
 make lint
 bash hack/no-secrets.sh
+bash hack/check-golden-scripts.sh   # fixture redaction and parity semantics
 ```
 
 Live compatibility spike (read-only, skipped without a gateway):
@@ -195,7 +196,8 @@ internal/gateway/        read-only OpenShell adapter, renewing OIDC credential
 internal/hypershell/     platform discovery and credential loading
 internal/wiring/         startup construction of both adapters
 config/                  kustomize: crd, rbac, manager, samples
-hack/                    guardrail, coverage and secret-scan scripts
+hack/                    guardrail, coverage, secret-scan, bootstrap and golden scripts
+config/verify/           optional drift-check CronJob (verify subcommand)
 test/guardrails/         artifact-level read-only and single-namespace assertions
 specs/001-.../           spec, plan, research, data model, contracts, tasks
 docs/                    CRD reference, cross-namespace access model, shadow runbook

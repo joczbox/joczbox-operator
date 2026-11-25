@@ -55,6 +55,21 @@ kubectl -n joczbox patch deploy/joczbox-operator-controller-manager --type=json 
 ]'
 ```
 
+The platform bootstrap (platform client, viewer binding, gateway service account,
+workspace membership) is scripted and idempotent:
+
+```sh
+PLATFORM_ADMIN=yes hack/bootstrap-platform.sh all
+```
+
+The drift check runs every 15 minutes as the `verify` CronJob (shipped in
+`config/verify`, included by the deployment overlay):
+
+```sh
+kubectl -n joczbox create job --from=cronjob/verify verify-manual
+kubectl -n joczbox logs job/verify-manual
+```
+
 The manager starts with `--read-only=true` (the default) and does **not** block
 startup on the platform: the health endpoints answer immediately, adapters are
 resolved in the background with retry, and a failure surfaces as

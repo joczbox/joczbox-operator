@@ -33,6 +33,9 @@ jobs:
       - name: Coverage ratchet
         run: bash hack/coverage.sh
 
+      - name: Golden script semantics
+        run: bash hack/check-golden-scripts.sh
+
       - name: Lint
         run: make lint
 

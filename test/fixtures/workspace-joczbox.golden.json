@@ -44,11 +44,12 @@
     {
       "name": "svc",
       "port": 15000,
-      "url": "https://example.test/"
+      "url": "https://example.test:8080/"
     }
   ],
   "gateway": {
-    "endpoint": "https://gateway.example",
+    "address": "gateway.example:443",
+    "endpoint": "grpcs://gateway.example:443",
     "name": "example-gateway",
     "namespace": "openshell-example",
     "reachable": true,
