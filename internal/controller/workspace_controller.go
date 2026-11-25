@@ -267,9 +267,13 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 	workspace := &joczboxv1alpha1.Workspace{}
 	if err := r.Get(ctx, req.NamespacedName, workspace); err != nil {
-		// No finalizer exists in S0: a deleted workspace leaves everything
-		// behind, so nothing to clean up.
-		return ctrl.Result{}, client.IgnoreNotFound(err)
+		if apierrors.IsNotFound(err) {
+			// No finalizer exists in S0: a deleted workspace leaves everything
+			// behind, so only the metric series needs clearing.
+			clearSandboxReady(req.Namespace, req.Name)
+			return ctrl.Result{}, nil
+		}
+		return ctrl.Result{}, err
 	}
 	if !workspace.DeletionTimestamp.IsZero() {
 		return ctrl.Result{}, nil
@@ -283,6 +287,8 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, statusErr
 	}
 	observeReconcile(string(workspace.Status.Phase), time.Since(start).Seconds(), err != nil)
+	setSandboxReady(workspace.Namespace, workspace.Name,
+		ConditionTrue(workspace.Status.Conditions, joczboxv1alpha1.ConditionReady))
 	return result, err
 }
 

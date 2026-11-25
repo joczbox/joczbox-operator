@@ -210,6 +210,7 @@ type WorkspaceStatus struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:path=workspaces,shortName=jbws,scope=Namespaced
 // +kubebuilder:printcolumn:name="Ready",type="string",JSONPath=".status.conditions[?(@.type=='Ready')].status",description="The state of the workspace"
+// +kubebuilder:printcolumn:name="Phase",type="string",JSONPath=".status.phase",description="The derived workspace phase"
 // +kubebuilder:printcolumn:name="Sandbox",type="string",JSONPath=".status.sandboxName",description="The observed sandbox instance"
 // +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp",description="The age of the resource"
 

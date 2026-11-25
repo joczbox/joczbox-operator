@@ -21,6 +21,10 @@ spec:
       jsonPath: .status.conditions[?(@.type=='Ready')].status
       name: Ready
       type: string
+    - description: The derived workspace phase
+      jsonPath: .status.phase
+      name: Phase
+      type: string
     - description: The observed sandbox instance
       jsonPath: .status.sandboxName
       name: Sandbox

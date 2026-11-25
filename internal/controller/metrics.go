@@ -31,6 +31,13 @@ var (
 
 	// reconcileDuration observes how long a reconcile takes, including remote
 	// reads. It is the signal that a slow gateway is the reason status lags.
+	// sandboxReady answers "which workspaces are not usable" without parsing
+	// status. It is set on every reconcile and removed when the Workspace is.
+	sandboxReady = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "joczbox_workspace_sandbox_ready",
+		Help: "1 when the workspace's sandbox is ready, 0 otherwise.",
+	}, []string{"namespace", "name"})
+
 	reconcileDuration = prometheus.NewHistogram(prometheus.HistogramOpts{
 		Name:    "joczbox_workspace_reconcile_duration_seconds",
 		Help:    "Workspace reconcile duration in seconds.",
@@ -39,7 +46,7 @@ var (
 )
 
 func init() {
-	metrics.Registry.MustRegister(reconcileTotal, reconcileDuration)
+	metrics.Registry.MustRegister(reconcileTotal, reconcileDuration, sandboxReady)
 }
 
 // observeReconcile records the outcome of one reconcile.
@@ -52,4 +59,18 @@ func observeReconcile(phase string, seconds float64, failed bool) {
 	}
 	reconcileTotal.WithLabelValues(phase).Inc()
 	reconcileDuration.Observe(seconds)
+}
+
+// setSandboxReady records the workspace's usability for the gauge.
+func setSandboxReady(namespace, name string, ready bool) {
+	value := 0.0
+	if ready {
+		value = 1
+	}
+	sandboxReady.WithLabelValues(namespace, name).Set(value)
+}
+
+// clearSandboxReady drops the series when the Workspace is deleted.
+func clearSandboxReady(namespace, name string) {
+	sandboxReady.DeleteLabelValues(namespace, name)
 }

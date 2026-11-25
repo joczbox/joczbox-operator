@@ -146,8 +146,8 @@ operator keeps running and recovers on the next resync.
 
 ```console
 $ kubectl -n joczbox get jbws
-NAME      READY   SANDBOX     AGE
-joczbox   True    sandbox-1   6d
+NAME      READY   PHASE   SANDBOX     AGE
+joczbox   True    Ready   sandbox-1   6d
 ```
 
 Conditions: `Valid` (this generation passed validation), `Deployed` (a sandbox
@@ -161,6 +161,7 @@ gateway responded). Each carries `observedGeneration`. See
 |---|---|---|
 | `joczbox_workspace_reconcile_total{phase}` | counter | Reconciles by reported phase (`error` on failure) |
 | `joczbox_workspace_reconcile_duration_seconds` | histogram | Reconcile latency, including remote reads |
+| `joczbox_workspace_sandbox_ready{namespace,name}` | gauge | 1 when the workspace is usable, 0 otherwise; removed on deletion |
 | `joczbox_gateway_request_duration_seconds{operation,outcome}` | histogram | Gateway latency by operation and outcome |
 | `joczbox_gateway_auth_failures_total` | counter | Rejected credentials (a sustained rate means the credential is wrong) |
 

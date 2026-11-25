@@ -149,3 +149,9 @@ the address, which is why the operator was healthy until the first refresh.
 - Fixed in `refreshGateway`: retarget with `record.Address`, skip when empty.
   After redeploy: no read failures across a refresh, `reachable=true`, parity
   identical.
+
+**Hygiene follow-up.** `kubectl get jbws` now shows `READY  PHASE  SANDBOX  AGE`;
+`joczbox_workspace_sandbox_ready{namespace,name}` is set to 1/0 per reconcile and
+removed when the Workspace is deleted; the Kind e2e scaffold and its Makefile
+targets were removed, since S0 evidence is envtest plus this runbook and the
+verify CronJob.

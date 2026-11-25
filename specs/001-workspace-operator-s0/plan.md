@@ -130,7 +130,7 @@ hack/
 └── grant-sandbox-read.sh
 test/
 ├── guardrails/                  # artifact-level read-only and namespace assertions
-└── e2e/                         # scaffold, not part of S0 (see hygiene item)
+└── fixtures/                    # redacted golden status capture and its README
 ```
 
 **Structure Decision**: single Go module scaffolded with kubebuilder v4,

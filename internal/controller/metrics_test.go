@@ -45,3 +45,53 @@ func TestReconcileMetricsAreRegistered(t *testing.T) {
 		}
 	}
 }
+
+// TestSandboxReadyGauge covers the per-workspace readiness series: set, read,
+// and removed when the Workspace is deleted.
+func TestSandboxReadyGauge(t *testing.T) {
+	setSandboxReady("joczbox", "demo", true)
+	setSandboxReady("joczbox", "other", false)
+	defer clearSandboxReady("joczbox", "other")
+
+	if value, found := gaugeValue(t, "joczbox_workspace_sandbox_ready", map[string]string{"namespace": "joczbox", "name": "demo"}); !found || value != 1 {
+		t.Fatalf("demo series = %v (found=%v), want 1", value, found)
+	}
+	if value, found := gaugeValue(t, "joczbox_workspace_sandbox_ready", map[string]string{"namespace": "joczbox", "name": "other"}); !found || value != 0 {
+		t.Fatalf("other series = %v (found=%v), want 0", value, found)
+	}
+
+	clearSandboxReady("joczbox", "demo")
+	if _, found := gaugeValue(t, "joczbox_workspace_sandbox_ready", map[string]string{"namespace": "joczbox", "name": "demo"}); found {
+		t.Fatal("a deleted workspace's series must be removed")
+	}
+}
+
+func gaugeValue(t *testing.T, family string, labels map[string]string) (float64, bool) {
+	t.Helper()
+	families, err := metrics.Registry.Gather()
+	if err != nil {
+		t.Fatalf("gather metrics: %v", err)
+	}
+	for _, f := range families {
+		if f.GetName() != family {
+			continue
+		}
+		for _, metric := range f.GetMetric() {
+			got := map[string]string{}
+			for _, pair := range metric.GetLabel() {
+				got[pair.GetName()] = pair.GetValue()
+			}
+			matches := true
+			for key, want := range labels {
+				if got[key] != want {
+					matches = false
+					break
+				}
+			}
+			if matches {
+				return metric.GetGauge().GetValue(), true
+			}
+		}
+	}
+	return 0, false
+}
