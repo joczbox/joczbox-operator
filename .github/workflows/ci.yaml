@@ -63,12 +63,10 @@ jobs:
           fi
 
       - name: Scan for secret-like material in status, logs and fixtures
-        run: |
-          if grep -rnE '(client-secret|password|GH_TOKEN|OPENCODE_SERVER_PASSWORD)\s*[:=]\s*[^ ]' \
-              internal/ api/ config/ specs/ 2>/dev/null | grep -vE 'KeyClientSecret|_test.go|\.md:'; then
-            echo "::error::possible secret material committed"
-            exit 1
-          fi
+        run: bash hack/no-secrets.sh
+
+      - name: Guardrail tests (rendered RBAC, interface, finalizers)
+        run: go test ./test/...
 
   compatibility:
     name: SDK compatibility spike (informational)

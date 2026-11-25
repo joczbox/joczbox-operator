@@ -71,25 +71,25 @@ status and conditions against a captured baseline twice.
 
 ### Tests first (must fail before implementation)
 
-- [ ] T019 [P] [US1] envtest: Ready baseline for an adopted sandbox (`spec.sandbox.name`)
-- [ ] T020 [P] [US1] envtest: two reconciles produce identical status (no churn)
-- [ ] T021 [P] [US1] envtest: gateway unreachable → `GatewayReachable=False`, last phase preserved
-- [ ] T022 [P] [US1] unit: credential expiry → refresh once → condition returns True
-- [ ] T023 [P] [US1] envtest: two CRs claim one sandbox → both `DuplicateClaim`, neither Ready
-- [ ] T024 [P] [US1] envtest: pinned sandbox missing → `SandboxNotFound`, no create attempted
+- [x] T019 [P] [US1] envtest: Ready baseline for an adopted sandbox (`spec.sandbox.name`)
+- [x] T020 [P] [US1] envtest: two reconciles produce identical status (no churn)
+- [x] T021 [P] [US1] envtest: gateway unreachable → `GatewayReachable=False`, last phase preserved
+- [x] T022 [P] [US1] unit: credential expiry → refresh once → condition returns True
+- [x] T023 [P] [US1] envtest: two CRs claim one sandbox → both `DuplicateClaim`, neither Ready
+- [x] T024 [P] [US1] envtest: pinned sandbox missing → `SandboxNotFound`, no create attempted
 
 ### Implementation
 
-- [ ] T025 [US1] `internal/controller/workspace_controller.go`: Reconcile skeleton (fetch CR, resolve sandbox name, early-return on generation no-op)
-- [ ] T026 [US1] Watch `Workspace` and read-only `agents.x-k8s.io` `Sandbox` with `EnqueueRequestForOwner`/name mapping; predicates for generation and annotation
-- [ ] T027 [US1] Status derivation: phase, `sandboxName`, `gateway{name,namespace,endpoint,version,reachable}`, `exposedServices`, `policyVersion`
-- [ ] T028 [US1] Conditions `Valid`, `Deployed`, `Ready`, `GatewayReachable` with `observedGeneration` and reason mapping from the error taxonomy
-- [ ] T029 [US1] `status.boundSpec` snapshot on successful validation; never overwrite on validation failure
-- [ ] T030 [US1] Duplicate-claim detection across `Workspace` resources; `DuplicateClaim` condition
-- [ ] T031 [US1] Pinned-but-missing handling; never create a differently named sandbox
-- [ ] T032 [US1] Idempotent status write: compare before update; no event noise on unchanged state
-- [ ] T033 [US1] Resync `RequeueAfter` and `reconcile` annotation trigger
-- [ ] T034 [US1] Events on condition transitions only
+- [x] T025 [US1] `internal/controller/workspace_controller.go`: Reconcile skeleton (fetch CR, resolve sandbox name, early-return on generation no-op)
+- [x] T026 [US1] Watch `Workspace` and read-only `agents.x-k8s.io` `Sandbox` with `EnqueueRequestForOwner`/name mapping; predicates for generation and annotation
+- [x] T027 [US1] Status derivation: phase, `sandboxName`, `gateway{name,namespace,endpoint,version,reachable}`, `exposedServices`, `policyVersion`
+- [x] T028 [US1] Conditions `Valid`, `Deployed`, `Ready`, `GatewayReachable` with `observedGeneration` and reason mapping from the error taxonomy
+- [x] T029 [US1] `status.boundSpec` snapshot on successful validation; never overwrite on validation failure
+- [x] T030 [US1] Duplicate-claim detection across `Workspace` resources; `DuplicateClaim` condition
+- [x] T031 [US1] Pinned-but-missing handling; never create a differently named sandbox
+- [x] T032 [US1] Idempotent status write: compare before update; no event noise on unchanged state
+- [x] T033 [US1] Resync `RequeueAfter` and `reconcile` annotation trigger
+- [ ] T034 [US1] Events on condition transitions only — **deferred by design**: S0 emits no events so the audit proof stays "status-only writes"; revisit once the shadow audit is recorded (see T048)
 
 **Checkpoint**: US1 demonstrable on the live sandbox with the shell untouched.
 
@@ -102,13 +102,13 @@ status and conditions against a captured baseline twice.
 **Independent Test**: Deploy with shipped RBAC, run a smoke cycle, show zero
 writes except status.
 
-- [ ] T035 [P] [US2] Test: rendered RBAC contains no create/update/patch/delete verbs beyond status
-- [ ] T036 [P] [US2] Test: gateway interface has no write methods (compile-time assertion + reflection scan)
-- [ ] T037 [P] [US2] Test: `--read-only=false` is rejected in S0 builds; default is true
-- [ ] T038 [US2] envtest recording client: assert only status subresource writes occur during a full reconcile
-- [ ] T039 [US2] `hack/no-secrets.sh`: scan status/events/logs/fixtures for secret-like values; wire into CI
-- [ ] T040 [US2] Test: deleting the CR removes nothing (no finalizer, no remote delete)
-- [ ] T041 [US2] Startup self-test: failure yields `GatewayReachable=False` without crash-loop
+- [x] T035 [P] [US2] Test: rendered RBAC contains no create/update/patch/delete verbs beyond status
+- [x] T036 [P] [US2] Test: gateway interface has no write methods (compile-time assertion + reflection scan)
+- [x] T037 [P] [US2] Test: `--read-only=false` is rejected in S0 builds; default is true
+- [x] T038 [US2] envtest recording client: assert only status subresource writes occur during a full reconcile
+- [x] T039 [US2] `hack/no-secrets.sh`: scan status/events/logs/fixtures for secret-like values; wire into CI
+- [x] T040 [US2] Test: deleting the CR removes nothing (no finalizer, no remote delete)
+- [x] T041 [US2] Startup self-test: failure yields `GatewayReachable=False` without crash-loop
 
 **Checkpoint**: Audit evidence recorded; shadow deployment approved.
 
