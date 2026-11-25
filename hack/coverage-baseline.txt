@@ -4,9 +4,10 @@
 # classification branch is covered by internal/gateway/sdk_test.go, which is the
 # 100% requirement for the taxonomy rather than a package percentage.
 #
-# Base package (generated deepcopy only) and cmd are unlisted: they carry no
-# decisions of their own.
-internal/controller 73
+# Packages absent from this file have no floor. cmd is listed for its one
+# decision (the containment namespace); api/v1alpha1 is generated deepcopy only.
+internal/controller 80
 internal/gateway 40
 internal/wiring 47
+cmd 4
 test/guardrails 0

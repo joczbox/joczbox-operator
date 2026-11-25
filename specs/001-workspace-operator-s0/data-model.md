@@ -54,7 +54,7 @@ never disturbed.
 | Entity | Source | Attributes used |
 |---|---|---|
 | Sandbox | OpenShell gateway (`ai-openshell/sdk-go`) | name, phase, conditions, policy version, labels |
-| Sandbox CR | `agents.x-k8s.io/v1beta1` | conditions (`Ready`, `Suspended`), pod identity — corroboration only |
+| Sandbox CR | `agents.x-k8s.io/v1beta1` | **Not read in S0.** It lives in the gateway namespace and the operator is contained to one project namespace; the gateway API carries the same state. Revisit only with a second namespaced grant. |
 | Service endpoint | gateway `Services().ListAll` | service name, target port, URL, authorization mode |
 | Gateway record | hypershell API | namespace, endpoint, version, phase |
 | Credential | hypershell `OpenShellGatewayServiceAccount` | client id/secret/issuer/audience/token endpoint (used by the adapter, never in status) |

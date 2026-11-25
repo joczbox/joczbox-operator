@@ -1,4 +1,10 @@
-# This patch adds the args to allow exposing the metrics endpoint using HTTPS
+# The metrics endpoint is plain HTTP on the pod network. Protecting it with
+# authn/authz requires cluster-scoped TokenReview and SubjectAccessReview
+# permissions, which the single-namespace model deliberately does not grant;
+# restrict access with a NetworkPolicy instead when it matters.
 - op: add
-  path: /spec/template/spec/containers/0/args/0
-  value: --metrics-bind-address=:8443
+  path: /spec/template/spec/containers/0/args/-
+  value: --metrics-bind-address=:8080
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --metrics-secure=false

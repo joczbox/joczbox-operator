@@ -26,17 +26,13 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
 	"github.com/joczbox/joczbox-operator/internal/gateway"
@@ -59,10 +55,6 @@ const (
 	sandboxPhaseStopping   = "Stopping"
 	sandboxPhaseSuspending = "Suspending"
 )
-
-// sandboxGVK is the CRD OpenShell owns. The operator observes it; it never
-// writes it.
-var sandboxGVK = schema.GroupVersionKind{Group: "agents.x-k8s.io", Version: "v1beta1", Kind: "Sandbox"}
 
 // ErrWriteModeUnsupported is returned when a caller asks an S0 build to run
 // with writes enabled. S0 has exactly one write: its own status subresource.
@@ -122,9 +114,7 @@ func (r *WorkspaceReconciler) resync() time.Duration {
 // S0 RBAC: read-only. The only write is the status subresource.
 // +kubebuilder:rbac:groups=joczbox.kieley.io,resources=workspaces,verbs=get;list;watch
 // +kubebuilder:rbac:groups=joczbox.kieley.io,resources=workspaces/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=agents.x-k8s.io,resources=sandboxes,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get
-// +kubebuilder:rbac:groups="",resources=configmaps,verbs=get
 
 // Reconcile derives the workspace status from reads. The single status write is
 // skipped when the derived status is unchanged, so a steady workspace produces
@@ -358,48 +348,18 @@ func (r *WorkspaceReconciler) duplicateClaims(ctx context.Context, workspace *jo
 	return conflicts, nil
 }
 
-// mapSandboxToWorkspaces enqueues the workspaces that report this sandbox.
-func (r *WorkspaceReconciler) mapSandboxToWorkspaces(ctx context.Context, obj client.Object) []reconcile.Request {
-	list := &joczboxv1alpha1.WorkspaceList{}
-	if err := r.List(ctx, list, client.InNamespace(obj.GetNamespace())); err != nil {
-		logf.FromContext(ctx).Error(err, "cannot map sandbox to workspaces", "sandbox", obj.GetName())
-		return nil
-	}
-	var requests []reconcile.Request
-	for i := range list.Items {
-		workspace := &list.Items[i]
-		if workspace.Status.SandboxName == obj.GetName() || ResolveSandboxName(workspace) == obj.GetName() {
-			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(workspace)})
-		}
-	}
-	return requests
-}
-
-// SetupWithManager watches workspaces and, when the CRD is installed, the
-// agent-sandbox Sandbox instances they report.
+// SetupWithManager watches workspaces in this operator's namespace.
 //
-// The Sandbox watch is mapped by name because OpenShell owns those objects and
-// sets no owner reference to our workspace. It is skipped when the CRD is
-// absent so the operator still starts on a cluster without OpenShell.
+// The agent-sandbox Sandbox CR is deliberately not watched: it lives in the
+// gateway's namespace, which a namespaced Role cannot read. The gateway API is
+// the source of truth for sandbox state and the 60s resync bounds staleness, so
+// the CR would add permission surface without adding correctness.
 func (r *WorkspaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	builderFor := func() *builder.Builder {
-		return ctrl.NewControllerManagedBy(mgr).
-			For(&joczboxv1alpha1.Workspace{}, builder.WithPredicates(predicate.Or(
-				predicate.GenerationChangedPredicate{},
-				predicate.AnnotationChangedPredicate{},
-			)))
-	}
-
-	if _, err := mgr.GetRESTMapper().RESTMapping(sandboxGVK.GroupKind(), sandboxGVK.Version); err != nil {
-		ctrl.Log.WithName("setup").Info("agent-sandbox CRD not installed; Sandbox watch disabled",
-			"sandbox", sandboxGVK.String())
-		return builderFor().Named("workspace").Complete(r)
-	}
-
-	sandbox := &unstructured.Unstructured{}
-	sandbox.SetGroupVersionKind(sandboxGVK)
-	return builderFor().
-		Watches(sandbox, handler.EnqueueRequestsFromMapFunc(r.mapSandboxToWorkspaces)).
+	return ctrl.NewControllerManagedBy(mgr).
+		For(&joczboxv1alpha1.Workspace{}, builder.WithPredicates(predicate.Or(
+			predicate.GenerationChangedPredicate{},
+			predicate.AnnotationChangedPredicate{},
+		))).
 		Named("workspace").
 		Complete(r)
 }

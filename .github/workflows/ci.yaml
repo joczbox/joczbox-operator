@@ -46,15 +46,23 @@ jobs:
         with:
           go-version: "1.26.x"
 
-      - name: Regenerate RBAC and assert no write verbs
+      - name: Regenerate RBAC and assert the namespaced read-only model
         run: |
           make manifests
+          if ! grep -q '^kind: Role$' config/rbac/role.yaml; then
+            echo "::error::the manager permission object must be a Role"
+            exit 1
+          fi
+          if grep -rnE '^kind: (ClusterRole|ClusterRoleBinding)$' config/; then
+            echo "::error::the deploy bundle must contain no cluster-scoped RBAC"
+            exit 1
+          fi
           if grep -nE '^\s+- (create|delete)$' config/rbac/role.yaml; then
             echo "::error::S0 must not grant create/delete verbs"
             exit 1
           fi
-          if grep -nE '^\s+- (create|delete|patch|update)$' config/rbac/role.yaml | grep -B2 -A2 'sandboxes'; then
-            echo "::error::S0 must not write to agent-sandbox Sandbox resources"
+          if grep -q 'agents.x-k8s.io' config/rbac/role.yaml; then
+            echo "::error::S0 must hold no permission on the agent-sandbox CR"
             exit 1
           fi
 

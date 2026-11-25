@@ -14,11 +14,12 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package guardrails holds the tests that prove S0's read-only claim from the
-// shipped artifacts rather than from the code that is meant to honour it.
+// Package guardrails holds the tests that prove S0's read-only, single-namespace
+// claim from the shipped artifacts rather than from the code meant to honour it.
 package guardrails
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -28,16 +29,23 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// roleFile is the RBAC the operator ships with.
-const roleFile = "../../config/rbac/role.yaml"
+const (
+	roleFile         = "../../config/rbac/role.yaml"
+	configDir        = "../../config"
+	defaultKustomize = "../../config/default/kustomization.yaml"
+	controllerFile   = "../../internal/controller/workspace_controller.go"
+	projectNamespace = "joczbox"
+)
 
 type policyRule struct {
-	APIGroups []string `json:"apiGroups"`
-	Resources []string `json:"resources"`
-	Verbs     []string `json:"verbs"`
+	APIGroups       []string `json:"apiGroups"`
+	Resources       []string `json:"resources"`
+	Verbs           []string `json:"verbs"`
+	NonResourceURLs []string `json:"nonResourceURLs"`
 }
 
-type role struct {
+type roleManifest struct {
+	Kind  string       `json:"kind"`
 	Rules []policyRule `json:"rules"`
 }
 
@@ -47,7 +55,21 @@ var readOnlyVerbs = map[string]bool{"get": true, "list": true, "watch": true}
 // statusVerbs are the verbs allowed on its own status subresource.
 var statusVerbs = map[string]bool{"get": true, "list": true, "watch": true, "update": true, "patch": true}
 
-func loadRole(t *testing.T) role {
+// clusterScopedResources cannot be granted by a Role, so their presence in the
+// generated role would mean the namespaced model silently does not hold.
+var clusterScopedResources = map[string]bool{
+	"namespaces":                true,
+	"nodes":                     true,
+	"persistentvolumes":         true,
+	"customresourcedefinitions": true,
+	"clusterroles":              true,
+	"clusterrolebindings":       true,
+	"tokenreviews":              true,
+	"subjectaccessreviews":      true,
+	"storageclasses":            true,
+}
+
+func loadRole(t *testing.T) roleManifest {
 	t.Helper()
 	path, err := filepath.Abs(roleFile)
 	if err != nil {
@@ -57,7 +79,7 @@ func loadRole(t *testing.T) role {
 	if err != nil {
 		t.Fatalf("read %s: %v (run make manifests)", path, err)
 	}
-	var parsed role
+	var parsed roleManifest
 	if err := yaml.Unmarshal(data, &parsed); err != nil {
 		t.Fatalf("parse %s: %v", path, err)
 	}
@@ -67,9 +89,17 @@ func loadRole(t *testing.T) role {
 	return parsed
 }
 
-// TestRenderedRBACIsReadOnly asserts the shipped ClusterRole grants no write
-// verb except on the Workspace status subresource. This is the permission half
-// of the US2 audit evidence.
+// TestManagerRoleIsNamespaced is the load-bearing assertion of the deployment
+// model: the shipped permission object is a Role, so it cannot be bound outside
+// one namespace.
+func TestManagerRoleIsNamespaced(t *testing.T) {
+	if kind := loadRole(t).Kind; kind != "Role" {
+		t.Fatalf("%s is a %s; the single-namespace model requires a Role (run make manifests)", roleFile, kind)
+	}
+}
+
+// TestRenderedRBACIsReadOnly asserts the shipped Role grants no write verb
+// except on the Workspace status subresource.
 func TestRenderedRBACIsReadOnly(t *testing.T) {
 	for _, rule := range loadRole(t).Rules {
 		for _, resource := range rule.Resources {
@@ -105,35 +135,110 @@ func TestOnlyStatusIsWritable(t *testing.T) {
 	}
 }
 
-// TestAgentSandboxIsObservedOnly asserts the operator cannot write the
-// agent-sandbox Sandbox CR that OpenShell owns.
-func TestAgentSandboxIsObservedOnly(t *testing.T) {
-	found := false
+// TestNoClusterScopedAccess rejects any rule a Role cannot honour, and any
+// non-resource URL grant (which only a ClusterRole can carry).
+func TestNoClusterScopedAccess(t *testing.T) {
 	for _, rule := range loadRole(t).Rules {
-		if !contains(rule.APIGroups, "agents.x-k8s.io") {
-			continue
+		if len(rule.NonResourceURLs) > 0 {
+			t.Errorf("rule grants nonResourceURLs %v; a Role cannot", rule.NonResourceURLs)
 		}
-		found = true
 		for _, resource := range rule.Resources {
-			if resource != "sandboxes" {
-				t.Errorf("unexpected agents.x-k8s.io resource %q", resource)
+			if clusterScopedResources[resource] {
+				t.Errorf("rule grants cluster-scoped resource %q", resource)
 			}
 		}
-		for _, verb := range rule.Verbs {
-			if !readOnlyVerbs[verb] {
-				t.Errorf("agents.x-k8s.io/sandboxes grants %q", verb)
-			}
-		}
-	}
-	if !found {
-		t.Fatal("no agents.x-k8s.io rule: the Sandbox watch needs get/list/watch")
 	}
 }
 
-// TestNoFinalizerOnWorkspace asserts the CRD carries no finalizer convention in
-// the controller: S0 deleting a Workspace must delete nothing.
+// TestPermissionSurfaceIsMinimal asserts exactly the resources S0 reads or
+// writes, so an accidental marker shows up as a test failure.
+func TestPermissionSurfaceIsMinimal(t *testing.T) {
+	got := map[string][]string{}
+	for _, rule := range loadRole(t).Rules {
+		for _, resource := range rule.Resources {
+			got[resource] = append(got[resource], rule.Verbs...)
+		}
+	}
+	want := map[string]bool{
+		"secrets":           true,
+		"workspaces":        true,
+		"workspaces/status": true,
+	}
+	for resource := range got {
+		if !want[resource] {
+			t.Errorf("unexpected resource %q in the manager Role", resource)
+		}
+	}
+	for resource := range want {
+		if _, ok := got[resource]; !ok {
+			t.Errorf("missing resource %q in the manager Role", resource)
+		}
+	}
+}
+
+// TestNoSandboxAccess asserts the operator holds no permission on the
+// agent-sandbox CR: it lives outside the operator's namespace, and the gateway
+// API is the source of truth for sandbox state.
+func TestNoSandboxAccess(t *testing.T) {
+	for _, rule := range loadRole(t).Rules {
+		for _, group := range rule.APIGroups {
+			if group == "agents.x-k8s.io" {
+				t.Errorf("manager Role grants agents.x-k8s.io; S0 reads sandbox state from the gateway")
+			}
+		}
+	}
+}
+
+// TestNoClusterScopedObjectsInBundle asserts the deploy bundle contains no
+// ClusterRole or ClusterRoleBinding at all.
+func TestNoClusterScopedObjectsInBundle(t *testing.T) {
+	root, err := filepath.Abs(configDir)
+	if err != nil {
+		t.Fatalf("resolve %s: %v", configDir, err)
+	}
+	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".yaml") {
+			return nil
+		}
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		for _, kind := range []string{"kind: ClusterRole\n", "kind: ClusterRoleBinding\n"} {
+			if strings.Contains(string(data), kind) {
+				t.Errorf("%s contains %q", path, strings.TrimSpace(kind))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", root, err)
+	}
+}
+
+// TestDeploymentTargetsOneNamespace asserts the deploy bundle pins the project
+// namespace and leaves CRDs to `make install`.
+func TestDeploymentTargetsOneNamespace(t *testing.T) {
+	data, err := os.ReadFile(defaultKustomize)
+	if err != nil {
+		t.Fatalf("read %s: %v", defaultKustomize, err)
+	}
+	text := string(data)
+	if !strings.Contains(text, "namespace: "+projectNamespace+"\n") {
+		t.Errorf("%s does not pin namespace %q", defaultKustomize, projectNamespace)
+	}
+	if strings.Contains(text, "- ../crd") {
+		t.Errorf("%s includes the CRDs; a namespaced deploy must not apply cluster-scoped objects", defaultKustomize)
+	}
+}
+
+// TestNoFinalizerOnWorkspace asserts the controller manages no finalizers: S0
+// deleting a Workspace must delete nothing.
 func TestNoFinalizerOnWorkspace(t *testing.T) {
-	source, err := os.ReadFile("../../internal/controller/workspace_controller.go")
+	source, err := os.ReadFile(controllerFile)
 	if err != nil {
 		t.Fatalf("read controller: %v", err)
 	}
@@ -142,13 +247,4 @@ func TestNoFinalizerOnWorkspace(t *testing.T) {
 			t.Errorf("controller contains %q; S0 must not manage finalizers", banned)
 		}
 	}
-}
-
-func contains(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
 }

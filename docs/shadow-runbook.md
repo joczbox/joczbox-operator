@@ -10,6 +10,9 @@ collection, not a deployment of new behaviour.
       clean `make test`, `make lint` and `hack/no-secrets.sh`.
 - [ ] `sandbox-1` is `Ready` and the service endpoint answers
       (`bash joczbox-image/deploy/smoke.sh sandbox-1 github.com/joczbox`).
+- [ ] Namespace `joczbox` exists. The operator is contained to it: a `Role` and
+      `RoleBinding`, no `ClusterRole`, no `ClusterRoleBinding`, and no
+      `Workspace` outside it is visible by design.
 - [ ] A platform credential is available: Secret `joczbox/joczbox-operator-oidc`
       with `client-id`, `client-secret`, `issuer` (`.../realms/hypershell`),
       `audience`. Provisioned out of band; the operator never creates it.
@@ -33,9 +36,17 @@ capture script in `hack/capture-golden.sh` once it exists (T042).
 ## 2. Deploy in shadow mode
 
 ```sh
-make install
-make deploy IMG=<image built from this branch>
-kubectl -n joczbox-system logs deploy/joczbox-operator-controller-manager -f
+kubectl create namespace joczbox                      # once
+make install                                          # CRD only; cluster-admin, once
+make deploy IMG=<image built from this branch>        # namespaced objects only
+kubectl -n joczbox logs deploy/joczbox-operator-controller-manager -f
+```
+
+The rendered bundle is `Deployment`, `ServiceAccount`, `Role`, `RoleBinding`
+and the metrics `Service`, all in `joczbox` — check it before applying:
+
+```sh
+kustomize build config/default | grep -E '^kind:'
 ```
 
 Expect `external adapters ready` with the gateway name, namespace and version. A
@@ -60,6 +71,7 @@ kubectl -n joczbox get jbws joczbox -o yaml
 | All conditions true | `... -o jsonpath='{.status.conditions[*].type} {.status.conditions[*].status}'` | four types, all `True` |
 | Idempotent | read `metadata.resourceVersion`, wait 2 min, read again | unchanged between resyncs |
 | No writes | `kubectl -n joczbox get events --field-selector involvedObject.name=joczbox` | no events from the operator |
+| Contained | `kubectl auth can-i --list --as=system:serviceaccount:joczbox:<sa>` | namespaced only; no cluster-scoped verb |
 | Nothing changed | repeat the section 1 captures | identical to the baseline |
 
 Audit zero writes with the API server log (if collection is enabled):
@@ -72,7 +84,8 @@ oc adm node-logs --role=master --path=kube-apiserver/audit.log |
 ```
 
 Expect only `get`/`list`/`watch`, plus `update`/`patch` on
-`workspaces/status`.
+`workspaces/status` — and no `sandboxes` reads at all: sandbox state comes from
+the gateway API.
 
 ## 4. Failure exercises (no restart required)
 

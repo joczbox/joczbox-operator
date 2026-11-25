@@ -15,8 +15,15 @@ report workspace state, never mutate. Later increments add writes.
    subresource, no finalizers, no gateway write calls, no `client.Apply` of
    workload objects. The `Gateway` interface exposes reads only; a test asserts
    it.
-2. **OpenShell owns the `Sandbox` CR** (`agents.x-k8s.io/v1beta1`). The operator
-   may watch it; it must never create, patch or delete it. Same for gateway
+
+   **Namespaced by construction.** One project namespace, a `Role` and a
+   `RoleBinding` — never a `ClusterRole`/`ClusterRoleBinding`, never a
+   cluster-scoped object in the deploy bundle (CRDs are install-time only). The
+   manager cache is scoped to the same namespace. Tests assert all of it.
+2. **OpenShell owns the `Sandbox` CR** (`agents.x-k8s.io/v1beta1`). S0 is
+   contained to one namespace, so it does not even read that CR (it lives in the
+   gateway's namespace): sandbox state comes from the gateway API. Never create,
+   patch or delete it, and never widen the Role to reach it. Same for gateway
    service exposure and policy.
 3. **No secrets in status, events, logs or fixtures.** Credential values never
    leave `internal/hypershell`; status carries names and versions only.

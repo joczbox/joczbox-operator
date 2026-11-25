@@ -49,6 +49,8 @@ without a cluster or a gateway.
 | Guarantee | Evidence |
 |---|---|
 | No write verb except the workspace status | `test/guardrails` parses the shipped `config/rbac/role.yaml` |
+| The permission object is a Role, and the bundle contains no ClusterRole or ClusterRoleBinding | `test/guardrails` (`TestManagerRoleIsNamespaced`, `TestNoClusterScopedObjectsInBundle`) |
+| No permission on the agent-sandbox CR | `test/guardrails` (`TestNoSandboxAccess`) |
 | The gateway interface has no write methods | `internal/gateway/interface_test.go` (reflection) |
 | A full reconcile writes only the status subresource | `internal/controller/readonly_test.go` (recording client over envtest) |
 | A steady workspace writes nothing at all | same, second reconcile asserts one write total |
@@ -56,11 +58,60 @@ without a cluster or a gateway.
 | No secrets in status, logs or fixtures | `hack/no-secrets.sh` in CI; credentials never leave `internal/hypershell`/`internal/gateway` |
 | A missing gateway cannot crash the operator | `internal/wiring/build_test.go` and the nil-gateway envtest spec |
 
+## Deployment model: one namespace, Role-based
+
+The operator is contained to a single project namespace (`joczbox` by default).
+Everything it creates or reads at runtime lives there:
+
+| Object | Kind | Namespace |
+|---|---|---|
+| Deployment, ServiceAccount, Role, RoleBinding, metrics Service | namespaced | `joczbox` |
+| `Workspace` resources | namespaced | `joczbox` |
+| Credential Secret and any Secret it references | namespaced | `joczbox` |
+
+There is **no ClusterRole, no ClusterRoleBinding and no cluster-scoped object
+in the deploy bundle**. `test/guardrails` fails the build if one appears.
+
+What makes this sufficient:
+
+- `--namespace` (default `$POD_NAMESPACE`, else `joczbox`) sets
+  `cache.Options.DefaultNamespaces`, so no informer ever lists outside the
+  namespace. The Role and the cache scope are the same namespace by
+  construction.
+- Duplicate-claim detection lists `Workspace` resources in that namespace only,
+  which is exactly what the Role permits.
+- The agent-sandbox `Sandbox` CR is **not watched**. It lives in the gateway's
+  namespace; reading it would need a second Role and a cross-namespace grant.
+  The gateway API is the source of truth, and the 60 s resync bounds staleness.
+- Leader election is off (one replica), so no Lease permissions are needed.
+- Metrics are plain HTTP on `:8080`; protecting them with authn/authz would
+  require cluster-scoped `TokenReview`/`SubjectAccessReview`, which this model
+  deliberately does not grant. Restrict access with a NetworkPolicy if needed.
+
+Two things remain cluster-scoped and are install-time, not runtime:
+
+| Step | Why |
+|---|---|
+| `make install` | CustomResourceDefinition is inherently cluster-scoped. Needs cluster-admin once; `make undeploy` never removes it. |
+| Nothing else | `make deploy` applies only namespaced objects. |
+
+Consequences worth knowing:
+
+- The `joczbox` namespace must exist before `make deploy`; the bundle no longer
+  ships a `Namespace` object.
+- A `Workspace` created in another namespace is invisible to the operator by
+  design. That is the containment boundary, not a bug.
+- `--metrics-secure=true` still exists, but needs the cluster-scoped RBAC this
+  deployment does not grant; do not enable it here.
+- If you later enable leader election, add a namespaced Role for
+  `coordination.k8s.io` Leases and an Event permission in the same namespace.
+
 ## Quick start
 
 ```sh
-make install                                   # CRDs
-make deploy IMG=quay.io/example/joczbox-operator:dev
+kubectl create namespace joczbox                  # once; must match --namespace
+make install                                      # CRD (cluster-admin, once)
+make deploy IMG=quay.io/example/joczbox-operator:dev   # namespaced only
 kubectl apply -f config/samples/workspace_joczbox_adopt.yaml
 kubectl -n joczbox get jbws joczbox -o yaml
 ```
@@ -74,6 +125,7 @@ The manager needs three things to reach the platform:
 | `--credential-secret` | `joczbox/joczbox-operator-oidc` | Secret with `client-id`, `client-secret`, `issuer`, `audience`, `token-endpoint` |
 | `--read-only` | `true` | Must stay true; `false` is rejected at startup |
 | `--resync` | `60s` | Periodic requeue for remote state |
+| `--namespace` | `$POD_NAMESPACE`, else `joczbox` | The single namespace the operator is contained to; must match the Role and the Workspace location |
 
 Startup discovery failure is logged and leaves `GatewayReachable=False`; the
 operator keeps running and recovers on the next resync.
@@ -132,7 +184,7 @@ internal/hypershell/     platform discovery and credential loading
 internal/wiring/         startup construction of both adapters
 config/                  kustomize: crd, rbac, manager, samples
 hack/                    guardrail, coverage and secret-scan scripts
-test/guardrails/         artifact-level read-only assertions
+test/guardrails/         artifact-level read-only and single-namespace assertions
 specs/001-.../           spec, plan, research, data model, contracts, tasks
 docs/                    CRD reference and shadow runbook
 ```

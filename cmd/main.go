@@ -33,6 +33,7 @@ import (
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
@@ -74,8 +75,10 @@ func main() {
 	flag.BoolVar(&enableLeaderElection, "leader-elect", false,
 		"Enable leader election for controller manager. "+
 			"Enabling this will ensure there is only one active controller manager.")
-	flag.BoolVar(&secureMetrics, "metrics-secure", true,
-		"If set, the metrics endpoint is served securely via HTTPS. Use --metrics-secure=false to use HTTP instead.")
+	flag.BoolVar(&secureMetrics, "metrics-secure", false,
+		"Serve metrics over HTTPS with authn/authz. Requires cluster-scoped TokenReview and "+
+			"SubjectAccessReview permissions, which the single-namespace model does not grant; "+
+			"the shipped deployment keeps this false and uses plain HTTP on the pod network.")
 	flag.StringVar(&webhookCertPath, "webhook-cert-path", "", "The directory that contains the webhook certificate.")
 	flag.StringVar(&webhookCertName, "webhook-cert-name", "tls.crt", "The name of the webhook certificate file.")
 	flag.StringVar(&webhookCertKey, "webhook-cert-key", "tls.key", "The name of the webhook key file.")
@@ -100,6 +103,9 @@ func main() {
 		"Secret holding the platform OIDC credential, as namespace/name.")
 	flag.StringVar(&gatewayName, "gateway-name", os.Getenv("JOCZBOX_GATEWAY"),
 		"Platform Gateway name (or namespace) that hosts the workspace.")
+	var namespace string
+	flag.StringVar(&namespace, "namespace", operatorNamespace(),
+		"The single namespace this operator is contained to (default $POD_NAMESPACE, else joczbox).")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -190,6 +196,12 @@ func main() {
 		HealthProbeBindAddress: probeAddr,
 		LeaderElection:         enableLeaderElection,
 		LeaderElectionID:       "75f7915c.kieley.io",
+		// The cache is the operator's whole view of the cluster. Scoping it to
+		// one namespace is what makes a namespaced Role sufficient: no informer
+		// ever lists outside it.
+		Cache: cache.Options{
+			DefaultNamespaces: map[string]cache.Config{namespace: {}},
+		},
 		// LeaderElectionReleaseOnCancel defines if the leader should step down voluntarily
 		// when the Manager ends. This requires the binary to immediately end when the
 		// Manager is stopped, otherwise, this setting is unsafe. Setting this significantly
@@ -249,7 +261,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	setupLog.Info("Starting manager")
+	setupLog.Info("Starting manager", "namespace", namespace, "read-only", readOnly)
 	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
 		setupLog.Error(err, "Failed to run manager")
 		os.Exit(1)
@@ -263,4 +275,13 @@ func parseNamespacedName(value string) types.NamespacedName {
 		return types.NamespacedName{Namespace: ns, Name: name}
 	}
 	return types.NamespacedName{Name: value}
+}
+
+// operatorNamespace is the single namespace the operator is contained to. It is
+// the namespace the Deployment runs in unless --namespace overrides it.
+func operatorNamespace() string {
+	if ns := os.Getenv("POD_NAMESPACE"); ns != "" {
+		return ns
+	}
+	return "joczbox"
 }

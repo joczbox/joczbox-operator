@@ -1,5 +1,7 @@
-# Adds namespace to all resources.
-namespace: joczbox-operator-system
+# The operator lives beside the workspace it reports on. This is the only
+# namespace any runtime resource is created in; CRDs are installed separately
+# with `make install`.
+namespace: joczbox
 
 # Value of this field is prepended to the
 # names of all resources, e.g. a deployment named
@@ -15,7 +17,6 @@ namePrefix: joczbox-operator-
 #    someName: someValue
 
 resources:
-- ../crd
 - ../rbac
 - ../manager
 # [WEBHOOK] To enable webhook, uncomment all the sections with [WEBHOOK] prefix including the one in

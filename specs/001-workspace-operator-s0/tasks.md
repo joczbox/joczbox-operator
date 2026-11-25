@@ -114,6 +114,10 @@ writes except status.
 
 ---
 
+## Phase 4a: Namespaced deployment model
+
+- [x] T049 Contain the operator to one project namespace with Role/RoleBinding only: `hack/namespaced-rbac.sh` rewrites the generated ClusterRole to a Role and refuses cluster-scoped rules; the deploy bundle is Deployment/ServiceAccount/Role/RoleBinding/Service in `joczbox`; the cache is scoped with `--namespace`; metrics move to plain HTTP `:8080` (authn/authz needs cluster scope); leader election, metrics-auth and human-role ClusterRoles removed; the Sandbox CR is no longer watched or permitted; guardrail tests assert every part of this.
+
 ## Phase 5: Polish & Cross-Cutting Concerns
 
 - [ ] T042 [P] `hack/capture-golden.sh` and `hack/parity-diff.sh` with redaction and normalisation — **deferred to the shadow session**: the capture must record a real gateway response, and a script written without one cannot be validated
