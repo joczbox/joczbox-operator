@@ -36,7 +36,7 @@ func TestMapErrClassifiesEveryCode(t *testing.T) {
 		label string
 	}{
 		{"not found", oserr.ErrorNotFound, ErrNotFound, "not_found"},
-		{"already exists", oserr.ErrorAlreadyExists, ErrInvalid, "invalid"},
+		{"already exists", oserr.ErrorAlreadyExists, ErrAlreadyExists, "already_exists"},
 		{"unavailable", oserr.ErrorUnavailable, ErrUnavailable, "unavailable"},
 		{"permission denied", oserr.ErrorPermissionDenied, ErrUnauthenticated, "unauthenticated"},
 		{"invalid argument", oserr.ErrorInvalidArgument, ErrInvalid, "invalid"},

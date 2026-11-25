@@ -34,6 +34,7 @@ const (
 	ErrUnauthenticated Error = "gateway: unauthenticated"
 	ErrUnavailable     Error = "gateway: unavailable"
 	ErrInvalid         Error = "gateway: invalid request"
+	ErrAlreadyExists   Error = "gateway: already exists"
 	ErrUnknown         Error = "gateway: unknown error"
 )
 

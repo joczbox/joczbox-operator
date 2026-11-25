@@ -365,6 +365,12 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionValid,
 		metav1.ConditionTrue, joczboxv1alpha1.ReasonValidationSucceeded, "spec accepted", generation)
+	// A referenced-but-missing credential does not block the create; it is
+	// reported on Valid so the gap is visible before the sandbox is used.
+	if warning := r.credentialsWarning(ctx, workspace); warning != "" {
+		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionValid,
+			metav1.ConditionTrue, joczboxv1alpha1.ReasonCredentialsIncomplete, warning, generation)
+	}
 	workspace.Status.BoundSpec = SnapshotBoundSpec(workspace.Spec)
 	workspace.Status.BoundGeneration = generation
 	workspace.Status.ObservedGeneration = generation
@@ -399,23 +405,15 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	}
 
 	sandboxName := workspace.Status.SandboxName
+	pinned := strings.TrimSpace(workspace.Spec.Sandbox.Name) != ""
 	sandbox, err := gw.GetSandbox(ctx, sandboxName)
 	if err != nil {
-		if errors.Is(err, gateway.ErrNotFound) {
-			// A workspace with no pin expects a sandbox named after it. If writes
-			// are disabled the operator must say so, not report a phantom
-			// not-found for something it is not allowed to create.
-			if strings.TrimSpace(workspace.Spec.Sandbox.Name) == "" && r.writerAdapter() == nil {
-				message := fmt.Sprintf("no sandbox exists and writes are disabled; enable --enable-writes to create workspace %q", workspace.Name)
-				SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionDeployed,
-					metav1.ConditionFalse, joczboxv1alpha1.ReasonWritesDisabled, message, generation)
-				SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionReady,
-					metav1.ConditionFalse, joczboxv1alpha1.ReasonWritesDisabled, message, generation)
-				workspace.Status.Phase = joczboxv1alpha1.WorkspacePhaseDegraded
-				workspace.Status.ExposedServices = nil
-				workspace.Status.PolicyVersion = 0
-				return ctrl.Result{RequeueAfter: r.resync()}, nil
-			}
+		if !errors.Is(err, gateway.ErrNotFound) {
+			return r.reportGatewayFailure(ctx, workspace, generation, record, err), nil
+		}
+		// A set pin is adoption-only: a missing sandbox is an error, never a
+		// create. An empty pin asks the operator to create the sandbox.
+		if pinned {
 			message := fmt.Sprintf("sandbox %q was not found; a pinned sandbox is never created", sandboxName)
 			SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionDeployed,
 				metav1.ConditionFalse, joczboxv1alpha1.ReasonSandboxNotFound, message, generation)
@@ -426,7 +424,22 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 			workspace.Status.PolicyVersion = 0
 			return ctrl.Result{RequeueAfter: r.resync()}, nil
 		}
-		return r.reportGatewayFailure(ctx, workspace, generation, record, err), nil
+		return r.createSandbox(ctx, workspace, record, generation)
+	}
+
+	// A sandbox that exists must be ours before it is used. An unmarked sandbox
+	// is adoptable only through an explicit pin; a create never adopts by
+	// accident.
+	deployedReason := joczboxv1alpha1.ReasonSandboxFound
+	switch classifyOwnership(workspace, sandbox) {
+	case ownershipForeign:
+		return r.reportCollision(workspace, generation, sandboxName), nil
+	case ownershipUnmarked:
+		if !pinned {
+			return r.reportCollision(workspace, generation, sandboxName), nil
+		}
+		deployedReason = joczboxv1alpha1.ReasonSandboxAdopted
+	case ownershipOurs:
 	}
 
 	services, err := gw.ListServices(ctx, sandbox.Name)
@@ -441,7 +454,7 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	}
 
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionDeployed,
-		metav1.ConditionTrue, joczboxv1alpha1.ReasonSandboxFound,
+		metav1.ConditionTrue, deployedReason,
 		fmt.Sprintf("sandbox %q observed", sandbox.Name), generation)
 
 	applySandboxReadiness(workspace, generation, sandbox.Phase)

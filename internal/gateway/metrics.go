@@ -69,6 +69,8 @@ func outcome(err error) string {
 		return "unavailable"
 	case errors.Is(err, ErrInvalid):
 		return "invalid"
+	case errors.Is(err, ErrAlreadyExists):
+		return "already_exists"
 	default:
 		return "error"
 	}

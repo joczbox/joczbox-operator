@@ -46,13 +46,13 @@ Single Go module: `cmd/`, `api/`, `internal/`, `config/`, `hack/`, `test/`.
 
 ## Phase 3: User Story 1 — Create from one manifest (P1)
 
-- [ ] T015 [P] [US1] envtest: empty pin creates `<cr>` with image, policy and ownership labels
-- [ ] T016 [P] [US1] envtest: set pin adopts; set-but-missing errors; a foreign same-name sandbox is refused
-- [ ] T017 [P] [US1] envtest: re-apply is a no-op; unrelated spec edits do not recreate
-- [ ] T018 [US1] Implement name, ownership and collision resolution
-- [ ] T019 [US1] Implement the create flow (password, pull grant, `CreateSandbox`, `imageDigest`)
-- [ ] T020 [US1] Implement the adopt path and the create/adopt conditions
-- [ ] T021 [US1] Status and metrics for create outcomes
+- [x] T015 [P] [US1] envtest: empty pin creates `<cr>` with image, policy and ownership labels
+- [x] T016 [P] [US1] envtest: set pin adopts; set-but-missing errors; a foreign same-name sandbox is refused
+- [x] T017 [P] [US1] envtest: re-apply is a no-op; unrelated spec edits do not recreate
+- [x] T018 [US1] Implement name, ownership and collision resolution
+- [x] T019 [US1] Implement the create flow (password, pull grant, `CreateSandbox`, `imageDigest`)
+- [x] T020 [US1] Implement the adopt path and the create/adopt conditions
+- [x] T021 [US1] Status and metrics for create outcomes
 - [ ] T022 [US1] Live: create a second workspace and verify `Ready`; leave it for the delete task
 
 ## Phase 4: User Story 2 — Expose the service (P1)

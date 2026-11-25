@@ -38,6 +38,14 @@ var (
 		Help: "1 when the workspace's sandbox is ready, 0 otherwise.",
 	}, []string{"namespace", "name"})
 
+	// sandboxCreateTotal counts create attempts by outcome. The outcome set is
+	// bounded so the series stays queryable: created, collision, failed,
+	// writes_disabled.
+	sandboxCreateTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "joczbox_workspace_sandbox_create_total",
+		Help: "Sandbox create attempts by outcome.",
+	}, []string{"outcome"})
+
 	reconcileDuration = prometheus.NewHistogram(prometheus.HistogramOpts{
 		Name:    "joczbox_workspace_reconcile_duration_seconds",
 		Help:    "Workspace reconcile duration in seconds.",
@@ -46,7 +54,7 @@ var (
 )
 
 func init() {
-	metrics.Registry.MustRegister(reconcileTotal, reconcileDuration, sandboxReady)
+	metrics.Registry.MustRegister(reconcileTotal, reconcileDuration, sandboxReady, sandboxCreateTotal)
 }
 
 // observeReconcile records the outcome of one reconcile.
@@ -73,4 +81,9 @@ func setSandboxReady(namespace, name string, ready bool) {
 // clearSandboxReady drops the series when the Workspace is deleted.
 func clearSandboxReady(namespace, name string) {
 	sandboxReady.DeleteLabelValues(namespace, name)
+}
+
+// observeSandboxCreate records one create attempt and how it ended.
+func observeSandboxCreate(outcome string) {
+	sandboxCreateTotal.WithLabelValues(outcome).Inc()
 }

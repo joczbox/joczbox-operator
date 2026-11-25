@@ -175,15 +175,15 @@ func TestSDKWriterConstructsAndRetargets(t *testing.T) {
 // missing sandbox is already satisfied (AllowMissing), and an authorization
 // failure surfaces from exec.
 func TestFakeWriterPropagatesClassification(t *testing.T) {
-	// A collision is a terminal invalid request, not a retry: the taxonomy maps
-	// AlreadyExists onto ErrInvalid.
+	// A collision is reported as its own sentinel so the reconciler can treat it
+	// as "a sandbox is present" instead of a generic bad request.
 	colliding := &FakeWriter{
 		CreateFn: func(context.Context, string, CreateSpec) (Sandbox, error) {
-			return Sandbox{}, ErrInvalid
+			return Sandbox{}, ErrAlreadyExists
 		},
 	}
-	if _, err := colliding.CreateSandbox(context.Background(), "acme", CreateSpec{Image: "img"}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("create collision = %v, want ErrInvalid", err)
+	if _, err := colliding.CreateSandbox(context.Background(), "acme", CreateSpec{Image: "img"}); !errors.Is(err, ErrAlreadyExists) {
+		t.Fatalf("create collision = %v, want ErrAlreadyExists", err)
 	}
 
 	// AllowMissing: the SDK treats a delete of a missing sandbox as success.

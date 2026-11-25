@@ -264,7 +264,9 @@ func mapErr(err error) error {
 			sentinel = ErrUnauthenticated
 		case oserr.ErrorUnavailable, oserr.ErrorDeadlineExceeded, oserr.ErrorCancelled:
 			sentinel = ErrUnavailable
-		case oserr.ErrorInvalidArgument, oserr.ErrorAlreadyExists, oserr.ErrorConflict:
+		case oserr.ErrorAlreadyExists:
+			sentinel = ErrAlreadyExists
+		case oserr.ErrorInvalidArgument, oserr.ErrorConflict:
 			sentinel = ErrInvalid
 		}
 		return errors.Join(sentinel, err)

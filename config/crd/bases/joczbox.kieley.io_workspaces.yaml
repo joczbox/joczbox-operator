@@ -319,6 +319,11 @@ spec:
                   version:
                     type: string
                 type: object
+              imageDigest:
+                description: |-
+                  ImageDigest is the image reference resolved and used at create. It is
+                  empty for an adopted sandbox, whose image the operator did not choose.
+                type: string
               observedGeneration:
                 description: ObservedGeneration is the generation reflected by Phase.
                 format: int64

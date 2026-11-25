@@ -57,6 +57,12 @@ const (
 	ReasonWritesDisabled         = "WritesDisabled"
 	ReasonDeleteConfirmation     = "DeleteConfirmationRequired"
 	ReasonImagePullDenied        = "ImagePullDenied"
+	// Create and adoption outcomes.
+	ReasonSandboxCreated        = "SandboxCreated"
+	ReasonSandboxAdopted        = "SandboxAdopted"
+	ReasonSandboxCollision      = "SandboxCollision"
+	ReasonCreateFailed          = "CreateFailed"
+	ReasonCredentialsIncomplete = "CredentialsIncomplete"
 )
 
 // Annotations that drive reconcile behaviour. They are triggers and gates, not
@@ -216,6 +222,11 @@ type WorkspaceStatus struct {
 
 	// +optional
 	PolicyVersion uint32 `json:"policyVersion,omitempty"`
+
+	// ImageDigest is the image reference resolved and used at create. It is
+	// empty for an adopted sandbox, whose image the operator did not choose.
+	// +optional
+	ImageDigest string `json:"imageDigest,omitempty"`
 
 	// BoundSpec is the last validated spec (firewall): downstream changes never
 	// disturb a running sandbox because of an invalid new spec.
