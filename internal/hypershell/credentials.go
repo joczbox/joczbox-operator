@@ -25,17 +25,24 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Secret keys holding the platform credential. Values never leave this
-// package: errors name the missing key, never a value.
+// Secret keys. The gateway credential is the base set; the platform credential
+// is optional and overrides it key by key. Values never leave this package:
+// errors name the missing key, never a value.
 const (
 	KeyClientID      = "client-id"
 	KeyClientSecret  = "client-secret"
 	KeyIssuer        = "issuer"
 	KeyAudience      = "audience"
 	KeyTokenEndpoint = "token-endpoint"
+
+	KeyPlatformClientID      = "platform-client-id"
+	KeyPlatformClientSecret  = "platform-client-secret"
+	KeyPlatformIssuer        = "platform-issuer"
+	KeyPlatformAudience      = "platform-audience"
+	KeyPlatformTokenEndpoint = "platform-token-endpoint"
 )
 
-// Credential is an OIDC client credential for the platform API.
+// Credential is an OIDC client credential.
 type Credential struct {
 	ClientID      string
 	ClientSecret  string
@@ -44,25 +51,67 @@ type Credential struct {
 	TokenEndpoint string
 }
 
-// LoadCredential reads the platform credential from a Kubernetes Secret.
-func LoadCredential(ctx context.Context, reader client.Reader, ref types.NamespacedName) (Credential, error) {
+// Credentials are the two grants the operator needs.
+//
+// They are separate because the audiences are: the platform API accepts only
+// tokens whose `aud` names the management API (hypershell-api), while a gateway
+// accepts only tokens whose `aud` names that gateway's client. One Keycloak
+// client cannot satisfy both — the platform's service-account reconciler owns
+// its clients' mappers and removes anything extra — so the deployment carries
+// one credential for each.
+type Credentials struct {
+	// Platform is used for gateway discovery against the management API.
+	Platform Credential
+	// Gateway is used for sandbox, service and policy reads.
+	Gateway Credential
+}
+
+// LoadCredentials reads both grants from one Secret. The platform keys are
+// optional: when absent, the gateway credential is used for both, which is only
+// correct where the platform accepts the gateway audience.
+func LoadCredentials(ctx context.Context, reader client.Reader, ref types.NamespacedName) (Credentials, error) {
 	secret := &corev1.Secret{}
 	if err := reader.Get(ctx, ref, secret); err != nil {
 		if client.IgnoreNotFound(err) == nil {
-			return Credential{}, ErrNotFound
+			return Credentials{}, ErrNotFound
 		}
-		return Credential{}, errors.Join(ErrUnavailable, err)
+		return Credentials{}, errors.Join(ErrUnavailable, err)
 	}
 
-	cred := Credential{
-		ClientID:      string(secret.Data[KeyClientID]),
-		ClientSecret:  string(secret.Data[KeyClientSecret]),
-		Issuer:        string(secret.Data[KeyIssuer]),
-		Audience:      string(secret.Data[KeyAudience]),
-		TokenEndpoint: string(secret.Data[KeyTokenEndpoint]),
+	gateway := Credential{
+		ClientID:      data(secret, KeyClientID),
+		ClientSecret:  data(secret, KeyClientSecret),
+		Issuer:        data(secret, KeyIssuer),
+		Audience:      data(secret, KeyAudience),
+		TokenEndpoint: data(secret, KeyTokenEndpoint),
 	}
-	if cred.ClientID == "" || cred.ClientSecret == "" || cred.Issuer == "" {
-		return Credential{}, ErrInvalid
+	if gateway.ClientID == "" || gateway.ClientSecret == "" || gateway.Issuer == "" {
+		return Credentials{}, ErrInvalid
 	}
-	return cred, nil
+
+	platform := Credential{
+		ClientID:      firstNonEmpty(data(secret, KeyPlatformClientID), gateway.ClientID),
+		ClientSecret:  firstNonEmpty(data(secret, KeyPlatformClientSecret), gateway.ClientSecret),
+		Issuer:        firstNonEmpty(data(secret, KeyPlatformIssuer), gateway.Issuer),
+		Audience:      firstNonEmpty(data(secret, KeyPlatformAudience), gateway.Audience),
+		TokenEndpoint: firstNonEmpty(data(secret, KeyPlatformTokenEndpoint), gateway.TokenEndpoint),
+	}
+	if platform.ClientID == "" || platform.ClientSecret == "" || platform.Issuer == "" {
+		return Credentials{}, ErrInvalid
+	}
+
+	return Credentials{Platform: platform, Gateway: gateway}, nil
+}
+
+func data(secret *corev1.Secret, key string) string {
+	return string(secret.Data[key])
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }

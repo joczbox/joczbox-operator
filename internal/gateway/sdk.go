@@ -36,6 +36,9 @@ type SDKConfig struct {
 	ClientSecret string
 	Audience     string
 	Timeout      time.Duration
+	// Version is the platform-reported gateway version. GetGatewayInfo requires
+	// the gateway's admin role, which this operator does not hold.
+	Version string
 }
 
 // SDK adapts ai-openshell/sdk-go to the read-only Gateway interface.
@@ -48,6 +51,7 @@ type SDK struct {
 	auth     *Auth
 	endpoint string
 	timeout  time.Duration
+	version  string
 }
 
 // NewSDK builds the adapter with a renewing in-memory client-credentials
@@ -79,7 +83,7 @@ func NewSDK(cfg SDKConfig) (*SDK, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: gateway client", ErrInvalid)
 	}
-	return &SDK{client: client, auth: auth, endpoint: cfg.Endpoint, timeout: timeout}, nil
+	return &SDK{client: client, auth: auth, endpoint: cfg.Endpoint, timeout: timeout, version: cfg.Version}, nil
 }
 
 // Retarget rebuilds the client for a new endpoint. It is a no-op when the
@@ -124,13 +128,17 @@ func (s *SDK) clientSnapshot() *osdk.Client {
 }
 
 // Status reports gateway version and reachability.
+//
+// Reachability is proven by a sandbox listing — a read the operator's gateway
+// role actually grants. Health().GetGatewayInfo requires the gateway's admin
+// role, so it must not be the liveness probe for a read-only identity; the
+// version comes from the platform's Gateway record instead.
 func (s *SDK) Status(ctx context.Context) (Status, error) {
 	return observed("Status", func() (Status, error) {
-		info, err := s.clientSnapshot().Health().GetGatewayInfo(ctx)
-		if err != nil {
+		if _, err := s.clientSnapshot().Sandboxes().ListAll(ctx, Workspace); err != nil {
 			return Status{}, s.fail(err)
 		}
-		return Status{Version: info.Version, Reachable: true, AuthMode: "oidc"}, nil
+		return Status{Version: s.version, Reachable: true, AuthMode: "oidc"}, nil
 	})
 }
 
@@ -242,22 +250,24 @@ func (s *SDK) fail(err error) error {
 	return mapped
 }
 
-// mapErr converts SDK status errors into the adapter's sentinels.
+// mapErr converts SDK status errors into the adapter's sentinels. The original
+// error is kept in the chain: the sentinel drives conditions, the cause explains
+// them (dial, TLS, audience, DNS). It carries no credential material.
 func mapErr(err error) error {
 	var se *oserr.StatusError
 	if errors.As(err, &se) {
+		sentinel := ErrUnknown
 		switch se.Code {
 		case oserr.ErrorNotFound:
-			return ErrNotFound
+			sentinel = ErrNotFound
 		case oserr.ErrorUnauthenticated, oserr.ErrorPermissionDenied:
-			return ErrUnauthenticated
+			sentinel = ErrUnauthenticated
 		case oserr.ErrorUnavailable, oserr.ErrorDeadlineExceeded, oserr.ErrorCancelled:
-			return ErrUnavailable
+			sentinel = ErrUnavailable
 		case oserr.ErrorInvalidArgument, oserr.ErrorAlreadyExists, oserr.ErrorConflict:
-			return ErrInvalid
-		default:
-			return ErrUnknown
+			sentinel = ErrInvalid
 		}
+		return errors.Join(sentinel, err)
 	}
 	return errors.Join(ErrUnknown, err)
 }

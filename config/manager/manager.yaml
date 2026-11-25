@@ -79,11 +79,15 @@ spec:
           initialDelaySeconds: 15
           periodSeconds: 20
         readinessProbe:
+          # The manager serves health before it resolves platform adapters, so
+          # readiness must not be gated on a slow platform. A tight cadence makes
+          # the "ready with the gateway unreachable" criterion observable.
           httpGet:
             path: /readyz
             port: 8081
-          initialDelaySeconds: 5
-          periodSeconds: 10
+          initialDelaySeconds: 1
+          periodSeconds: 2
+          timeoutSeconds: 3
         # TODO(user): Configure the resources accordingly based on the project requirements.
         # More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
         resources:

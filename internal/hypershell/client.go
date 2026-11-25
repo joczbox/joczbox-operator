@@ -24,6 +24,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/ai-openshell/sdk-go/openshell/v1/oidc"
@@ -110,9 +113,9 @@ func (s *SDK) FindGateway(ctx context.Context, nameOrNamespace string) (Gateway,
 			continue
 		}
 		seen[g.ID] = struct{}{}
-		endpoint := g.RouteAddress
+		endpoint := normalizeEndpoint(g.RouteAddress)
 		if endpoint == "" {
-			endpoint = g.Route
+			endpoint = normalizeEndpoint(g.Route)
 		}
 		matches = append(matches, Gateway{
 			ID:        g.ID,
@@ -153,4 +156,30 @@ func platformMint(cred Credential) token.MintFunc {
 		}
 		return accessToken.AccessToken, accessToken.Expiry, nil
 	}
+}
+
+// normalizeEndpoint converts the platform's route URL into the host:port the
+// gateway client dials. The record carries a URL (grpcs://host:443); the SDK
+// appends its own port, so passing the URL through produces "too many colons".
+func normalizeEndpoint(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if !strings.Contains(raw, "://") {
+		return raw
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
+		return raw
+	}
+	host := parsed.Hostname()
+	if parsed.Port() != "" {
+		return net.JoinHostPort(host, parsed.Port())
+	}
+	port := "443"
+	if parsed.Scheme == "http" || parsed.Scheme == "grpc" {
+		port = "80"
+	}
+	return net.JoinHostPort(host, port)
 }

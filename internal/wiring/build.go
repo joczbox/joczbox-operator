@@ -71,12 +71,12 @@ func Build(ctx context.Context, reader client.Reader, cfg Config) (*Adapters, er
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	cred, err := hypershell.LoadCredential(ctx, reader, cfg.CredentialRef)
+	creds, err := hypershell.LoadCredentials(ctx, reader, cfg.CredentialRef)
 	if err != nil {
 		return nil, fmt.Errorf("load credential %s: %w", cfg.CredentialRef, err)
 	}
 
-	discovery, err := hypershell.NewSDK(cfg.HypershellURL, cred)
+	discovery, err := hypershell.NewSDK(cfg.HypershellURL, creds.Platform)
 	if err != nil {
 		return nil, fmt.Errorf("platform client: %w", err)
 	}
@@ -86,13 +86,16 @@ func Build(ctx context.Context, reader client.Reader, cfg Config) (*Adapters, er
 		return nil, fmt.Errorf("resolve gateway %q: %w", cfg.GatewayName, err)
 	}
 
+	// The gateway is authenticated with its own grant: its audience names the
+	// gateway, never the management API.
 	gw, err := gateway.NewSDK(gateway.SDKConfig{
 		Endpoint:     record.Endpoint,
-		Issuer:       cred.Issuer,
-		ClientID:     cred.ClientID,
-		ClientSecret: cred.ClientSecret,
-		Audience:     cred.Audience,
+		Issuer:       creds.Gateway.Issuer,
+		ClientID:     creds.Gateway.ClientID,
+		ClientSecret: creds.Gateway.ClientSecret,
+		Audience:     creds.Gateway.Audience,
 		Timeout:      15 * time.Second,
+		Version:      record.Version,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("gateway client: %w", err)

@@ -134,8 +134,8 @@ func TestFindGatewayResolvesOneRecord(t *testing.T) {
 	if record.ID != "gw-1" || record.Namespace != "openshell-abc" || record.Version != "0.1.10" {
 		t.Fatalf("unexpected record: %+v", record)
 	}
-	if record.Endpoint != "https://gw.example" {
-		t.Fatalf("endpoint = %q, want the route address", record.Endpoint)
+	if record.Endpoint != "gw.example:443" {
+		t.Fatalf("endpoint = %q, want the route address as host:port", record.Endpoint)
 	}
 }
 
@@ -157,7 +157,7 @@ func TestFindGatewayMatchesNamespaceAndFallsBackToRoute(t *testing.T) {
 		t.Fatalf("FindGateway by namespace: %v", err)
 	}
 	if record.Endpoint != "route.example:443" {
-		t.Fatalf("endpoint = %q, want the route fallback", record.Endpoint)
+		t.Fatalf("endpoint = %q, want the route fallback as host:port", record.Endpoint)
 	}
 }
 
@@ -256,4 +256,21 @@ func TestNewSDKRequiresCompleteConfiguration(t *testing.T) {
 func writeJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+func TestNormalizeEndpoint(t *testing.T) {
+	cases := map[string]string{
+		"grpcs://gw.example:443": "gw.example:443",
+		"grpcs://gw.example":     "gw.example:443",
+		"https://gw.example":     "gw.example:443",
+		"http://gw.example":      "gw.example:80",
+		"gw.example:8443":        "gw.example:8443",
+		"":                       "",
+		"not a url":              "not a url",
+	}
+	for raw, want := range cases {
+		if got := normalizeEndpoint(raw); got != want {
+			t.Errorf("normalizeEndpoint(%q) = %q, want %q", raw, got, want)
+		}
+	}
 }

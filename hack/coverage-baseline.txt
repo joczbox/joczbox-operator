@@ -9,8 +9,8 @@
 # The SDK read methods need a live server and are covered by the compatibility
 # spike, not by unit tests.
 internal/controller 83
-internal/gateway 44
-internal/hypershell 60
+internal/gateway 45
+internal/hypershell 80
 internal/token 95
 internal/wiring 72
 cmd 4
