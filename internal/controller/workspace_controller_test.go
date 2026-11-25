@@ -54,7 +54,9 @@ var _ = Describe("Workspace Controller", func() {
 						Name:      resourceName,
 						Namespace: resourceNamespace,
 					},
-					// TODO(user): Specify other spec details if needed.
+					Spec: joczboxv1alpha1.WorkspaceSpec{
+						Org: "github.com/example",
+					},
 				}
 				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
 			}

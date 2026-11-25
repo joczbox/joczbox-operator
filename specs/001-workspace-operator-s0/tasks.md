@@ -28,11 +28,11 @@ Single Go module at the repository root (kubebuilder v4): `main.go`, `api/`,
 
 **Purpose**: Module scaffold, pinned dependencies, build and CI plumbing.
 
-- [ ] T001 Initialize the kubebuilder v4 project (`go.mod`, `PROJECT`, `main.go` skeleton) for module `github.com/joczbox/joczbox-operator`
-- [ ] T002 [P] Pin dependencies in `go.mod`: controller-runtime v0.24.1, k8s.io/* v0.36.3, `github.com/ai-openshell/sdk-go` v0.1.7, `github.com/openshift-online/hypershell/components/sdk-go`, ginkgo/gomega
-- [ ] T003 [P] Add `Makefile` targets (generate, manifests, install, test, lint, docker-build, deploy, undeploy) and `.golangci.yml`
-- [ ] T004 [P] Add CI workflow: build, vet, lint, unit + envtest, golden parity, no-secret scan, SDK/gateway compatibility spike
-- [ ] T005 [P] Create `config/{crd,rbac,manager,samples,default}` kustomize skeleton with read-only RBAC markers
+- [x] T001 Initialize the kubebuilder v4 project (`go.mod`, `PROJECT`, `main.go` skeleton) for module `github.com/joczbox/joczbox-operator`
+- [x] T002 [P] Pin dependencies in `go.mod`: controller-runtime v0.24.1, k8s.io/* v0.36.3, `github.com/ai-openshell/sdk-go` v0.1.7, `github.com/openshift-online/hypershell/components/sdk-go`, ginkgo/gomega
+- [x] T003 [P] Add `Makefile` targets (generate, manifests, install, test, lint, docker-build, deploy, undeploy) and `.golangci.yml`
+- [x] T004 [P] Add CI workflow: build, vet, lint, unit + envtest, golden parity, no-secret scan, SDK/gateway compatibility spike
+- [x] T005 [P] Create `config/{crd,rbac,manager,samples,default}` kustomize skeleton with read-only RBAC markers
 
 **Checkpoint**: `make build` and `make test` run (empty suites).
 
@@ -43,19 +43,19 @@ Single Go module at the repository root (kubebuilder v4): `main.go`, `api/`,
 **Purpose**: Types, error taxonomy, status helpers and both external adapters.
 **⚠️ CRITICAL**: No user-story work starts until this phase is complete.
 
-- [ ] T006 [P] `api/v1alpha1/workspace_types.go`: Spec/Status structs per data-model, `conditions`, `boundSpec`, printer columns (`Ready`, `Sandbox`, `Age`), validation markers
-- [ ] T007 Generate deepcopy and CRD manifests (`make generate manifests`); commit `zz_generated.deepcopy.go` and `config/crd`
-- [ ] T008 [P] `internal/controller/errors.go`: `ValidationError`/`TransientError` with `ConditionReason`, `New*` constructors
-- [ ] T009 [P] `internal/controller/status.go`: condition helpers (`SetStatusConditionWithGeneration`), phase derivation, `boundSpec` snapshot helpers
-- [ ] T010 [P] `internal/hypershell/client.go`: interface + SDK client (base URL, service-account token, timeouts)
-- [ ] T011 [P] `internal/hypershell/discovery.go`: `FindGateway` (name/namespace), fail closed on 0/>1, config override + grpcroutes fallback switch
-- [ ] T012 [P] `internal/hypershell/credentials.go`: idempotent `EnsureServiceAccount`, write secret to referenced Secret, redacted errors
-- [ ] T013 [P] `internal/gateway/gateway.go`: read-only interface (`Status`, `GetSandbox`, `ListSandboxes`, `ListServices`, `PolicyStatus`) and types
-- [ ] T014 `internal/gateway/sdk.go`: SDK adapter, typed error mapping to the controller taxonomy, per-call timeout, no logging of credentials
-- [ ] T015 [P] Fakes for both adapters in `internal/{gateway,hypershell}/fake` (or SDK fake wrapper) used by unit and envtest
-- [ ] T016 `main.go`: manager wiring, `--read-only` (default true), `--resync` (60s), probes, leader election off, startup probe calling `FindGateway`
-- [ ] T017 [P] envtest suite `internal/controller/suite_test.go`: install CRDs, start manager, helpers for fake adapters
-- [ ] T018 [P] RBAC markers: namespaced Role with read verbs only + status write; ClusterRole `resourceNames` for the gateway ConfigMap/Secret (fallback path)
+- [x] T006 [P] `api/v1alpha1/workspace_types.go`: Spec/Status structs per data-model, `conditions`, `boundSpec`, printer columns (`Ready`, `Sandbox`, `Age`), validation markers
+- [x] T007 Generate deepcopy and CRD manifests (`make generate manifests`); commit `zz_generated.deepcopy.go` and `config/crd`
+- [x] T008 [P] `internal/controller/errors.go`: `ValidationError`/`TransientError` with `ConditionReason`, `New*` constructors
+- [x] T009 [P] `internal/controller/status.go`: condition helpers (`SetStatusConditionWithGeneration`), phase derivation, `boundSpec` snapshot helpers
+- [x] T010 [P] `internal/hypershell/client.go`: interface + SDK client (base URL, service-account token, timeouts)
+- [x] T011 [P] `internal/hypershell/discovery.go`: `FindGateway` (name/namespace), fail closed on 0/>1, config override + grpcroutes fallback switch
+- [ ] T012 [P] `internal/hypershell/credentials.go`: `LoadCredential` implemented (read-only, redacted errors). `EnsureServiceAccount` is deferred to S4 (credential provisioning) because S0 must not write to the platform.
+- [x] T013 [P] `internal/gateway/gateway.go`: read-only interface (`Status`, `GetSandbox`, `ListSandboxes`, `ListServices`, `PolicyStatus`) and types
+- [x] T014 `internal/gateway/sdk.go`: SDK adapter, typed error mapping to the controller taxonomy, per-call timeout, no logging of credentials
+- [x] T015 [P] Fakes for both adapters in `internal/{gateway,hypershell}/fake` (or SDK fake wrapper) used by unit and envtest
+- [x] T016 `main.go`: manager wiring, `--read-only` (default true), `--resync` (60s), probes, leader election off, startup probe calling `FindGateway`
+- [x] T017 [P] envtest suite `internal/controller/suite_test.go`: install CRDs, start manager, helpers for fake adapters
+- [x] T018 [P] RBAC markers: namespaced Role with read verbs only + status write; ClusterRole `resourceNames` for the gateway ConfigMap/Secret (fallback path)
 
 **Checkpoint**: Manager starts with fakes, CRD installs, adapters unit-tested.
 

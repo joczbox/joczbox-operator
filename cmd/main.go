@@ -17,15 +17,19 @@ limitations under the License.
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"flag"
 	"os"
+	"strings"
+	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -37,6 +41,7 @@ import (
 
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
 	"github.com/joczbox/joczbox-operator/internal/controller"
+	"github.com/joczbox/joczbox-operator/internal/wiring"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -82,6 +87,19 @@ func main() {
 	flag.StringVar(&metricsCertKey, "metrics-cert-key", "tls.key", "The name of the metrics server key file.")
 	flag.BoolVar(&enableHTTP2, "enable-http2", false,
 		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
+	var readOnly bool
+	var resync time.Duration
+	var hypershellURL, credentialSecret, gatewayName string
+	flag.BoolVar(&readOnly, "read-only", true,
+		"S0 mode: report workspace state and never mutate the gateway or cluster.")
+	flag.DurationVar(&resync, "resync", 60*time.Second,
+		"Periodic requeue for remote state.")
+	flag.StringVar(&hypershellURL, "hypershell-url", "",
+		"Platform API base URL (empty disables external adapters).")
+	flag.StringVar(&credentialSecret, "credential-secret", "joczbox/joczbox-operator-oidc",
+		"Secret holding the platform OIDC credential, as namespace/name.")
+	flag.StringVar(&gatewayName, "gateway-name", os.Getenv("JOCZBOX_GATEWAY"),
+		"Platform Gateway name (or namespace) that hosts the workspace.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -182,10 +200,37 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := (&controller.WorkspaceReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
+	var adapters *wiring.Adapters
+	if hypershellURL != "" && gatewayName != "" {
+		buildCtx, buildCancel := context.WithTimeout(context.Background(), 45*time.Second)
+		a, err := wiring.Build(buildCtx, mgr.GetClient(), wiring.Config{
+			HypershellURL: hypershellURL,
+			CredentialRef: parseNamespacedName(credentialSecret),
+			GatewayName:   gatewayName,
+		})
+		buildCancel()
+		if err != nil {
+			setupLog.Error(err, "external adapters unavailable; workspace status will report GatewayReachable=False", "gateway", gatewayName)
+		} else {
+			adapters = a
+			setupLog.Info("external adapters ready", "gateway", a.Record.Name, "namespace", a.Record.Namespace, "version", a.Record.Version)
+		}
+	} else {
+		setupLog.Info("external adapters disabled (set --hypershell-url and --gateway-name)")
+	}
+
+	reconciler := &controller.WorkspaceReconciler{
+		Client:        mgr.GetClient(),
+		Scheme:        mgr.GetScheme(),
+		ReadOnly:      readOnly,
+		Resync:        resync,
+		CredentialRef: parseNamespacedName(credentialSecret),
+	}
+	if adapters != nil {
+		reconciler.Discovery = adapters.Discovery
+		reconciler.Gateway = adapters.Gateway
+	}
+	if err := reconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "workspace")
 		os.Exit(1)
 	}
@@ -205,4 +250,13 @@ func main() {
 		setupLog.Error(err, "Failed to run manager")
 		os.Exit(1)
 	}
+}
+
+// parseNamespacedName splits "namespace/name" and falls back to the given
+// string as a name in the default namespace.
+func parseNamespacedName(value string) types.NamespacedName {
+	if ns, name, ok := strings.Cut(value, "/"); ok {
+		return types.NamespacedName{Namespace: ns, Name: name}
+	}
+	return types.NamespacedName{Name: value}
 }
