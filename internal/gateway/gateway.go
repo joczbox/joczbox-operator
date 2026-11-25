@@ -1,0 +1,87 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package gateway is the operator's only path to the OpenShell gateway. In S0
+// it exposes reads only; write methods arrive with later increments behind a
+// separate interface, so the read-only guarantee is structural.
+package gateway
+
+import "context"
+
+// Workspace is the OpenShell workspace scope used by this operator.
+const Workspace = "default"
+
+// Sentinel errors mapped by the controller onto conditions.
+type Error string
+
+func (e Error) Error() string { return string(e) }
+
+const (
+	ErrNotFound        Error = "gateway: not found"
+	ErrUnauthenticated Error = "gateway: unauthenticated"
+	ErrUnavailable     Error = "gateway: unavailable"
+	ErrInvalid         Error = "gateway: invalid request"
+	ErrUnknown         Error = "gateway: unknown error"
+)
+
+// Status is gateway health and identity.
+type Status struct {
+	Version   string
+	Reachable bool
+	AuthMode  string
+}
+
+// Condition mirrors a gateway-reported condition.
+type Condition struct {
+	Type    string
+	Status  string
+	Reason  string
+	Message string
+}
+
+// Sandbox is the observed sandbox state.
+type Sandbox struct {
+	Name          string
+	Phase         string
+	Conditions    []Condition
+	PolicyVersion uint32
+	Labels        map[string]string
+}
+
+// Service is one exposed service endpoint.
+type Service struct {
+	Name              string
+	TargetPort        uint32
+	URL               string
+	AuthorizationMode string
+}
+
+// PolicyStatus is the loaded policy revision.
+type PolicyStatus struct {
+	Version uint32
+	Hash    string
+	Loaded  bool
+}
+
+// Gateway is the read-only surface used by S0. It intentionally has no
+// create/update/delete methods.
+type Gateway interface {
+	Status(ctx context.Context) (Status, error)
+	GetSandbox(ctx context.Context, name string) (Sandbox, error)
+	ListSandboxes(ctx context.Context) ([]Sandbox, error)
+	ListServices(ctx context.Context, sandbox string) ([]Service, error)
+	PolicyStatus(ctx context.Context, sandbox string) (PolicyStatus, error)
+}

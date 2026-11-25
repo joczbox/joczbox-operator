@@ -5,23 +5,28 @@ metadata:
   name: manager-role
 rules:
 - apiGroups:
-  - joczbox.kieley.io
+  - ""
   resources:
-  - workspaces
+  - configmaps
+  - secrets
   verbs:
-  - create
-  - delete
+  - get
+- apiGroups:
+  - agents.x-k8s.io
+  resources:
+  - sandboxes
+  verbs:
   - get
   - list
-  - patch
-  - update
   - watch
 - apiGroups:
   - joczbox.kieley.io
   resources:
-  - workspaces/finalizers
+  - workspaces
   verbs:
-  - update
+  - get
+  - list
+  - watch
 - apiGroups:
   - joczbox.kieley.io
   resources:

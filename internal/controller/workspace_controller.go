@@ -18,24 +18,42 @@ package controller
 
 import (
 	"context"
+	"time"
 
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
+	"github.com/joczbox/joczbox-operator/internal/gateway"
+	"github.com/joczbox/joczbox-operator/internal/hypershell"
 )
 
 // WorkspaceReconciler reconciles a Workspace object
 type WorkspaceReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
+
+	// Discovery resolves the platform gateway; Gateway reads OpenShell state.
+	Discovery hypershell.Discovery
+	Gateway   gateway.Gateway
+
+	// ReadOnly is true in S0. It is enforced in code and by RBAC.
+	ReadOnly bool
+	// Resync is the periodic requeue for remote state (default 60s).
+	Resync time.Duration
+	// CredentialRef names the Secret holding the platform credential.
+	CredentialRef types.NamespacedName
 }
 
-// +kubebuilder:rbac:groups=joczbox.kieley.io,resources=workspaces,verbs=get;list;watch;create;update;patch;delete
+// S0 RBAC: read-only. The only write is the status subresource.
+// +kubebuilder:rbac:groups=joczbox.kieley.io,resources=workspaces,verbs=get;list;watch
 // +kubebuilder:rbac:groups=joczbox.kieley.io,resources=workspaces/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=joczbox.kieley.io,resources=workspaces/finalizers,verbs=update
+// +kubebuilder:rbac:groups=agents.x-k8s.io,resources=sandboxes,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get
+// +kubebuilder:rbac:groups="",resources=configmaps,verbs=get
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
 // move the current state of the cluster closer to the desired state.

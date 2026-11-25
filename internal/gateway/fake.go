@@ -1,0 +1,63 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package gateway
+
+import "context"
+
+// Fake is an in-memory Gateway for unit and envtest use.
+type Fake struct {
+	StatusFn       func(ctx context.Context) (Status, error)
+	GetSandboxFn   func(ctx context.Context, name string) (Sandbox, error)
+	ListSandboxesFn func(ctx context.Context) ([]Sandbox, error)
+	ListServicesFn func(ctx context.Context, sandbox string) ([]Service, error)
+	PolicyStatusFn func(ctx context.Context, sandbox string) (PolicyStatus, error)
+}
+
+func (f *Fake) Status(ctx context.Context) (Status, error) {
+	if f.StatusFn != nil {
+		return f.StatusFn(ctx)
+	}
+	return Status{Version: "fake", Reachable: true, AuthMode: "oidc"}, nil
+}
+
+func (f *Fake) GetSandbox(ctx context.Context, name string) (Sandbox, error) {
+	if f.GetSandboxFn != nil {
+		return f.GetSandboxFn(ctx, name)
+	}
+	return Sandbox{Name: name, Phase: "Ready"}, nil
+}
+
+func (f *Fake) ListSandboxes(ctx context.Context) ([]Sandbox, error) {
+	if f.ListSandboxesFn != nil {
+		return f.ListSandboxesFn(ctx)
+	}
+	return nil, nil
+}
+
+func (f *Fake) ListServices(ctx context.Context, sandbox string) ([]Service, error) {
+	if f.ListServicesFn != nil {
+		return f.ListServicesFn(ctx, sandbox)
+	}
+	return nil, nil
+}
+
+func (f *Fake) PolicyStatus(ctx context.Context, sandbox string) (PolicyStatus, error) {
+	if f.PolicyStatusFn != nil {
+		return f.PolicyStatusFn(ctx, sandbox)
+	}
+	return PolicyStatus{}, nil
+}
