@@ -17,7 +17,6 @@ limitations under the License.
 package controller
 
 import (
-	"errors"
 	"reflect"
 	"testing"
 
@@ -109,15 +108,6 @@ func TestValidateSpec(t *testing.T) {
 			t.Fatalf("confirmed move rejected: %v", err)
 		}
 	})
-}
-
-func TestCheckReadOnlyMode(t *testing.T) {
-	if err := CheckReadOnlyMode(true); err != nil {
-		t.Fatalf("read-only mode rejected: %v", err)
-	}
-	if err := CheckReadOnlyMode(false); !errors.Is(err, ErrWriteModeUnsupported) {
-		t.Fatalf("write mode error = %v, want ErrWriteModeUnsupported", err)
-	}
 }
 
 // TestSetConditionIsStable proves a repeated observation of the same condition

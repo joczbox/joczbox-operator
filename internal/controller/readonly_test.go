@@ -18,7 +18,6 @@ package controller
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -157,18 +156,12 @@ var _ = Describe("Provable read-only mode (US2)", func() {
 	})
 })
 
-func TestReconcilerDefaultsToReadOnlyAndRefusesWrites(t *testing.T) {
+func TestReconcilerDefaultsAreUsable(t *testing.T) {
 	reconciler := NewWorkspaceReconciler(nil, nil)
-	if !reconciler.ReadOnly {
-		t.Fatal("NewWorkspaceReconciler must default to read-only")
-	}
 	if reconciler.Resync <= 0 {
 		t.Fatal("NewWorkspaceReconciler must default the resync interval")
 	}
-
-	reconciler.ReadOnly = false
-	_, err := reconciler.Reconcile(context.Background(), reconcile.Request{})
-	if !errors.Is(err, ErrWriteModeUnsupported) {
-		t.Fatalf("Reconcile error = %v, want ErrWriteModeUnsupported", err)
+	if reconciler.writerAdapter() != nil {
+		t.Fatal("NewWorkspaceReconciler must start without a write adapter")
 	}
 }

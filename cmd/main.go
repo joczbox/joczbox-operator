@@ -96,11 +96,8 @@ func main() {
 	flag.StringVar(&metricsCertKey, "metrics-cert-key", "tls.key", "The name of the metrics server key file.")
 	flag.BoolVar(&enableHTTP2, "enable-http2", false,
 		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
-	var readOnly bool
 	var resync time.Duration
 	var hypershellURL, credentialSecret, gatewayName string
-	flag.BoolVar(&readOnly, "read-only", true,
-		"S0 mode: report workspace state and never mutate the gateway or cluster.")
 	flag.DurationVar(&resync, "resync", 60*time.Second,
 		"Periodic requeue for remote state.")
 	flag.StringVar(&hypershellURL, "hypershell-url", "",
@@ -121,13 +118,6 @@ func main() {
 	flag.Parse()
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
-
-	// S0 has exactly one write: its own status subresource. Refuse to start
-	// with writes enabled rather than running in an unreviewed mode.
-	if err := controller.CheckReadOnlyMode(readOnly); err != nil {
-		setupLog.Error(err, "invalid configuration", "read-only", readOnly)
-		os.Exit(1)
-	}
 
 	// if the enable-http2 flag is false (the default), http/2 should be disabled
 	// due to its vulnerabilities. More specifically, disabling http/2 will
@@ -286,7 +276,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	setupLog.Info("Starting manager", "namespace", namespace, "read-only", readOnly, "writes", writes.Enable)
+	setupLog.Info("Starting manager", "namespace", namespace, "writes", writes.Enable)
 	if err := mgr.Start(mgrCtx); err != nil {
 		setupLog.Error(err, "Failed to run manager")
 		os.Exit(1)

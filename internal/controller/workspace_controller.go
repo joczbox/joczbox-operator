@@ -62,24 +62,11 @@ const (
 	sandboxPhaseSuspending = "Suspending"
 )
 
-// ErrWriteModeUnsupported is returned when a caller asks an S0 build to run
-// with writes enabled. S0 has exactly one write: its own status subresource.
-var ErrWriteModeUnsupported = errors.New("S0 is read-only: --read-only=false is not supported")
-
 // errNoDiscovery and errNoGatewayName describe an unusable re-discovery setup.
 var (
 	errNoDiscovery   = errors.New("platform discovery is not configured")
 	errNoGatewayName = errors.New("gateway name is not configured")
 )
-
-// CheckReadOnlyMode rejects a request to enable writes. Startup calls it so an
-// operator built for S0 can never be reconfigured into a writer.
-func CheckReadOnlyMode(readOnly bool) error {
-	if !readOnly {
-		return ErrWriteModeUnsupported
-	}
-	return nil
-}
 
 // WorkspaceReconciler reports the observed state of a Workspace. It reads the
 // platform gateway and writes nothing but the status subresource of the
@@ -99,8 +86,6 @@ type WorkspaceReconciler struct {
 	// (default 5s), so an outage cannot hammer the platform API.
 	MinResolveInterval time.Duration
 
-	// ReadOnly must be set. A false value stops the reconciler.
-	ReadOnly bool
 	// Resync is the periodic requeue for remote state.
 	Resync time.Duration
 	// GatewayBaseDomain is the public service domain used when the spec does
@@ -134,7 +119,6 @@ func NewWorkspaceReconciler(c client.Client, scheme *runtime.Scheme) *WorkspaceR
 	return &WorkspaceReconciler{
 		Client:             c,
 		Scheme:             scheme,
-		ReadOnly:           true,
 		Resync:             defaultResync,
 		ResolveInterval:    defaultResolveInterval,
 		MinResolveInterval: defaultMinResolveInterval,
@@ -297,10 +281,6 @@ func (r *WorkspaceReconciler) resync() time.Duration {
 // skipped when the derived status is unchanged, so a steady workspace produces
 // no API traffic beyond the reads.
 func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	if !r.ReadOnly {
-		return ctrl.Result{}, ErrWriteModeUnsupported
-	}
-
 	workspace := &joczboxv1alpha1.Workspace{}
 	if err := r.Get(ctx, req.NamespacedName, workspace); err != nil {
 		if apierrors.IsNotFound(err) {
