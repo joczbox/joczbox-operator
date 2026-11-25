@@ -42,7 +42,7 @@ report workspace state, never mutate. Later increments add writes.
 
 ## Code and testing
 
-- Go 1.26; `sigs.k8s.io/controller-runtime` v0.24.1; `k8s.io/*` v0.36.3;
+- Go 1.26; `sigs.k8s.io/controller-runtime` v0.25.0; `k8s.io/*` v0.37.0;
   `github.com/ai-openshell/sdk-go` **v0.1.7** (pinned; upgrade only with the
   compatibility test updated).
 - External systems only through `internal/gateway` and `internal/hypershell`.

@@ -29,9 +29,9 @@ firewall).
 
 **Language/Version**: Go 1.26 (SDK requires `go 1.26.0`; reference uses 1.26.4)
 
-**Primary Dependencies**: `sigs.k8s.io/controller-runtime` v0.24.1, `k8s.io/*`
-v0.36.3, `github.com/ai-openshell/sdk-go` v0.1.7,
-`github.com/openshift-online/hypershell/components/sdk-go` (pinned commit),
+**Primary Dependencies**: `sigs.k8s.io/controller-runtime` v0.25.0, `k8s.io/*`
+v0.37.0 (kubebuilder v4.16 scaffold), `github.com/ai-openshell/sdk-go` v0.1.7,
+`github.com/openshift-online/hypershell/components/sdk-go` v0.0.0-20261125001101-207f016ae0d0,
 `golang.org/x/oauth2`, `onsi/ginkgo/v2` + `onsi/gomega`, `stretchr/testify`
 
 **Storage**: Kubernetes API only (the `Workspace` resource and its status).
