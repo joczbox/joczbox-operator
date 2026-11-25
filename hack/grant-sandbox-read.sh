@@ -41,6 +41,16 @@ case "$namespace" in
     ;;
 esac
 
+# Optional context assertion: when the workspace pins a cluster, never mutate a
+# different one. Unset OKD_CONTEXT means the operator is being used elsewhere.
+if [ -n "${OKD_CONTEXT:-}" ]; then
+  current=$(kubectl config current-context 2>/dev/null || true)
+  if [ "$current" != "$OKD_CONTEXT" ]; then
+    echo "grant-sandbox-read: current context '$current' is not OKD_CONTEXT '$OKD_CONTEXT'" >&2
+    exit 1
+  fi
+fi
+
 if ! kubectl get namespace "$namespace" >/dev/null 2>&1; then
   echo "grant-sandbox-read: namespace $namespace does not exist" >&2
   exit 1

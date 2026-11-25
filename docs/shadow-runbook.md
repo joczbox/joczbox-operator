@@ -10,6 +10,9 @@ collection, not a deployment of new behaviour.
       clean `make test`, `make lint` and `hack/no-secrets.sh`.
 - [ ] `sandbox-1` is `Ready` and the service endpoint answers
       (`bash joczbox-image/deploy/smoke.sh sandbox-1 github.com/joczbox`).
+- [ ] `kubectl config current-context` is the pinned OKD context
+      (`.opencode/scripts/check-kube-context.sh` passes, and `kubectl config
+      get-contexts` shows exactly one context).
 - [ ] Namespace `joczbox` exists. The operator is contained to it: a `Role` and
       `RoleBinding`, no `ClusterRole`, no `ClusterRoleBinding`, and no
       `Workspace` outside it is visible by design.
@@ -39,6 +42,7 @@ capture script in `hack/capture-golden.sh` once it exists (T042).
 ## 2. Deploy in shadow mode
 
 ```sh
+../.opencode/scripts/check-kube-context.sh            # context pin check (organization root)
 kubectl create namespace joczbox                      # once
 make install                                          # CRD only; cluster-admin, once
 make deploy IMG=<image built from this branch>        # namespaced objects only
