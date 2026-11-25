@@ -18,72 +18,311 @@ package controller
 
 import (
 	"context"
+	"reflect"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"k8s.io/apimachinery/pkg/api/errors"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
+	"github.com/joczbox/joczbox-operator/internal/gateway"
+	"github.com/joczbox/joczbox-operator/internal/hypershell"
 )
 
-var _ = Describe("Workspace Controller", func() {
-	Context("When reconciling a resource", func() {
-		const (
-			resourceName      = "test-resource"
-			resourceNamespace = "default"
-		)
+const (
+	adoptedSandbox = "sandbox-1"
+	gatewayVersion = "0.1.10"
+	gatewayURL     = "https://gateway.example"
+	serviceURL     = "https://default--sandbox-1--svc.gw.example.com/"
+)
 
-		ctx := context.Background()
+// readyGateway reports a healthy gateway with the adopted sandbox.
+func readyGateway() *gateway.Fake {
+	return &gateway.Fake{
+		StatusFn: func(context.Context) (gateway.Status, error) {
+			return gateway.Status{Version: gatewayVersion, Reachable: true, AuthMode: "oidc"}, nil
+		},
+		GetSandboxFn: func(_ context.Context, name string) (gateway.Sandbox, error) {
+			return gateway.Sandbox{Name: name, Phase: "Ready", PolicyVersion: 12}, nil
+		},
+		ListServicesFn: func(context.Context, string) ([]gateway.Service, error) {
+			return []gateway.Service{{
+				Name:              "svc",
+				TargetPort:        15000,
+				URL:               serviceURL,
+				AuthorizationMode: "strip",
+			}}, nil
+		},
+		PolicyStatusFn: func(context.Context, string) (gateway.PolicyStatus, error) {
+			return gateway.PolicyStatus{Version: 12, Hash: "sha256:abc", Loaded: true}, nil
+		},
+	}
+}
 
-		typeNamespacedName := types.NamespacedName{
-			Name:      resourceName,
-			Namespace: resourceNamespace,
+func newTestReconciler(gw gateway.Gateway) *WorkspaceReconciler {
+	reconciler := NewWorkspaceReconciler(k8sClient, k8sClient.Scheme())
+	reconciler.Gateway = gw
+	reconciler.Record = hypershell.Gateway{
+		ID:        "gw-1",
+		Name:      "openshell",
+		Namespace: "hypershell",
+		Endpoint:  gatewayURL,
+		Version:   gatewayVersion,
+		Phase:     "Ready",
+	}
+	reconciler.Resync = time.Minute
+	return reconciler
+}
+
+func createWorkspace(name string, mutate func(*joczboxv1alpha1.Workspace)) *joczboxv1alpha1.Workspace {
+	workspace := &joczboxv1alpha1.Workspace{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testNamespace},
+		Spec:       joczboxv1alpha1.WorkspaceSpec{Org: "github.com/" + name},
+	}
+	if mutate != nil {
+		mutate(workspace)
+	}
+	ExpectWithOffset(1, k8sClient.Create(ctx, workspace)).To(Succeed())
+	DeferCleanup(func() {
+		if err := k8sClient.Delete(ctx, workspace); err != nil && !apierrors.IsNotFound(err) {
+			Expect(err).NotTo(HaveOccurred())
 		}
-		workspace := &joczboxv1alpha1.Workspace{}
+	})
+	return workspace
+}
 
-		BeforeEach(func() {
-			By("creating the custom resource for the Kind Workspace")
-			err := k8sClient.Get(ctx, typeNamespacedName, workspace)
-			if err != nil && errors.IsNotFound(err) {
-				resource := &joczboxv1alpha1.Workspace{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      resourceName,
-						Namespace: resourceNamespace,
-					},
-					Spec: joczboxv1alpha1.WorkspaceSpec{
-						Org: "github.com/example",
-					},
-				}
-				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
+func adopting(sandbox string) func(*joczboxv1alpha1.Workspace) {
+	return func(workspace *joczboxv1alpha1.Workspace) {
+		workspace.Spec.Sandbox.Name = sandbox
+		workspace.Spec.Exposure = joczboxv1alpha1.Exposure{
+			Mode: joczboxv1alpha1.ExposureModeService,
+			Port: 15000,
+		}
+	}
+}
+
+func reconcileOnce(reconciler *WorkspaceReconciler, workspace *joczboxv1alpha1.Workspace) reconcile.Result {
+	result, err := reconciler.Reconcile(ctx, reconcile.Request{
+		NamespacedName: types.NamespacedName{Namespace: workspace.Namespace, Name: workspace.Name},
+	})
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	return result
+}
+
+func fetchWorkspace(workspace *joczboxv1alpha1.Workspace) *joczboxv1alpha1.Workspace {
+	latest := &joczboxv1alpha1.Workspace{}
+	ExpectWithOffset(1, k8sClient.Get(ctx, client.ObjectKeyFromObject(workspace), latest)).To(Succeed())
+	return latest
+}
+
+func conditionOf(workspace *joczboxv1alpha1.Workspace, conditionType string) *metav1.Condition {
+	return meta.FindStatusCondition(workspace.Status.Conditions, conditionType)
+}
+
+func expectCondition(workspace *joczboxv1alpha1.Workspace, conditionType string, status metav1.ConditionStatus, reason string) {
+	condition := conditionOf(workspace, conditionType)
+	ExpectWithOffset(1, condition).NotTo(BeNil(), "condition %s is missing", conditionType)
+	ExpectWithOffset(1, condition.Status).To(Equal(status), "condition %s", conditionType)
+	if reason != "" {
+		ExpectWithOffset(1, condition.Reason).To(Equal(reason), "condition %s", conditionType)
+	}
+}
+
+// expectObservedGeneration pins which generation a condition describes. A
+// condition preserved across a rejected generation keeps the older value.
+func expectObservedGeneration(workspace *joczboxv1alpha1.Workspace, conditionType string, generation int64) {
+	condition := conditionOf(workspace, conditionType)
+	ExpectWithOffset(1, condition).NotTo(BeNil(), "condition %s is missing", conditionType)
+	ExpectWithOffset(1, condition.ObservedGeneration).To(Equal(generation), "condition %s observedGeneration", conditionType)
+}
+
+var _ = Describe("Workspace status (US1)", func() {
+	It("reports a Ready baseline for an adopted sandbox", func() {
+		gw := readyGateway()
+		var requested []string
+		gw.GetSandboxFn = func(_ context.Context, name string) (gateway.Sandbox, error) {
+			requested = append(requested, name)
+			return gateway.Sandbox{Name: name, Phase: "Ready", PolicyVersion: 12}, nil
+		}
+
+		workspace := createWorkspace("joczbox", adopting(adoptedSandbox))
+		reconciler := newTestReconciler(gw)
+
+		result := reconcileOnce(reconciler, workspace)
+		Expect(result.RequeueAfter).To(Equal(time.Minute))
+		Expect(requested).To(Equal([]string{adoptedSandbox}), "the pinned sandbox is the one observed")
+
+		got := fetchWorkspace(workspace)
+		Expect(got.Status.Phase).To(Equal(joczboxv1alpha1.WorkspacePhaseReady))
+		Expect(got.Status.SandboxName).To(Equal(adoptedSandbox))
+		Expect(got.Status.Gateway.Reachable).To(BeTrue())
+		Expect(got.Status.Gateway.Endpoint).To(Equal(gatewayURL))
+		Expect(got.Status.Gateway.Namespace).To(Equal("hypershell"))
+		Expect(got.Status.Gateway.Version).To(Equal(gatewayVersion))
+		Expect(got.Status.PolicyVersion).To(Equal(uint32(12)))
+		Expect(got.Status.ExposedServices).To(HaveLen(1))
+		Expect(got.Status.ExposedServices[0].Name).To(Equal("svc"))
+		Expect(got.Status.ExposedServices[0].Port).To(Equal(int32(15000)))
+		Expect(got.Status.ExposedServices[0].URL).To(Equal(serviceURL))
+		Expect(got.Status.BoundSpec).NotTo(BeNil())
+		Expect(got.Status.BoundSpec.Sandbox.Name).To(Equal(adoptedSandbox))
+		Expect(got.Status.BoundGeneration).To(Equal(got.Generation))
+		Expect(got.Status.ObservedGeneration).To(Equal(got.Generation))
+
+		for _, conditionType := range []string{
+			joczboxv1alpha1.ConditionValid,
+			joczboxv1alpha1.ConditionDeployed,
+			joczboxv1alpha1.ConditionReady,
+			joczboxv1alpha1.ConditionGatewayReachable,
+		} {
+			expectCondition(got, conditionType, metav1.ConditionTrue, "")
+			expectObservedGeneration(got, conditionType, got.Generation)
+		}
+		expectCondition(got, joczboxv1alpha1.ConditionReady, metav1.ConditionTrue, joczboxv1alpha1.ReasonReconciled)
+	})
+
+	It("produces identical status when reconciled twice", func() {
+		workspace := createWorkspace("steady", adopting(adoptedSandbox))
+		reconciler := newTestReconciler(readyGateway())
+
+		reconcileOnce(reconciler, workspace)
+		first := fetchWorkspace(workspace)
+
+		reconcileOnce(reconciler, workspace)
+		second := fetchWorkspace(workspace)
+
+		Expect(reflect.DeepEqual(first.Status, second.Status)).To(BeTrue(), "status changed: %#v vs %#v", first.Status, second.Status)
+		Expect(second.ResourceVersion).To(Equal(first.ResourceVersion), "an unchanged status must not be written")
+		Expect(second.Status.Phase).To(Equal(joczboxv1alpha1.WorkspacePhaseReady))
+	})
+
+	It("preserves the last phase when the gateway becomes unreachable", func() {
+		gw := readyGateway()
+		workspace := createWorkspace("outage", adopting(adoptedSandbox))
+		reconciler := newTestReconciler(gw)
+
+		reconcileOnce(reconciler, workspace)
+		Expect(fetchWorkspace(workspace).Status.Phase).To(Equal(joczboxv1alpha1.WorkspacePhaseReady))
+
+		gw.StatusFn = func(context.Context) (gateway.Status, error) {
+			return gateway.Status{}, gateway.ErrUnavailable
+		}
+		result := reconcileOnce(reconciler, workspace)
+		Expect(result.RequeueAfter).To(Equal(time.Minute))
+
+		got := fetchWorkspace(workspace)
+		Expect(got.Status.Phase).To(Equal(joczboxv1alpha1.WorkspacePhaseReady), "an outage must not flap the phase")
+		Expect(got.Status.Gateway.Reachable).To(BeFalse())
+		Expect(got.Status.Gateway.Endpoint).To(Equal(gatewayURL), "the last known gateway identity is kept")
+		expectCondition(got, joczboxv1alpha1.ConditionGatewayReachable, metav1.ConditionFalse, joczboxv1alpha1.ReasonGatewayUnreachable)
+		expectCondition(got, joczboxv1alpha1.ConditionReady, metav1.ConditionTrue, joczboxv1alpha1.ReasonReconciled)
+	})
+
+	It("recovers from a rejected credential without a restart", func() {
+		gw := readyGateway()
+		rejected := true
+		gw.StatusFn = func(context.Context) (gateway.Status, error) {
+			if rejected {
+				return gateway.Status{}, gateway.ErrUnauthenticated
 			}
-		})
+			return gateway.Status{Version: gatewayVersion, Reachable: true, AuthMode: "oidc"}, nil
+		}
 
-		AfterEach(func() {
-			// TODO(user): Cleanup logic after each test, like removing the resource instance.
-			resource := &joczboxv1alpha1.Workspace{}
-			err := k8sClient.Get(ctx, typeNamespacedName, resource)
-			Expect(err).NotTo(HaveOccurred())
+		workspace := createWorkspace("renew", adopting(adoptedSandbox))
+		reconciler := newTestReconciler(gw)
 
-			By("Cleanup the specific resource instance Workspace")
-			Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
-		})
-		It("should successfully reconcile the resource", func() {
-			By("Reconciling the created resource")
-			controllerReconciler := &WorkspaceReconciler{
-				Client: k8sClient,
-				Scheme: k8sClient.Scheme(),
-			}
+		result := reconcileOnce(reconciler, workspace)
+		Expect(result.RequeueAfter).To(Equal(authRetryDelay), "an auth failure retries sooner than a resync")
+		first := fetchWorkspace(workspace)
+		expectCondition(first, joczboxv1alpha1.ConditionGatewayReachable, metav1.ConditionFalse, joczboxv1alpha1.ReasonGatewayUnauthenticated)
 
-			_, err := controllerReconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: typeNamespacedName,
-			})
-			Expect(err).NotTo(HaveOccurred())
-			// TODO(user): Add more specific assertions depending on your controller's reconciliation logic.
-			// Example: If you expect a certain status condition after reconciliation, verify it here.
-		})
+		rejected = false
+		reconcileOnce(reconciler, workspace)
+		recovered := fetchWorkspace(workspace)
+		expectCondition(recovered, joczboxv1alpha1.ConditionGatewayReachable, metav1.ConditionTrue, joczboxv1alpha1.ReasonGatewayReady)
+		Expect(recovered.Status.Phase).To(Equal(joczboxv1alpha1.WorkspacePhaseReady))
+	})
+
+	It("marks both workspaces that claim one sandbox", func() {
+		first := createWorkspace("claim-a", adopting(adoptedSandbox))
+		second := createWorkspace("claim-b", adopting(adoptedSandbox))
+		reconciler := newTestReconciler(readyGateway())
+
+		// Two passes: each pass sees the other claim.
+		for i := 0; i < 2; i++ {
+			reconcileOnce(reconciler, first)
+			reconcileOnce(reconciler, second)
+		}
+
+		for _, workspace := range []*joczboxv1alpha1.Workspace{first, second} {
+			got := fetchWorkspace(workspace)
+			Expect(got.Status.Phase).To(Equal(joczboxv1alpha1.WorkspacePhaseDegraded))
+			expectCondition(got, joczboxv1alpha1.ConditionReady, metav1.ConditionFalse, joczboxv1alpha1.ReasonDuplicateClaim)
+		}
+	})
+
+	It("reports a missing pinned sandbox and never asks for another", func() {
+		var requested []string
+		gw := readyGateway()
+		gw.GetSandboxFn = func(_ context.Context, name string) (gateway.Sandbox, error) {
+			requested = append(requested, name)
+			return gateway.Sandbox{}, gateway.ErrNotFound
+		}
+
+		workspace := createWorkspace("missing", adopting("joczbox-gone"))
+		result := reconcileOnce(newTestReconciler(gw), workspace)
+		Expect(result.RequeueAfter).To(Equal(time.Minute))
+		Expect(requested).To(Equal([]string{"joczbox-gone"}))
+
+		got := fetchWorkspace(workspace)
+		Expect(got.Status.Phase).To(Equal(joczboxv1alpha1.WorkspacePhaseDegraded))
+		Expect(got.Status.SandboxName).To(Equal("joczbox-gone"))
+		Expect(got.Status.ExposedServices).To(BeEmpty())
+		Expect(got.Status.PolicyVersion).To(BeZero())
+		expectCondition(got, joczboxv1alpha1.ConditionDeployed, metav1.ConditionFalse, joczboxv1alpha1.ReasonSandboxNotFound)
+		expectCondition(got, joczboxv1alpha1.ConditionReady, metav1.ConditionFalse, joczboxv1alpha1.ReasonSandboxNotFound)
+	})
+
+	It("keeps the running workspace reported when a new spec is rejected", func() {
+		workspace := createWorkspace("move", adopting(adoptedSandbox))
+		reconciler := newTestReconciler(readyGateway())
+
+		reconcileOnce(reconciler, workspace)
+		ready := fetchWorkspace(workspace)
+
+		// Change the pin without the confirmation annotation.
+		moved := fetchWorkspace(workspace)
+		moved.Spec.Sandbox.Name = "joczbox-4"
+		Expect(k8sClient.Update(ctx, moved)).To(Succeed())
+
+		reconcileOnce(reconciler, workspace)
+		rejected := fetchWorkspace(workspace)
+		Expect(rejected.Generation).To(BeNumerically(">", ready.Generation))
+		expectCondition(rejected, joczboxv1alpha1.ConditionValid, metav1.ConditionFalse, joczboxv1alpha1.ReasonSandboxMoveUnconfirmed)
+		expectObservedGeneration(rejected, joczboxv1alpha1.ConditionValid, rejected.Generation)
+		expectCondition(rejected, joczboxv1alpha1.ConditionReady, metav1.ConditionTrue, joczboxv1alpha1.ReasonReconciled)
+		expectObservedGeneration(rejected, joczboxv1alpha1.ConditionReady, ready.Generation)
+		Expect(rejected.Status.Phase).To(Equal(joczboxv1alpha1.WorkspacePhaseReady), "the firewall holds the last good phase")
+		Expect(rejected.Status.BoundSpec.Sandbox.Name).To(Equal(adoptedSandbox), "boundSpec is never overwritten on failure")
+		Expect(rejected.Status.BoundGeneration).To(Equal(ready.Generation))
+
+		// Confirm the move: the new pin is adopted.
+		confirmed := fetchWorkspace(workspace)
+		confirmed.Annotations = map[string]string{joczboxv1alpha1.AnnotationConfirmMove: "joczbox-4"}
+		Expect(k8sClient.Update(ctx, confirmed)).To(Succeed())
+
+		reconcileOnce(reconciler, workspace)
+		movedOn := fetchWorkspace(workspace)
+		expectCondition(movedOn, joczboxv1alpha1.ConditionValid, metav1.ConditionTrue, joczboxv1alpha1.ReasonValidationSucceeded)
+		Expect(movedOn.Status.SandboxName).To(Equal("joczbox-4"))
+		Expect(movedOn.Status.BoundSpec.Sandbox.Name).To(Equal("joczbox-4"))
+		Expect(movedOn.Status.BoundGeneration).To(Equal(movedOn.Generation))
 	})
 })

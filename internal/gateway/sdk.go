@@ -23,7 +23,6 @@ import (
 	"time"
 
 	osdk "github.com/ai-openshell/sdk-go/openshell/v1"
-	"github.com/ai-openshell/sdk-go/openshell/v1/oidc"
 	oserr "github.com/ai-openshell/sdk-go/openshell/v1/types"
 )
 
@@ -41,9 +40,11 @@ type SDKConfig struct {
 // SDK adapts ai-openshell/sdk-go to the read-only Gateway interface.
 type SDK struct {
 	client *osdk.Client
+	auth   *Auth
 }
 
-// NewSDK builds the adapter with an in-memory client-credentials source.
+// NewSDK builds the adapter with a renewing in-memory client-credentials
+// source.
 func NewSDK(cfg SDKConfig) (*SDK, error) {
 	if cfg.Endpoint == "" || cfg.Issuer == "" || cfg.ClientID == "" || cfg.ClientSecret == "" {
 		return nil, ErrInvalid
@@ -53,15 +54,14 @@ func NewSDK(cfg SDKConfig) (*SDK, error) {
 		timeout = 15 * time.Second
 	}
 
-	auth, err := oidc.NewClientCredentialsAuth(
-		oidc.WithIssuer(cfg.Issuer),
-		oidc.WithClientID(cfg.ClientID),
-		oidc.WithClientSecret(cfg.ClientSecret),
-		oidc.WithAudience(cfg.Audience),
-		oidc.WithInMemory(),
-	)
+	auth, err := NewAuth(Credential{
+		Issuer:       cfg.Issuer,
+		ClientID:     cfg.ClientID,
+		ClientSecret: cfg.ClientSecret,
+		Audience:     cfg.Audience,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnauthenticated, err)
+		return nil, err
 	}
 
 	client, err := osdk.NewClient(osdk.Config{
@@ -70,16 +70,16 @@ func NewSDK(cfg SDKConfig) (*SDK, error) {
 		Timeout: timeout,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+		return nil, fmt.Errorf("%w: gateway client", ErrInvalid)
 	}
-	return &SDK{client: client}, nil
+	return &SDK{client: client, auth: auth}, nil
 }
 
 // Status reports gateway version and reachability.
 func (s *SDK) Status(ctx context.Context) (Status, error) {
 	info, err := s.client.Health().GetGatewayInfo(ctx)
 	if err != nil {
-		return Status{}, mapErr(err)
+		return Status{}, s.fail(err)
 	}
 	return Status{Version: info.Version, Reachable: true, AuthMode: "oidc"}, nil
 }
@@ -88,7 +88,7 @@ func (s *SDK) Status(ctx context.Context) (Status, error) {
 func (s *SDK) GetSandbox(ctx context.Context, name string) (Sandbox, error) {
 	sb, err := s.client.Sandboxes().Get(ctx, Workspace, name)
 	if err != nil {
-		return Sandbox{}, mapErr(err)
+		return Sandbox{}, s.fail(err)
 	}
 	return toSandbox(sb), nil
 }
@@ -97,7 +97,7 @@ func (s *SDK) GetSandbox(ctx context.Context, name string) (Sandbox, error) {
 func (s *SDK) ListSandboxes(ctx context.Context) ([]Sandbox, error) {
 	list, err := s.client.Sandboxes().ListAll(ctx, Workspace)
 	if err != nil {
-		return nil, mapErr(err)
+		return nil, s.fail(err)
 	}
 	out := make([]Sandbox, 0, len(list))
 	for _, sb := range list {
@@ -113,7 +113,7 @@ func (s *SDK) ListSandboxes(ctx context.Context) ([]Sandbox, error) {
 func (s *SDK) ListServices(ctx context.Context, sandbox string) ([]Service, error) {
 	list, err := s.client.Services().ListAll(ctx, Workspace, sandbox)
 	if err != nil {
-		return nil, mapErr(err)
+		return nil, s.fail(err)
 	}
 	out := make([]Service, 0, len(list))
 	for _, svc := range list {
@@ -134,7 +134,7 @@ func (s *SDK) ListServices(ctx context.Context, sandbox string) ([]Service, erro
 func (s *SDK) PolicyStatus(ctx context.Context, sandbox string) (PolicyStatus, error) {
 	st, err := s.client.Policy().GetStatus(ctx, Workspace, sandbox)
 	if err != nil {
-		return PolicyStatus{}, mapErr(err)
+		return PolicyStatus{}, s.fail(err)
 	}
 	return PolicyStatus{
 		Version: st.ActiveVersion,
@@ -171,6 +171,17 @@ func authMode(m oserr.ServiceAuthorizationMode) string {
 	default:
 		return "unspecified"
 	}
+}
+
+// fail maps an SDK error and drops a cached token the server rejected, so the
+// next call mints a fresh one instead of replaying a token that still looks
+// valid locally.
+func (s *SDK) fail(err error) error {
+	mapped := mapErr(err)
+	if mapped == ErrUnauthenticated && s.auth != nil {
+		s.auth.Invalidate()
+	}
+	return mapped
 }
 
 // mapErr converts SDK status errors into the adapter's sentinels.

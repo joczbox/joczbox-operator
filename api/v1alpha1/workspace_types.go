@@ -32,14 +32,30 @@ const (
 
 // Condition reasons shared by the S0 reconciler.
 const (
-	ReasonValidationSucceeded = "ValidationSucceeded"
-	ReasonValidationFailed    = "ValidationFailed"
-	ReasonSandboxFound        = "SandboxFound"
-	ReasonSandboxNotFound     = "SandboxNotFound"
-	ReasonDuplicateClaim      = "DuplicateClaim"
-	ReasonGatewayUnreachable  = "GatewayUnreachable"
-	ReasonGatewayReady        = "GatewayReady"
-	ReasonReconciled          = "Reconciled"
+	ReasonValidationSucceeded    = "ValidationSucceeded"
+	ReasonValidationFailed       = "ValidationFailed"
+	ReasonSandboxMoveUnconfirmed = "SandboxMoveUnconfirmed"
+	ReasonSandboxFound           = "SandboxFound"
+	ReasonSandboxNotFound        = "SandboxNotFound"
+	ReasonSandboxNotReady        = "SandboxNotReady"
+	ReasonSandboxStopped         = "SandboxStopped"
+	ReasonSandboxTerminating     = "SandboxTerminating"
+	ReasonDuplicateClaim         = "DuplicateClaim"
+	ReasonReadFailed             = "ReadFailed"
+	ReasonGatewayUnreachable     = "GatewayUnreachable"
+	ReasonGatewayUnauthenticated = "GatewayUnauthenticated"
+	ReasonGatewayReady           = "GatewayReady"
+	ReasonReconciled             = "Reconciled"
+)
+
+// Annotations that drive reconcile behaviour. They are triggers and gates, not
+// state: the operator never writes them.
+const (
+	// AnnotationReconcile forces a reconcile when its value changes.
+	AnnotationReconcile = "joczbox.kieley.io/reconcile"
+	// AnnotationConfirmMove must name the new sandbox before a live workspace
+	// may change its sandbox pin.
+	AnnotationConfirmMove = "joczbox.kieley.io/confirm-move"
 )
 
 // SandboxRef pins an existing sandbox by name (adoption). When set, a missing

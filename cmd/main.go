@@ -108,6 +108,13 @@ func main() {
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
+	// S0 has exactly one write: its own status subresource. Refuse to start
+	// with writes enabled rather than running in an unreviewed mode.
+	if err := controller.CheckReadOnlyMode(readOnly); err != nil {
+		setupLog.Error(err, "invalid configuration", "read-only", readOnly)
+		os.Exit(1)
+	}
+
 	// if the enable-http2 flag is false (the default), http/2 should be disabled
 	// due to its vulnerabilities. More specifically, disabling http/2 will
 	// prevent from being vulnerable to the HTTP/2 Stream Cancellation and
@@ -219,16 +226,13 @@ func main() {
 		setupLog.Info("external adapters disabled (set --hypershell-url and --gateway-name)")
 	}
 
-	reconciler := &controller.WorkspaceReconciler{
-		Client:        mgr.GetClient(),
-		Scheme:        mgr.GetScheme(),
-		ReadOnly:      readOnly,
-		Resync:        resync,
-		CredentialRef: parseNamespacedName(credentialSecret),
-	}
+	reconciler := controller.NewWorkspaceReconciler(mgr.GetClient(), mgr.GetScheme())
+	reconciler.Resync = resync
+	reconciler.CredentialRef = parseNamespacedName(credentialSecret)
 	if adapters != nil {
 		reconciler.Discovery = adapters.Discovery
 		reconciler.Gateway = adapters.Gateway
+		reconciler.Record = adapters.Record
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "workspace")

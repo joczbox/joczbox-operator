@@ -54,24 +54,6 @@ func SpecEqual(a, b *joczboxv1alpha1.WorkspaceSpec) bool {
 	return equality.Semantic.DeepEqual(a, b)
 }
 
-// DerivePhase computes the workspace phase from the source conditions.
-//
-// Ordering: validation failure degrades the phase, but a sandbox that is
-// running and reachable keeps Deployed/Ready set — the phase reflects the
-// operational state, while Valid carries the spec problem.
-func DerivePhase(conditions []metav1.Condition) joczboxv1alpha1.WorkspacePhase {
-	switch {
-	case !ConditionTrue(conditions, joczboxv1alpha1.ConditionGatewayReachable):
-		return joczboxv1alpha1.WorkspacePhaseDegraded
-	case !ConditionTrue(conditions, joczboxv1alpha1.ConditionDeployed):
-		return joczboxv1alpha1.WorkspacePhasePending
-	case !ConditionTrue(conditions, joczboxv1alpha1.ConditionReady):
-		return joczboxv1alpha1.WorkspacePhasePending
-	default:
-		return joczboxv1alpha1.WorkspacePhaseReady
-	}
-}
-
 // StatusEqual reports whether two statuses are semantically identical. Used to
 // make status writes idempotent (no update, no timestamp churn).
 func StatusEqual(a, b *joczboxv1alpha1.WorkspaceStatus) bool {

@@ -22,3 +22,8 @@
 .dewey/
 .hive/
 .unbound-force/
+
+# Build and test artifacts (kubebuilder scaffold plus local tooling)
+/bin/
+/cover.out
+/testbin/
