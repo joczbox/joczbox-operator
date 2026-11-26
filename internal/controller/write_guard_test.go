@@ -46,6 +46,27 @@ var _ = Describe("Write guard (T014)", func() {
 		Expect(got.Status.Phase).To(Equal(joczboxv1alpha1.WorkspacePhaseDegraded))
 	})
 
+	It("adds no finalizer to an owned sandbox when writes are disabled", func() {
+		gw := readyGateway()
+		gw.GetSandboxFn = func(_ context.Context, name string) (gateway.Sandbox, error) {
+			return gateway.Sandbox{Name: name, Phase: "Ready", Labels: map[string]string{
+				labelWorkspace: "owned-readonly", labelManagedBy: managedByOperator,
+			}}, nil
+		}
+
+		workspace := createWorkspace("owned-readonly", nil)
+		recorder := &recordingClient{Client: k8sClient}
+		reconciler := newTestReconciler(gw) // no writer installed
+		reconciler.Client = recorder
+
+		reconcileOnce(reconciler, workspace)
+
+		got := fetchWorkspace(workspace)
+		Expect(got.Finalizers).To(BeEmpty(), "a read-only deployment must not write a finalizer it cannot honour")
+		Expect(recorder.recorded()).To(HaveLen(1))
+		Expect(recorder.recorded()[0]).To(ContainSubstring("/status"))
+	})
+
 	It("writes only the status when it refuses", func() {
 		gw := readyGateway()
 		gw.GetSandboxFn = func(context.Context, string) (gateway.Sandbox, error) {

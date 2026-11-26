@@ -440,8 +440,14 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	case ownershipOurs:
 		// A sandbox we own must be guarded, including one created before the
 		// finalizer existed. This is a no-op once it is present.
-		if err := r.ensureFinalizer(ctx, workspace); err != nil {
-			return reportBlocked(workspace, generation, err, r.resync()), nil
+		//
+		// Only with the write path: a read-only deployment must not write, and
+		// a finalizer it cannot honour would wedge deletion. This also keeps
+		// FR-012's "every write behind enablement" true for metadata.
+		if r.writerAdapter() != nil {
+			if err := r.ensureFinalizer(ctx, workspace); err != nil {
+				return reportBlocked(workspace, generation, err, r.resync()), nil
+			}
 		}
 	}
 
@@ -465,7 +471,7 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	// Exposure is a separate decision from readiness: a route can be published
 	// before the sandbox is usable, and a route failure must never disturb the
 	// sandbox or its status.
-	exposureResult := r.reconcileExposure(ctx, workspace, sandbox, record, generation)
+	exposureResult := r.reconcileExposure(ctx, workspace, sandbox, record, generation, services)
 
 	if len(conflicts) > 0 {
 		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionReady,
@@ -604,6 +610,41 @@ func firstNonEmpty(values ...string) string {
 
 // exposedServices converts gateway services into reported endpoints, ordered by
 // name so repeated reads produce identical status.
+// mergeExposedService reports a service the operator just observed, so the
+// endpoint appears in the same reconcile that exposed it.
+func mergeExposedService(status *joczboxv1alpha1.WorkspaceStatus, service gateway.Service) {
+	entry := joczboxv1alpha1.ExposedService{
+		Name: service.Name,
+		Port: int32(service.TargetPort), //nolint:gosec // a TCP port is validated at the CRD and in ValidateSpec
+		URL:  service.URL,
+	}
+	for i := range status.ExposedServices {
+		if status.ExposedServices[i].Name == entry.Name {
+			status.ExposedServices[i] = entry
+			return
+		}
+	}
+	status.ExposedServices = append(status.ExposedServices, entry)
+	sort.Slice(status.ExposedServices, func(i, j int) bool {
+		return status.ExposedServices[i].Name < status.ExposedServices[j].Name
+	})
+}
+
+// removeExposedService drops a service from the reported set after withdrawal.
+func removeExposedService(status *joczboxv1alpha1.WorkspaceStatus, name string) {
+	kept := status.ExposedServices[:0]
+	for _, service := range status.ExposedServices {
+		if service.Name != name {
+			kept = append(kept, service)
+		}
+	}
+	if len(kept) == 0 {
+		status.ExposedServices = nil
+		return
+	}
+	status.ExposedServices = kept
+}
+
 func exposedServices(services []gateway.Service) []joczboxv1alpha1.ExposedService {
 	if len(services) == 0 {
 		return nil

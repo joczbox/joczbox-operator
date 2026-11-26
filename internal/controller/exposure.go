@@ -263,7 +263,7 @@ func (r *WorkspaceReconciler) routeObjects(workspace *joczboxv1alpha1.Workspace,
 
 // reconcileExposure makes the declared exposure true. It never fails the
 // reconcile: a route problem leaves the sandbox running and reports Exposed.
-func (r *WorkspaceReconciler) reconcileExposure(ctx context.Context, workspace *joczboxv1alpha1.Workspace, sandbox gateway.Sandbox, record hypershell.Gateway, generation int64) ctrl.Result {
+func (r *WorkspaceReconciler) reconcileExposure(ctx context.Context, workspace *joczboxv1alpha1.Workspace, sandbox gateway.Sandbox, record hypershell.Gateway, generation int64, services []gateway.Service) ctrl.Result {
 	sandboxName := sandbox.Name
 	target, err := r.exposureTarget(workspace, sandboxName)
 	if err != nil {
@@ -271,7 +271,7 @@ func (r *WorkspaceReconciler) reconcileExposure(ctx context.Context, workspace *
 	}
 
 	if target.Mode != joczboxv1alpha1.ExposureModeService {
-		r.removeExposure(ctx, workspace, sandboxName, record, generation)
+		r.removeExposure(ctx, workspace, sandboxName, record, generation, services)
 		return ctrl.Result{RequeueAfter: r.resync()}
 	}
 
@@ -289,13 +289,22 @@ func (r *WorkspaceReconciler) reconcileExposure(ctx context.Context, workspace *
 		return ctrl.Result{RequeueAfter: r.resync()}
 	}
 
-	service, err := writer.Expose(ctx, sandboxName, target.Service, uint32(target.Port))
-	if err != nil {
-		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
-			metav1.ConditionFalse, joczboxv1alpha1.ReasonGatewayExposeFailed,
-			fmt.Sprintf("expose service %q: %v", target.Service, err), generation)
-		return ctrl.Result{RequeueAfter: r.resync()}
+	// Expose only when the service is absent or its port differs. A steady
+	// workspace must not issue gateway writes (SC-002), and Expose is a write
+	// request even when the gateway treats it as a no-op.
+	service, found := findExposedService(services, target.Service)
+	if !found || service.TargetPort != uint32(target.Port) {
+		var err error
+		service, err = writer.Expose(ctx, sandboxName, target.Service, uint32(target.Port))
+		if err != nil {
+			SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+				metav1.ConditionFalse, joczboxv1alpha1.ReasonGatewayExposeFailed,
+				fmt.Sprintf("expose service %q: %v", target.Service, err), generation)
+			return ctrl.Result{RequeueAfter: r.resync()}
+		}
 	}
+	// Report what is published, whether it was just created or already there.
+	mergeExposedService(&workspace.Status, service)
 
 	for _, object := range r.routeObjects(workspace, sandboxName, record.Namespace, target) {
 		if err := r.Routes.Apply(ctx, object); err != nil {
@@ -315,13 +324,19 @@ func (r *WorkspaceReconciler) reconcileExposure(ctx context.Context, workspace *
 }
 
 // removeExposure withdraws the service and the route objects. It is idempotent.
-func (r *WorkspaceReconciler) removeExposure(ctx context.Context, workspace *joczboxv1alpha1.Workspace, sandboxName string, record hypershell.Gateway, generation int64) {
+func (r *WorkspaceReconciler) removeExposure(ctx context.Context, workspace *joczboxv1alpha1.Workspace, sandboxName string, record hypershell.Gateway, generation int64, services []gateway.Service) {
+	serviceName := firstNonEmpty(workspace.Spec.Exposure.ServiceName, defaultServiceName)
 	if writer := r.writerAdapter(); writer != nil {
-		if err := writer.Unexpose(ctx, sandboxName, firstNonEmpty(workspace.Spec.Exposure.ServiceName, defaultServiceName)); err != nil {
-			SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
-				metav1.ConditionFalse, joczboxv1alpha1.ReasonGatewayExposeFailed,
-				fmt.Sprintf("withdraw service: %v", err), generation)
-			return
+		// Withdraw only when something is published; a steady `none` workspace
+		// must not issue a gateway write per resync.
+		if _, found := findExposedService(services, serviceName); found {
+			if err := writer.Unexpose(ctx, sandboxName, serviceName); err != nil {
+				SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+					metav1.ConditionFalse, joczboxv1alpha1.ReasonGatewayExposeFailed,
+					fmt.Sprintf("withdraw service: %v", err), generation)
+				return
+			}
+			removeExposedService(&workspace.Status, serviceName)
 		}
 	}
 	if r.Routes != nil && record.Namespace != "" {
@@ -340,6 +355,16 @@ func (r *WorkspaceReconciler) removeExposure(ctx context.Context, workspace *joc
 	}
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
 		metav1.ConditionFalse, joczboxv1alpha1.ReasonExposureDisabled, "exposure mode is none", generation)
+}
+
+// findExposedService returns the gateway service with the given name.
+func findExposedService(services []gateway.Service, name string) (gateway.Service, bool) {
+	for _, service := range services {
+		if service.Name == name {
+			return service, true
+		}
+	}
+	return gateway.Service{}, false
 }
 
 // reportExposure records a target-resolution failure.

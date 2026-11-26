@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +55,7 @@ type createHarness struct {
 	writer    *gateway.FakeWriter
 	routes    *fakeRouteApplier
 	sandboxes map[string]gateway.Sandbox
+	services  map[string]gateway.Service
 }
 
 func newCreateHarness() *createHarness {
@@ -62,6 +64,7 @@ func newCreateHarness() *createHarness {
 		writer:    &gateway.FakeWriter{},
 		routes:    &fakeRouteApplier{},
 		sandboxes: map[string]gateway.Sandbox{},
+		services:  map[string]gateway.Service{},
 	}
 	harness.gw.GetSandboxFn = func(_ context.Context, name string) (gateway.Sandbox, error) {
 		if sandbox, ok := harness.sandboxes[name]; ok {
@@ -73,6 +76,23 @@ func newCreateHarness() *createHarness {
 		sandbox := gateway.Sandbox{Name: name, Phase: "Provisioning", Labels: spec.Labels}
 		harness.sandboxes[name] = sandbox
 		return sandbox, nil
+	}
+	harness.gw.ListServicesFn = func(context.Context, string) ([]gateway.Service, error) {
+		out := make([]gateway.Service, 0, len(harness.services))
+		for _, service := range harness.services {
+			out = append(out, service)
+		}
+		sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+		return out, nil
+	}
+	harness.writer.ExposeFn = func(_ context.Context, sandbox, service string, port uint32) (gateway.Service, error) {
+		exposed := gateway.Service{
+			Name:       service,
+			TargetPort: port,
+			URL:        "https://default--" + sandbox + "--" + service + ".gw.example/",
+		}
+		harness.services[service] = exposed
+		return exposed, nil
 	}
 	return harness
 }

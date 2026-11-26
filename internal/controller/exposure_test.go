@@ -338,6 +338,7 @@ var _ = Describe("Exposure (US2)", func() {
 
 		got := fetchWorkspace(workspace)
 		expectCondition(got, joczboxv1alpha1.ConditionExposed, metav1.ConditionTrue, joczboxv1alpha1.ReasonExposureReady)
+		expectObservedGeneration(got, joczboxv1alpha1.ConditionExposed, got.Generation)
 		Expect(got.Status.ExposedServices).NotTo(BeEmpty())
 	})
 
@@ -351,6 +352,7 @@ var _ = Describe("Exposure (US2)", func() {
 		reconcileOnce(reconciler, workspace)
 		reconcileOnce(reconciler, workspace)
 
+		Expect(harness.writer.Exposed).To(HaveLen(1), "the service is exposed once, not on every resync")
 		Expect(harness.routes.Applied).To(HaveLen(4), "both objects applied on each reconcile")
 		Expect(fetchWorkspace(workspace).Status.Conditions).NotTo(BeEmpty())
 		expectCondition(fetchWorkspace(workspace), joczboxv1alpha1.ConditionExposed,
@@ -377,6 +379,7 @@ var _ = Describe("Exposure (US2)", func() {
 
 	It("withdraws both the service and the routes when exposure is none", func() {
 		harness := newCreateHarness()
+		harness.services["svc"] = gateway.Service{Name: "svc", TargetPort: 15000, URL: "https://example.test/"}
 		newReadySandbox(harness, "unexposed")
 		workspace := createWorkspace("unexposed", func(workspace *joczboxv1alpha1.Workspace) {
 			creating()(workspace)
@@ -483,7 +486,7 @@ func TestReconcileExposureBranches(t *testing.T) {
 		reconciler.Routes = routes
 		workspace := exposureWorkspace()
 
-		result := reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), record, 1)
+		result := reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), record, 1, nil)
 		if result.RequeueAfter == 0 {
 			t.Fatal("a disabled exposure must retry on the resync")
 		}
@@ -497,7 +500,7 @@ func TestReconcileExposureBranches(t *testing.T) {
 		reconciler, writer := unitReconciler(t)
 		workspace := exposureWorkspace()
 
-		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), record, 1)
+		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), record, 1, nil)
 		expectExposedCondition(t, workspace, joczboxv1alpha1.ReasonRouteNotApplied)
 		if len(writer.Exposed) != 0 {
 			t.Fatal("the service was exposed without a way to publish it")
@@ -512,8 +515,41 @@ func TestReconcileExposureBranches(t *testing.T) {
 		reconciler.Routes = &fakeRouteApplier{}
 		workspace := exposureWorkspace()
 
-		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), record, 1)
+		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), record, 1, nil)
 		expectExposedCondition(t, workspace, joczboxv1alpha1.ReasonGatewayExposeFailed)
+	})
+
+	t.Run("an existing service is not re-exposed", func(t *testing.T) {
+		reconciler, writer := unitReconciler(t)
+		reconciler.Routes = &fakeRouteApplier{}
+		workspace := exposureWorkspace()
+		published := []gateway.Service{{Name: "svc", TargetPort: 15000, URL: "https://example.test/"}}
+
+		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), record, 1, published)
+
+		if len(writer.Exposed) != 0 {
+			t.Fatalf("Expose was called %d times for an unchanged service", len(writer.Exposed))
+		}
+		condition := conditionAt(workspace, joczboxv1alpha1.ConditionExposed)
+		if condition == nil || condition.Reason != joczboxv1alpha1.ReasonExposureReady {
+			t.Fatalf("Exposed = %+v", condition)
+		}
+		if len(workspace.Status.ExposedServices) != 1 || workspace.Status.ExposedServices[0].Name != "svc" {
+			t.Fatalf("exposedServices = %+v", workspace.Status.ExposedServices)
+		}
+	})
+
+	t.Run("a changed port re-exposes", func(t *testing.T) {
+		reconciler, writer := unitReconciler(t)
+		reconciler.Routes = &fakeRouteApplier{}
+		workspace := exposureWorkspace()
+		published := []gateway.Service{{Name: "svc", TargetPort: 8080, URL: "https://old.example.test/"}}
+
+		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), record, 1, published)
+
+		if len(writer.Exposed) != 1 {
+			t.Fatalf("Expose calls = %d, want 1 after a port change", len(writer.Exposed))
+		}
 	})
 
 	t.Run("an empty service URL falls back to the computed host", func(t *testing.T) {
@@ -524,7 +560,7 @@ func TestReconcileExposureBranches(t *testing.T) {
 		reconciler.Routes = &fakeRouteApplier{}
 		workspace := exposureWorkspace()
 
-		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), record, 1)
+		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), record, 1, nil)
 		condition := conditionAt(workspace, joczboxv1alpha1.ConditionExposed)
 		if condition == nil || condition.Reason != joczboxv1alpha1.ReasonExposureReady {
 			t.Fatalf("Exposed = %+v", condition)
@@ -541,8 +577,9 @@ func TestRemoveExposureBranches(t *testing.T) {
 		reconciler.UseWriter(nil)
 		workspace := exposureWorkspace()
 		workspace.Spec.Exposure.Mode = joczboxv1alpha1.ExposureModeNone
+		published := []gateway.Service{{Name: "svc", TargetPort: 15000, URL: "https://example.test/"}}
 
-		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), hypershellGateway(), 1)
+		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), hypershellGateway(), 1, published)
 		expectExposedCondition(t, workspace, joczboxv1alpha1.ReasonExposureDisabled)
 	})
 
@@ -553,8 +590,9 @@ func TestRemoveExposureBranches(t *testing.T) {
 		reconciler.Routes = routes
 		workspace := exposureWorkspace()
 		workspace.Spec.Exposure.Mode = joczboxv1alpha1.ExposureModeNone
+		published := []gateway.Service{{Name: "svc", TargetPort: 15000, URL: "https://example.test/"}}
 
-		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), hypershellGateway(), 1)
+		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), hypershellGateway(), 1, published)
 		expectExposedCondition(t, workspace, joczboxv1alpha1.ReasonGatewayExposeFailed)
 		if len(routes.Deleted) != 0 {
 			t.Fatal("routes were deleted even though the service could not be withdrawn")
@@ -569,8 +607,9 @@ func TestRemoveExposureBranches(t *testing.T) {
 		reconciler.Routes = routes
 		workspace := exposureWorkspace()
 		workspace.Spec.Exposure.Mode = joczboxv1alpha1.ExposureModeNone
+		published := []gateway.Service{{Name: "svc", TargetPort: 15000, URL: "https://example.test/"}}
 
-		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), hypershellGateway(), 1)
+		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), hypershellGateway(), 1, published)
 		expectExposedCondition(t, workspace, joczboxv1alpha1.ReasonRouteNotApplied)
 	})
 }
