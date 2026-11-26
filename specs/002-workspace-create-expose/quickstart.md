@@ -108,6 +108,12 @@ The link is **single-use and expires in five minutes**, so ask for a fresh one
 immediately before use:
 
 ```sh
+hack/pairing-link.sh acme
+```
+
+Or, manually:
+
+```sh
 kubectl -n joczbox annotate jbws acme \
   joczbox.kieley.io/pair="$(date +%s)" --overwrite
 

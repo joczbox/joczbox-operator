@@ -145,6 +145,19 @@ deploy: manifests kustomize ## Deploy the controller into DEPLOY_NAMESPACE (defa
 	"$(KUBECTL)" -n "$(DEPLOY_NAMESPACE)" set image \
 		deployment/joczbox-operator-controller-manager manager="$(IMG)"
 
+.PHONY: live-build live-deploy
+live-build: ## Build the operator in-cluster and print the image digest.
+	./hack/live-build.sh
+
+live-deploy: ## Build the operator in-cluster and deploy the resulting digest.
+	./hack/live-build.sh --deploy
+
+.PHONY: deploy-write-mode
+deploy-write-mode: manifests kustomize ## Deploy with the gateway write path enabled (config/overlays/write-mode).
+	"$(KUSTOMIZE)" build config/overlays/write-mode | "$(KUBECTL)" apply -f -
+	"$(KUBECTL)" -n "$(DEPLOY_NAMESPACE)" set image \
+		deployment/joczbox-operator-controller-manager manager="$(IMG)"
+
 .PHONY: undeploy
 undeploy: kustomize ## Undeploy controller from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
 	"$(KUSTOMIZE)" build config/default | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -

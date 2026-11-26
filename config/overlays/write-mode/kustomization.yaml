@@ -1,0 +1,17 @@
+# Write-mode overlay: the same operator with the gateway write path enabled.
+#
+# Deploy with:
+#   make deploy-write-mode IMG=<image>
+# or:
+#   kustomize build config/overlays/write-mode | kubectl apply -f -
+#
+# The argument values are for the joczbox cluster (example.com): the platform
+# API URL, the gateway name and the public service domain. Change them for
+# another installation. The flags and prerequisites are documented in
+# docs/write-mode.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../default
+patches:
+- path: manager-write-args.yaml

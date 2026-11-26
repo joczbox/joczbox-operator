@@ -1,0 +1,192 @@
+# Write mode runbook
+
+The operator has two modes. Without `--enable-writes` it is a read-only reporter
+(S0): it reads the gateway and writes only the `Workspace` status. With the flag
+it creates sandboxes, publishes services, mints pairing links and deletes
+sandboxes — all through the OpenShell gateway API, never through the
+`Sandbox`/`PVC`/`Service` resources.
+
+This runbook is the operator's side. The feature rationale and acceptance
+criteria are in [`specs/002-workspace-create-expose/spec.md`](../specs/002-workspace-create-expose/spec.md);
+the end-to-end commands are in its
+[`quickstart.md`](../specs/002-workspace-create-expose/quickstart.md); the live
+evidence is in
+[`live-results.md`](../specs/002-workspace-create-expose/live-results.md).
+
+## What is gated
+
+| Path | Without the flag | With the flag |
+|---|---|---|
+| Status writes | yes | yes |
+| Finalizer | never | added before the first create |
+| Sandbox create / delete / stop / start | no | yes |
+| Service expose / withdraw | no | yes |
+| Route / streaming objects | no | yes, in the gateway namespace |
+| Pairing link | no | minted on request |
+| Sandbox, PVC, Service via Kubernetes | never | never |
+
+A create or delete attempt without the flag reports `WritesDisabled`; the
+resource is not mutated.
+
+## Prerequisites
+
+1. **Policy profile.** `kubectl apply -f config/bootstrap/policy-profile.yaml`
+   in the operator namespace. A missing or invalid profile sets `Valid=False`
+   and blocks a new generation.
+2. **Route ownership.** `hack/grant-route-role.sh openshell-<gateway-id>`. The
+   gateway namespace is dynamic; the manifest contains a placeholder and must be
+   rendered by the script. It verifies route create and sandbox denial.
+3. **Service domain.** The gateway's `server_sans` must include
+   `*.<base-domain>`; exposure is not declared usable without it.
+4. **Gateway credentials.** The existing OIDC grant must be allowed to create,
+   expose and delete sandboxes (verified with the platform identity).
+5. **Image pull.** The operator grants `system:image-puller` to
+   `openshell-gateway-sandbox` in the sandbox namespace; it needs the
+   `rolebindings` write in its own namespace.
+
+## Deploy
+
+The shipped bundle is read-only. Two ways to enable writes:
+
+```sh
+# 1. kustomize overlay (config/overlays/write-mode)
+make deploy-write-mode IMG=registry.example.com/joczbox/joczbox-operator@sha256:...
+
+# 2. build in-cluster from the working tree and deploy the digest
+hack/live-build.sh --deploy
+```
+
+The overlay replaces the container arguments. Do not append `--enable-writes` to
+a deployment that still passes `--read-only`: the flag no longer exists in the
+write-capable binary and the manager will refuse to start.
+
+Flags that matter:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--enable-writes` | `false` | Constructs the gateway write adapter |
+| `--gateway-base-domain` | `$JOCZBOX_BASE_DOMAIN` | Fallback for `spec.exposure.baseDomain` |
+| `--gateway-listener` | `example-gateway-listener` | Gateway API parent listener name |
+| `--default-image` | `$JOCZBOX_DEFAULT_IMAGE` | Fallback when the spec has no digest/stream |
+
+## Create and adopt
+
+A `Workspace` with **no** `spec.sandbox.name` creates a sandbox named after the
+resource. A **set** pin is adoption-only: a missing sandbox is an error.
+
+Adoption of a pinned sandbox requires an ownership label
+(`joczbox.kieley.io/workspace=<name>`). A sandbox with **no** ownership markers
+requires an explicit opt-in:
+
+```yaml
+metadata:
+  annotations:
+    joczbox.kieley.io/adopt-unmarked: "true"
+```
+
+Absent or any other value is a collision; the message names the annotation. A
+sandbox labeled for another workspace or operator is always refused.
+
+## Exposure and pairing
+
+`exposure.mode: service` makes the operator expose `svc` through the gateway and
+apply an `HTTPRoute` and `BackendTrafficPolicy` next to the gateway. A route
+failure keeps the sandbox and reports `Exposed=False/RouteNotApplied`.
+
+The public host is `<workspace>--<sandbox>--svc.<base-domain>`. The status
+`exposedServices` URL is the gateway's own view and may carry its internal
+`:8080`; use the route host on 443.
+
+Pairing links are single-use and expire in five minutes; the operator does not
+refresh them on a timer. Ask for one when needed:
+
+```sh
+hack/pairing-link.sh acme
+```
+
+That annotates `joczbox.kieley.io/pair` with a new value, waits for the Secret to
+be refreshed, and prints the URL. Inside the sandbox use
+`/usr/local/bin/k8s-pair`, not a bare `opencode pair` (the bare command prints the
+internal `127.0.0.1:15000` URL).
+
+## Delete
+
+A workspace the operator created carries the finalizer. Deletion is refused until
+the confirmation annotation names the resource:
+
+```sh
+kubectl -n joczbox annotate jbws acme joczbox.kieley.io/confirm-delete=acme --overwrite
+kubectl -n joczbox delete jbws acme
+```
+
+The operator withdraws the service, deletes the sandbox through the gateway and
+verifies it is gone (a timeout is retried and re-verified), removes the route
+objects, the pairing Secret and the pull grant, then releases the resource.
+**The sandbox's PVC is garbage-collected: the workspace data is lost.**
+
+An adopted workspace has no finalizer: deleting its `Workspace` releases the
+resource and leaves the sandbox running.
+
+## Observe
+
+Conditions: `Valid`, `Deployed`, `Ready`, `GatewayReachable`, `Exposed`, each
+with `observedGeneration`. The reasons are listed in
+[`crd-reference.md`](crd-reference.md).
+
+Metrics:
+
+| Metric | Meaning |
+|---|---|
+| `joczbox_workspace_sandbox_create_total{outcome}` | `created`, `collision`, `failed`, `writes_disabled` |
+| `joczbox_workspace_sandbox_delete_total{outcome}` | `deleted`, `refused`, `failed` |
+| `joczbox_workspace_exposed{namespace,name}` | 1 when the service is published and its route applied |
+| `joczbox_workspace_sandbox_ready{namespace,name}` | 1 when the workspace is usable |
+| `joczbox_gateway_request_duration_seconds{operation,outcome}` | Gateway latency, including `Expose`/`DeleteSandbox` |
+
+A steady workspace issues no gateway writes: `Expose` runs only when the service
+is absent or its port differs, and `Unexpose` only when something is published.
+
+## Verify and drift
+
+The `verify` CronJob is the read-only drift check from S0: it re-reads the
+gateway and compares the reported status with the golden fixture. Write-path
+assertions (exposure, finalizer, pairing freshness) are a planned extension; until
+then, compare manually:
+
+```sh
+hack/parity-diff.sh
+WORKSPACE_NAME=sandbox-1 GOLDEN=test/fixtures/workspace-sandbox-1.golden.json hack/parity-diff.sh
+```
+
+## Cluster access
+
+The pinned kubeconfig in the org workspace expires with the OIDC token. After
+`oc login`, re-extract it instead of editing it:
+
+```sh
+hack/kubeconfig-repin.sh \
+  --context default/api-okd-kieley-io:6443/cluster-admin \
+  --out ../.opencode/kube/okd.yaml
+```
+
+The script reads the host configuration explicitly, writes mode 600, validates
+the new file against the API, and never prints the token.
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| `WritesDisabled` | `--enable-writes=true`; the overlay or `hack/live-build.sh --deploy` |
+| `BaseDomainMissing` | `spec.exposure.baseDomain` or `--gateway-base-domain` |
+| `RouteNotApplied` | the bootstrap route Role (`hack/grant-route-role.sh`), then HTTPRoute events |
+| `GatewayExposeFailed` | the gateway credential's `service expose` permission |
+| `Valid=False/ReadFailed` | the `policyProfile` ConfigMap exists and is readable |
+| `Valid=False/ValidationFailed` | the profile YAML parses and every rule has endpoints and binaries |
+| Pairing link 401 | expired or already used; run `hack/pairing-link.sh` again |
+| Delete hangs | the finalizer waits for verified absence; the first delete can time out |
+| `SandboxCollision` | the sandbox is foreign, or unmarked without `adopt-unmarked: "true"` |
+
+Known limitations for this increment: image and policy changes are create-time
+inputs, a confirmed pin change leaves the previous sandbox running, and changing
+`exposure.serviceName` does not withdraw the previous gateway service. See
+[`crd-reference.md`](crd-reference.md#known-limitations-v1alpha1).

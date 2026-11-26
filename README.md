@@ -158,7 +158,8 @@ Adoption of a pinned sandbox requires an ownership label. A sandbox that carries
 `joczbox.kieley.io/adopt-unmarked: "true"`; without it the operator reports a
 collision and names the annotation.
 
-### Write mode prerequisites
+The operational runbook is [`docs/write-mode.md`](docs/write-mode.md). Write mode
+prerequisites in brief:
 
 1. `kubectl apply -f config/bootstrap/policy-profile.yaml` in the operator's
    namespace. A create without its policy is never attempted.
@@ -173,6 +174,9 @@ collision and names the annotation.
    Kubernetes: those go through the gateway.
 
 ### Pairing link (OpenCode web login)
+
+`hack/pairing-link.sh <workspace>` mints one, waits for the Secret, and prints
+it. The manual form:
 
 The sandbox's OpenCode service mints a one-time link on request. It **works once
 and expires in five minutes**, so the operator does not rewrite it on a timer:
