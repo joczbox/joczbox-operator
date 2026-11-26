@@ -9,14 +9,14 @@ resource per organization workspace; the sandbox is an instance it references.
 |---|---|---|---|
 | `org` | string | yes | Full organization path, e.g. `github.com/joczbox`. Its last segment should equal `metadata.name`. Immutable. |
 | `sandbox.name` | string | no | Pins an existing sandbox (**adoption only**). A missing pinned sandbox is an error, never a create. Changing it on a live workspace needs the confirmation annotation. |
-| `image.digest` | string | no | A full image reference (used verbatim) or a bare `sha256:…` digest (combined with `image.stream`). Wins over `stream`. |
+| `image.digest` | string | no | A full image reference (used verbatim) or a bare `sha256:…` digest (combined with `image.stream`). Wins over `stream`. A change is a create-time input: it does not recreate a running sandbox (rollout is plan 0003). |
 | `image.stream` | string | no | ImageStream name in the operator's namespace; its `latest` digest is resolved at create. Used when `digest` is empty. |
 | `size` | string | no | Reported only. Storage is the gateway default (2 Gi); there is no per-sandbox size field. |
 | `exposure.mode` | `service` \| `none` | no | Default `service`. `none` withdraws the service and removes the route objects. |
 | `exposure.port` | integer 1–65535 | no | Default `15000`. The port the sandbox listens on. |
 | `exposure.baseDomain` | string | no | Public domain, e.g. `gw.example.com`. Empty falls back to `--gateway-base-domain`; a `service` exposure without either reports `BaseDomainMissing`. |
-| `exposure.serviceName` | string | no | Gateway service name, default `svc`. |
-| `policyProfile` | string | no | ConfigMap holding the sandbox policy, default `joczbox-sandbox-policy`. The profile is read at create and passed as the policy; a create never runs without it. |
+| `exposure.serviceName` | string | no | Gateway service name, default `svc`. Changing it exposes the new name; the previous gateway service is not withdrawn automatically. |
+| `policyProfile` | string | no | ConfigMap holding the sandbox policy, default `joczbox-sandbox-policy`. Read once per new generation and passed at create; a missing or invalid profile sets `Valid=False` and leaves a running sandbox untouched. A change does not re-apply policy to a running sandbox (plan 0003). |
 | `egressPolicyRefs` | []string | no | Reserved for the policy increment; reported only. |
 | `secrets.runtime` / `secrets.github` | string | no | Secret **names**, default `joczbox-runtime` / `joczbox-gh`. Values reach the sandbox as environment entries and never appear in the resource or status. |
 
@@ -64,6 +64,7 @@ Reasons: `ValidationSucceeded`, `ValidationFailed`, `SandboxMoveUnconfirmed`,
 | `joczbox.kieley.io/confirm-move: <new-sandbox>` | Required before `spec.sandbox.name` may change on a live workspace. Must name the new sandbox exactly. |
 | `joczbox.kieley.io/confirm-delete: <name>` | Required before the operator deletes a sandbox it created. The value must equal the resource name. **Deleting a sandbox garbage-collects its PVC: the workspace data is lost.** |
 | `joczbox.kieley.io/pair: <nonce>` | Asks for a fresh one-time pairing link. Any new value mints; the link is written to `joczbox-pairing-<name>` and works once for five minutes. |
+| `joczbox.kieley.io/adopt-unmarked: "true"` | Required to adopt a pinned sandbox that carries **no** ownership markers. Absent or any other value is a collision. |
 
 ## Finalizer
 
@@ -90,8 +91,22 @@ running, which is the documented adoption behaviour.
 | `Ready` | exposure declared | `Expose` through the gateway, then `HTTPRoute` and `BackendTrafficPolicy` applied in the gateway namespace: `Exposed=True/ExposureReady`. A route failure keeps the sandbox and reports `RouteNotApplied`. |
 | `Ready` | pairing requested | `k8s-pair` runs in the sandbox; the URL lands in `joczbox-pairing-<name>` with `refreshed-at` and `expires-at` (five minutes). Never written on a timer, because each link is single-use. |
 | any | delete without confirmation | `Ready=False/DeleteConfirmationRequired`; nothing is removed. |
+| any | gateway namespace changes | The route objects are deleted from the previous gateway namespace and applied in the new one. |
+| any | pin changes with `confirm-move` | Adoption switches to the new sandbox; the previous sandbox is left running and is not deleted (a live move is out of scope). |
 | any | delete with confirmation | Service withdrawn, sandbox deleted through the gateway and verified gone, route objects, pairing Secret and pull grant removed, finalizer released. |
 | adopted | delete with confirmation | No finalizer, so nothing is deleted: the sandbox and its storage stay. |
+
+## Known limitations (v1alpha1)
+
+- Image and policy changes are create-time inputs; a running sandbox is not
+  recreated or re-policied (plan 0003).
+- A confirmed pin change switches adoption and leaves the previous sandbox
+  running; there is no live-move operation.
+- Changing `exposure.serviceName` does not withdraw the previous gateway
+  service.
+- A `mode: none` workspace still issues idempotent `Delete` calls for its route
+  objects each resync when they are already absent (no state change, not a
+  gateway write).
 
 ## Example
 

@@ -58,7 +58,7 @@ when set.
 | `Workspace` | `joczbox.kieley.io/pair: <nonce>` | asks for a fresh one-time pairing link |
 | created sandbox | label `app.kubernetes.io/managed-by: joczbox-operator` | ownership |
 | created sandbox | label `joczbox.kieley.io/workspace: <name>` | ownership |
-| adopted `sandbox-1` | label `joczbox.kieley.io/adopted-from-script: "true"` | recorded, not required to adopt |
+| `Workspace` | annotation `joczbox.kieley.io/adopt-unmarked: "true"` | required to adopt a pinned sandbox that carries no ownership markers; absent means false |
 | `Workspace` | finalizer `joczbox.kieley.io/finalizer` | added when the first create is attempted; removed after verified deletion |
 | `HTTPRoute` / `BackendTrafficPolicy` | labels `joczbox.kieley.io/workspace` and `joczbox.kieley.io/sandbox` | ownership; deleted by the `Workspace` finalizer. A cross-namespace owner reference is invalid: the objects live in the gateway namespace |
 | `joczbox-pairing-<name>` Secret | annotations `joczbox.kieley.io/refreshed-at`, `joczbox.kieley.io/expires-at`, `joczbox.kieley.io/pair-request` | when the one-time link was minted, when it expires (five minutes), and the request value that produced it |
@@ -77,11 +77,13 @@ when set.
 
 ```text
 (none) --create CR, no pin--> Pending
+(none) --create CR, pin set--> adopt (ownership label, or unmarked with adopt-unmarked=true) | collision
 Pending --validated--> boundSpec; ensure password + pull grant
 Pending --sandbox absent--> CreateSandbox --> Deployed (provisioning)
 Deployed --sandbox Ready--> Ready
 Ready --exposure mode service--> Expose + apply route --> Exposed=True
 Exposed=True --exposure removed--> Unexpose + delete route --> Exposed=False
+any --gateway namespace changed--> delete routes in the previous namespace, apply in the new one
 Ready|Degraded --delete without confirmation--> unchanged (Ready=False/DeleteConfirmRequired?)
 Ready|Degraded --delete with confirmation--> deleting: unexpose, delete sandbox (retry, verify), delete route/streaming, delete pairing Secret and pull grant, release finalizer
 ```
@@ -91,8 +93,9 @@ Deletion without confirmation is reported on `Ready` (`False`, reason
 
 ## Invariants
 
-- Never create when `sandbox.name` is set; never adopt a same-name sandbox
-  without ownership labels (except the documented `sandbox-1` adoption path).
+- Never create when `sandbox.name` is set. Never adopt a sandbox labeled for
+  another workspace or operator; an unmarked sandbox requires the explicit
+  `adopt-unmarked` opt-in.
 - Never write outside `joczbox` and the gateway namespace's two route kinds.
 - Never delete the `Sandbox` CR, PVC or Service through the Kubernetes API; the
   gateway owns them.

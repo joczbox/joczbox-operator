@@ -125,23 +125,33 @@ goes away.
 3. **Given** a gateway delete that times out while completing (observed), **Then**
    the operator retries and verifies rather than failing permanently.
 
+The deletion gate covers sandboxes the operator created. An **adopted**
+workspace (a set pin, sandbox created elsewhere) has no finalizer: deleting its
+`Workspace` releases the resource and leaves the sandbox running, so a manually
+created sandbox is never destroyed by the operator.
+
 ---
 
 ### Edge Cases
 
-- A sandbox with the target name exists but is not owned by the operator: refuse
-  to adopt or overwrite it, and report the collision.
+- A sandbox with the target name exists but is labeled for another workspace or
+  operator: refuse to adopt or overwrite it, and report the collision. A sandbox
+  with no ownership markers at all is adoptable only with the explicit
+  `joczbox.kieley.io/adopt-unmarked: "true"` opt-in; without it, report the
+  collision and name the annotation.
 - The gateway becomes unreachable during creation: retry without creating a
   second sandbox.
 - The image cannot be pulled: report a distinct cause naming the service account
   and namespace, and keep retrying.
-- The policy profile is missing or invalid: reject the generation and leave any
-  running workspace untouched.
+- The policy profile is missing or invalid: reject the generation (`Valid=False`
+  with `ReadFailed` or `ValidationFailed`) and leave any running workspace
+  untouched. The profile is read once per new generation, not on every resync.
 - Exposure mode `none`: no service and no route are created.
 - Two workspaces are created at the same time: both succeed independently, with
   no cross-claim.
-- The gateway is reprovisioned: discovery refreshes and any owned route is
-  reconciled into the gateway's new namespace.
+- The gateway is reprovisioned: discovery refreshes, the sandbox and service
+  reads follow the new endpoint, and the owned route objects are deleted from the
+  previous gateway namespace and applied in the new one.
 - The storage or scheduling capacity is exhausted: the sandbox's failure is
   surfaced, not retried in a hot loop.
 - The resource is edited while creation is in flight: the operator converges on
@@ -155,7 +165,10 @@ goes away.
   sandbox pin, named after the resource, and MUST keep a set pin as
   adoption-only (a set-but-missing sandbox is an error, never a create).
 - **FR-002**: The system MUST refuse to create or adopt over a sandbox that it
-  does not own, reporting the collision.
+  does not own, reporting the collision. A pinned sandbox that carries **no**
+  ownership markers is adoptable only when the `Workspace` opts in with
+  `joczbox.kieley.io/adopt-unmarked: "true"`; absent or any other value is a
+  collision, and the message names the annotation.
 - **FR-003**: The system MUST resolve the image from a pinned digest, else from
   the declared image stream, else from a configured default, and report the
   resolved digest in status.
@@ -241,6 +254,10 @@ goes away.
 
 - Live policy updates, seeding/bootstrap and image rollout (plan 0003).
 - Relay, user OIDC groups, pairing-token API and per-org workspaces (plan 0004).
+- Moving a live workspace between sandboxes. A confirmed pin change switches
+  adoption; the previous sandbox is left running and is not deleted by the
+  operator. Image and policy changes are create-time inputs and do not recreate a
+  running sandbox (rollout is plan 0003).
 - The public web client port, per-workspace storage sizing, sandbox templates and
   multi-cluster placement.
 

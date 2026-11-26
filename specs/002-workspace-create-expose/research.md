@@ -69,7 +69,8 @@ first run simple. Reading the ImageStream needs only namespaced `get`.
 
 **Decision.** Empty `spec.sandbox.name` = create `<cr-name>`. A set pin remains
 adoption-only; set-but-missing is an error. A same-name sandbox without our
-ownership label is a collision.
+ownership label is a collision unless the Workspace opts in with
+`joczbox.kieley.io/adopt-unmarked: "true"` (see D12).
 
 **Why.** The S0 contract already treats a pin as an assertion about an existing
 sandbox. Creating on a set pin would make "missing is an error" untestable and
@@ -145,6 +146,30 @@ dependent to set an owner reference at all, so the reference buys nothing over
 an explicit delete, and an explicit delete is verifiable in the same reconcile
 that releases the resource. `delete` is therefore granted on exactly those two
 kinds in the operator's namespace; the workload kinds remain read-only.
+
+### D12 — Adopting an unmarked sandbox is opt-in
+
+**Decision.** A pinned sandbox with no ownership markers is adopted only when the
+`Workspace` carries `joczbox.kieley.io/adopt-unmarked: "true"`. Absent or any
+other value is a collision, and the message names the annotation.
+
+**Why.** The spec's FR-002 and its edge case refuse to adopt a sandbox the
+operator does not own. The legacy `sandbox-1` predates the ownership labels and
+must stay adoptable, but hardcoding that name would be worse than an explicit
+per-workspace assertion. The annotation is local to the Workspace, auditable,
+and does not require mutating the sandbox. The live workspace is annotated
+before the behaviour is deployed.
+
+### D13 — Reprovisioning cleans the previous namespace
+
+**Decision.** When the discovered gateway namespace changes, the operator deletes
+its `HTTPRoute` and `BackendTrafficPolicy` from the previous namespace before
+applying them in the new one.
+
+**Why.** The route objects live beside the gateway, so they do not follow a
+reprovisioned gateway on their own. Leaving the old route behind can leave two
+objects claiming the same hostname. The previous namespace is read from
+`status.gateway.namespace` before it is overwritten, so no extra state is needed.
 
 ## Open items resolved by this plan
 

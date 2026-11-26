@@ -31,7 +31,10 @@ image rollout) and 0004 (relay, OIDC user access) are next.
    `HTTPRoute`/`BackendTrafficPolicy` in the gateway namespace, granted by
    `config/bootstrap/` (never by the operator's own Role). `delete` is granted on
    exactly `secrets` and `rolebindings` in the project namespace, for the
-   credentials and pull grant the operator owns.
+   credentials and pull grant the operator owns. A pinned sandbox with no
+   ownership markers is adopted only with
+   `joczbox.kieley.io/adopt-unmarked: "true"`; a sandbox labeled for another
+   workspace or operator is never adopted.
 4. **No secrets in status, events, logs or fixtures.** Credential and pairing
    values stay in Secrets and never reach status, events, logs or captured
    fixtures. Pairing links are single-use and expire in five minutes; they are

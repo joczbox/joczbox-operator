@@ -153,6 +153,11 @@ sandbox for a `Workspace` that has no pin, adopts one that does, and applies
 `config/bootstrap/policy-profile.yaml` as the policy it passes at create. That
 ConfigMap must exist in the operator's namespace before the first create.
 
+Adoption of a pinned sandbox requires an ownership label. A sandbox that carries
+**no** ownership markers is adopted only when the `Workspace` sets
+`joczbox.kieley.io/adopt-unmarked: "true"`; without it the operator reports a
+collision and names the annotation.
+
 ### Write mode prerequisites
 
 1. `kubectl apply -f config/bootstrap/policy-profile.yaml` in the operator's

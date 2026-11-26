@@ -145,10 +145,12 @@ This keeps S0's structural read-only guarantee even in the same binary.
 ### Ownership
 
 Created sandboxes carry `app.kubernetes.io/managed-by=joczbox-operator` and
-`joczbox.kieley.io/workspace=<name>`. Adoption requires either a matching
-`spec.sandbox.name` on an existing unlabeled sandbox **for the legacy
-`sandbox-1`**, or the ownership label; any other same-name sandbox is a
-collision and is reported, never adopted or overwritten.
+`joczbox.kieley.io/workspace=<name>`. Adoption requires the ownership label, or
+a pin plus an explicit opt-in on the `Workspace`
+(`joczbox.kieley.io/adopt-unmarked: "true"`) when the sandbox carries no markers
+at all. A sandbox labeled for another workspace or operator is always a
+collision, and so is an unmarked sandbox without the opt-in: never adopted or
+overwritten silently.
 
 ### Create flow
 
@@ -245,7 +247,7 @@ ClusterRole is introduced.
 
 | Risk | Mitigation |
 | --- | --- |
-| Dynamic gateway namespace | Bootstrap the Role keyed by the discovered gateway namespace; fail closed with `Exposed=False` if absent |
+| Dynamic gateway namespace | Bootstrap the Role keyed by the discovered gateway namespace; fail closed with `Exposed=False` if absent. On reprovisioning, the route objects are deleted from the previous namespace before the new ones are applied |
 | Delete timeout is normal | Idempotent delete with retries; finalizer released only on verified absence |
 | PVC garbage-collected on delete | Confirmation annotation; runbook warning; never call delete from an unrelated path |
 | Policy mapping drift | The ConfigMap carries the same YAML; a unit test compares mapped fields with the source file |
