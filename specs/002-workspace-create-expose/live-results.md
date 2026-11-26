@@ -146,3 +146,38 @@ Two consequences worth recording:
    service instance, so the Secret was dropped and the operator minted a fresh
    one on the next resync (01:12:28Z). A link that outlived its sandbox would be
    a dead credential.
+
+## Confirmation-gated deletion (T035)
+
+A fresh workspace `sandbox-2` was created by the operator, left to reach
+`Ready`/`Exposed`, then deleted in two steps. The first `sandbox-1` was the victim of
+two live bugs, both fixed and covered by unit tests before this run (see
+"Deletion findings" below).
+
+| Step | Observed |
+|---|---|
+| Create `sandbox-2` | `Ready`, `Exposed=True/ExposureReady`; finalizer `joczbox.kieley.io/finalizer`; pairing Secret, pull grant, sandbox, PVC and route all present |
+| Delete, no annotation | `Ready=False/DeleteConfirmationRequired`; sandbox, route, pairing Secret and pull grant still present |
+| `kubectl annotate ... confirm-delete=sandbox-2` | Workspace released within one reconcile |
+| Owned objects after release | sandbox absent, PVC absent, `HTTPRoute` absent, `BackendTrafficPolicy` absent, pairing Secret absent, pull RoleBinding absent |
+| Adopted workspace `joczbox` | untouched: `Ready`, `Exposed=True`, sandbox `sandbox-1` and its PVC present, route present, `https://default--sandbox-1--svc.gw.example.com/` answers 200 |
+
+### Deletion findings
+
+1. **A missing sandbox answers `NotFound` on withdraw.** The first delete's
+   gateway call timed out while completing; the sandbox was gone on the retry,
+   and `Unexpose` then failed with `NotFound` *for the sandbox*, not for the
+   service. `AllowMissing` covers the service, so the delete looped with
+   `DeleteFailed` and kept the finalizer. A missing sandbox now means there is
+   nothing to withdraw.
+2. **Owner references need `delete` on the dependent.** OpenShift's
+   `OwnerReferencesPermissionEnforcement` rejected the reference with
+   `cannot set an ownerRef on a resource you can't delete`. Since that permission
+   is required anyway, the finalizer deletes the pairing Secret and pull grant
+   explicitly instead: a released Workspace now means everything it owned is
+   gone, with no garbage-collection race. `delete` is granted on exactly
+   `secrets` and `rolebindings` in the operator's namespace; sandbox, PVC and
+   Service remain read-only because deletion goes through the gateway.
+3. The adopted workspace has no finalizer and is never deleted by the operator:
+   deleting its `Workspace` would leave `sandbox-1` running, which is the
+   documented adoption behaviour.
