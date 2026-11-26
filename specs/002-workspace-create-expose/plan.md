@@ -218,10 +218,11 @@ The gateway-namespace Role/RoleBinding is installed by the bootstrap
 ## Delivery status
 
 Delivered and live-verified 2026-11-25/26; see
-[`live-results.md`](./live-results.md). All tasks T001–T040 are complete except
-the pairing gap recorded in the specification: the browser pairing link is not
-proven, because only `svc` (15000) is published while the web client (4096) is
-not. A follow-up may extend exposure to a second service and route.
+[`live-results.md`](./live-results.md). All tasks T001–T040 are complete. The
+pairing link is verified: it is single-use and expires in five minutes, so it is
+minted on request (`joczbox.kieley.io/pair`) rather than on a timer. Publishing
+only `svc` is sufficient — the service serves the web UI and the pairing
+endpoint on the same host.
 
 Two design corrections were made during delivery and are recorded in
 `research.md` (D11): the route objects carry labels rather than a cross-namespace

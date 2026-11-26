@@ -260,8 +260,11 @@ All four user stories are delivered on branch
 - **US4 delete** — confirmation-gated, verified absence, route/Secret/grant
   cleanup; an adopted workspace keeps its sandbox.
 
-**Known gap (open):** the browser pairing flow has not worked end-to-end. The
-exposure publishes only `svc` (15000) while the sandbox's CORS origin names the
-`--web` host (4096), which is not exposed; the pairing link minted by the
-service has not been shown to complete a login. This is being investigated next
-and may extend the exposure contract.
+**Pairing link:** verified live. The service mints links that work once and
+expire in five minutes; a freshly minted link answers `200` with a token. The
+Secret initially went stale because the operator refreshed it every thirty
+minutes, which is longer than the link lives. It is now minted on request via
+`joczbox.kieley.io/pair: <nonce>` (and once when the sandbox becomes ready), and
+the Secret records `refreshed-at`/`expires-at`. Exposing only `svc` is
+sufficient: the service also serves the web UI and the pairing endpoint on the
+same host.

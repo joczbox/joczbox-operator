@@ -181,3 +181,30 @@ two live bugs, both fixed and covered by unit tests before this run (see
 3. The adopted workspace has no finalizer and is never deleted by the operator:
    deleting its `Workspace` would leave `sandbox-1` running, which is the
    documented adoption behaviour.
+
+## Pairing link (follow-up)
+
+Symptom reported after US4: opening the link from the Secret, or one printed by
+a bare `opencode pair` inside the pod, failed.
+
+| Probe | Result |
+|---|---|
+| Stored link from the Secret | `401 {"_tag":"UnauthorizedError","message":"Pairing link expired or already used"}` |
+| Bogus code | same `401`, so the endpoint is reachable and rejects invalid codes |
+| Freshly minted link (`k8s-pair`, used immediately) | `200`, body `{"token":"…"}` |
+| Public root page | `200`, the web UI (assets under `/_assets/`) |
+| Service inside the sandbox | `http://127.0.0.1:15000/` → 200, `/openapi.json` → 401 |
+| `k8s-pair` message | "Links work once and expire in 5 minutes." |
+
+**Cause.** The link is single-use and lives five minutes, while the operator
+refreshed the Secret every thirty minutes. The stored link was therefore almost
+always dead. A bare `opencode pair` inside the pod is a second trap: without the
+image's XDG paths it prints the internal `127.0.0.1:15000` URL (and can spawn an
+ephemeral service), which a browser cannot use.
+
+**Fix.** The timer is gone. A link is minted when the Secret is missing and when
+the Workspace carries a new `joczbox.kieley.io/pair` value; the Secret records
+`refreshed-at` and `expires-at` (five minutes). Live check after the fix:
+annotating `sandbox-1` minted at `11:27:44Z` with expiry `11:32:44Z`, and the link
+answered `200` with a token immediately afterwards. No second service or route is
+needed: the service serves the UI and the pairing endpoint on `svc`.
