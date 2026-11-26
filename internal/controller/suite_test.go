@@ -97,6 +97,11 @@ var _ = BeforeSuite(func() {
 	if err != nil && !apierrors.IsAlreadyExists(err) {
 		Expect(err).NotTo(HaveOccurred())
 	}
+
+	By("creating the policy profile ConfigMap")
+	// A new generation validates the profile before it touches the gateway, so
+	// every spec needs the default profile present.
+	ensurePolicyProfile()
 })
 
 var _ = AfterSuite(func() {

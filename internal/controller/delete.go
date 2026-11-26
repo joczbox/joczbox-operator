@@ -177,7 +177,7 @@ func (r *WorkspaceReconciler) reconcileDelete(ctx context.Context, workspace *jo
 	// scoped to its own namespace, and deleting before releasing the finalizer
 	// means "resource gone" also means "everything it owned is gone".
 	if err := r.deleteIfPresent(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
-		Name: pairingSecretPrefix + workspace.Name, Namespace: workspace.Namespace,
+		Name: PairingSecretPrefix + workspace.Name, Namespace: workspace.Namespace,
 	}}); err != nil {
 		return r.reportDeleteFailure(ctx, workspace, generation, "delete the pairing Secret", err), nil
 	}

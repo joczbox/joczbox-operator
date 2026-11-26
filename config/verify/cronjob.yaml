@@ -35,6 +35,9 @@ spec:
             command: ["/manager", "verify"]
             args:
               - --credential-secret=joczbox/joczbox-operator-oidc
+              # Every workspace in the namespace. --check-host is opt-in: it
+              # adds an ingress dependency to the drift check.
+              - --all=true
             # JOCZBOX_GATEWAY and JOCZBOX_HYPERSHELL_URL are supplied by the
             # deployment overlay; without them verify exits 2 and the Job fails
             # loudly rather than reporting a false success.

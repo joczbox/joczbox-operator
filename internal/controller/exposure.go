@@ -52,12 +52,12 @@ const (
 	routeBackendPort = 8080
 	// defaultExposurePort is the OpenCode server port.
 	defaultExposurePort = 15000
-	// pairingSecretPrefix names the Secret that holds the one-time link.
-	pairingSecretPrefix = "joczbox-pairing-"
-	pairingKeyURL       = "url"
-	pairingRefreshedKey = "joczbox.kieley.io/refreshed-at"
-	pairingExpiresKey   = "joczbox.kieley.io/expires-at"
-	pairingRequestKey   = "joczbox.kieley.io/pair-request"
+	// PairingSecretPrefix names the Secret that holds the one-time link.
+	PairingSecretPrefix        = "joczbox-pairing-"
+	PairingKeyURL              = "url"
+	PairingRefreshedAnnotation = "joczbox.kieley.io/refreshed-at"
+	PairingExpiresAnnotation   = "joczbox.kieley.io/expires-at"
+	pairingRequestKey          = "joczbox.kieley.io/pair-request"
 	// pairCommand prints the one-time link inside the sandbox.
 	pairCommand = "/usr/local/bin/k8s-pair"
 	// pairingTTL is how long a link stays usable. The service mints links that
@@ -67,10 +67,10 @@ const (
 )
 
 var (
-	httpRouteGVK = schema.GroupVersionKind{
+	HTTPRouteGVK = schema.GroupVersionKind{
 		Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute",
 	}
-	backendTrafficPolicyGVK = schema.GroupVersionKind{
+	BackendTrafficPolicyGVK = schema.GroupVersionKind{
 		Group: "gateway.envoyproxy.io", Version: "v1alpha1", Kind: "BackendTrafficPolicy",
 	}
 	urlPattern = regexp.MustCompile(`https?://[^\s"']+`)
@@ -201,8 +201,8 @@ func (r *WorkspaceReconciler) routeObjects(workspace *joczboxv1alpha1.Workspace,
 	listener := firstNonEmpty(r.GatewayListener, "example-gateway-listener")
 
 	route := &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": httpRouteGVK.Group + "/" + httpRouteGVK.Version,
-		"kind":       httpRouteGVK.Kind,
+		"apiVersion": HTTPRouteGVK.Group + "/" + HTTPRouteGVK.Version,
+		"kind":       HTTPRouteGVK.Kind,
 		"metadata": map[string]any{
 			"name":      sandboxName + "-services",
 			"namespace": namespace,
@@ -236,8 +236,8 @@ func (r *WorkspaceReconciler) routeObjects(workspace *joczboxv1alpha1.Workspace,
 	}}
 
 	policy := &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": backendTrafficPolicyGVK.Group + "/" + backendTrafficPolicyGVK.Version,
-		"kind":       backendTrafficPolicyGVK.Kind,
+		"apiVersion": BackendTrafficPolicyGVK.Group + "/" + BackendTrafficPolicyGVK.Version,
+		"kind":       BackendTrafficPolicyGVK.Kind,
 		"metadata": map[string]any{
 			"name":      sandboxName + "-streaming",
 			"namespace": namespace,
@@ -245,8 +245,8 @@ func (r *WorkspaceReconciler) routeObjects(workspace *joczboxv1alpha1.Workspace,
 		},
 		"spec": map[string]any{
 			"targetRefs": []any{map[string]any{
-				"group": httpRouteGVK.Group,
-				"kind":  httpRouteGVK.Kind,
+				"group": HTTPRouteGVK.Group,
+				"kind":  HTTPRouteGVK.Kind,
 				"name":  sandboxName + "-services",
 			}},
 			"timeout": map[string]any{
@@ -362,8 +362,8 @@ type routeRef struct {
 // routeRefs are the two objects that make up an exposure for one sandbox.
 func routeRefs(sandboxName string) []routeRef {
 	return []routeRef{
-		{httpRouteGVK, sandboxName + "-services"},
-		{backendTrafficPolicyGVK, sandboxName + "-streaming"},
+		{HTTPRouteGVK, sandboxName + "-services"},
+		{BackendTrafficPolicyGVK, sandboxName + "-streaming"},
 	}
 }
 
@@ -422,7 +422,7 @@ func (r *WorkspaceReconciler) ensurePairingLink(ctx context.Context, workspace *
 		return
 	}
 
-	key := types.NamespacedName{Namespace: workspace.Namespace, Name: pairingSecretPrefix + workspace.Name}
+	key := types.NamespacedName{Namespace: workspace.Namespace, Name: PairingSecretPrefix + workspace.Name}
 	existing := &corev1.Secret{}
 	getErr := r.Get(ctx, key, existing)
 	if getErr != nil && !apierrors.IsNotFound(getErr) {
@@ -431,7 +431,7 @@ func (r *WorkspaceReconciler) ensurePairingLink(ctx context.Context, workspace *
 	}
 
 	request := workspace.Annotations[joczboxv1alpha1.AnnotationRequestPairing]
-	if getErr == nil && existing.Annotations[pairingRequestKey] == request && len(existing.Data[pairingKeyURL]) > 0 {
+	if getErr == nil && existing.Annotations[pairingRequestKey] == request && len(existing.Data[PairingKeyURL]) > 0 {
 		// Already minted for this request. A link is not refreshed speculatively.
 		return
 	}
@@ -450,9 +450,9 @@ func (r *WorkspaceReconciler) ensurePairingLink(ctx context.Context, workspace *
 
 	now := time.Now().UTC()
 	annotations := map[string]string{
-		pairingRefreshedKey: now.Format(time.RFC3339),
-		pairingExpiresKey:   now.Add(pairingTTL).Format(time.RFC3339),
-		pairingRequestKey:   request,
+		PairingRefreshedAnnotation: now.Format(time.RFC3339),
+		PairingExpiresAnnotation:   now.Add(pairingTTL).Format(time.RFC3339),
+		pairingRequestKey:          request,
 	}
 	if apierrors.IsNotFound(getErr) {
 		secret := &corev1.Secret{
@@ -463,7 +463,7 @@ func (r *WorkspaceReconciler) ensurePairingLink(ctx context.Context, workspace *
 				Annotations: annotations,
 			},
 			Type: corev1.SecretTypeOpaque,
-			Data: map[string][]byte{pairingKeyURL: []byte(link)},
+			Data: map[string][]byte{PairingKeyURL: []byte(link)},
 		}
 		if err := r.Create(ctx, secret); err != nil {
 			log.FromContext(ctx).V(1).Info("pairing Secret was not created", "secret", key.Name)
@@ -476,7 +476,7 @@ func (r *WorkspaceReconciler) ensurePairingLink(ctx context.Context, workspace *
 	if existing.Data == nil {
 		existing.Data = map[string][]byte{}
 	}
-	existing.Data[pairingKeyURL] = []byte(link)
+	existing.Data[PairingKeyURL] = []byte(link)
 	if existing.Annotations == nil {
 		existing.Annotations = map[string]string{}
 	}

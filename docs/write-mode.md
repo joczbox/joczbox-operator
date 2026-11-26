@@ -148,10 +148,24 @@ is absent or its port differs, and `Unexpose` only when something is published.
 
 ## Verify and drift
 
-The `verify` CronJob is the read-only drift check from S0: it re-reads the
-gateway and compares the reported status with the golden fixture. Write-path
-assertions (exposure, finalizer, pairing freshness) are a planned extension; until
-then, compare manually:
+The `verify` CronJob is a read-only drift check. It re-reads the gateway with the
+same wiring the reconciler uses, then checks every workspace in the namespace
+(`--all=true`; `--workspace=<name>` checks one):
+
+| Check | Failure means |
+|---|---|
+| Exposure | `mode: service` but `Exposed` is not True while `Ready` is; or `exposedServices` lacks the configured service/port |
+| Route objects | the `HTTPRoute` or `BackendTrafficPolicy` is missing in `status.gateway.namespace`, or the route is not `Accepted` + `ResolvedRefs` |
+| Finalizer | a created workspace has none, or an adopted one carries it |
+| Policy | `status.policyVersion` is zero or lags the sandbox/gateway |
+| Pairing | the Secret's `url`/`expires-at` is broken — **expired links only warn** (they are single-use, five minutes) |
+| Host probe | `--check-host` only: the public route must answer 200/401/403 |
+
+The route checks reuse the bootstrap grant, so the CronJob's service account
+(the operator's) needs the gateway-namespace Role. A workspace that is not yet
+`Ready` warns rather than fails, so a create in flight does not trip the job.
+
+The golden fixtures remain the independent comparison:
 
 ```sh
 hack/parity-diff.sh

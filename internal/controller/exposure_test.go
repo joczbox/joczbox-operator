@@ -183,7 +183,7 @@ func TestClientRouteApplierUsesServerSideApply(t *testing.T) {
 
 	applier := NewClientRouteApplier(reader)
 	object := &unstructured.Unstructured{}
-	object.SetGroupVersionKind(httpRouteGVK)
+	object.SetGroupVersionKind(HTTPRouteGVK)
 	object.SetNamespace("openshell-abc")
 	object.SetName("acme-services")
 	object.Object["spec"] = map[string]any{"hostnames": []any{"default--acme--svc.gw.example"}}
@@ -198,7 +198,7 @@ func TestClientRouteApplierUsesServerSideApply(t *testing.T) {
 		t.Fatalf("apply options = manager %q force %v", fieldManagers[0], forced[0])
 	}
 
-	if err := applier.Delete(context.Background(), httpRouteGVK, "openshell-abc", "acme-services"); err != nil {
+	if err := applier.Delete(context.Background(), HTTPRouteGVK, "openshell-abc", "acme-services"); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 	if len(deleted) != 1 || deleted[0] != "acme-services" {
@@ -210,12 +210,12 @@ func TestClientRouteApplierToleratesMissingOnDelete(t *testing.T) {
 	scheme := unitScheme(t)
 	reader := fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
 		Delete: func(_ context.Context, _ client.WithWatch, obj client.Object, _ ...client.DeleteOption) error {
-			return apierrors.NewNotFound(schema.GroupResource{Group: httpRouteGVK.Group, Resource: "httproutes"}, obj.GetName())
+			return apierrors.NewNotFound(schema.GroupResource{Group: HTTPRouteGVK.Group, Resource: "httproutes"}, obj.GetName())
 		},
 	}).Build()
 
 	applier := NewClientRouteApplier(reader)
-	if err := applier.Delete(context.Background(), httpRouteGVK, "openshell-abc", "gone"); err != nil {
+	if err := applier.Delete(context.Background(), HTTPRouteGVK, "openshell-abc", "gone"); err != nil {
 		t.Fatalf("Delete of a missing object = %v, want nil", err)
 	}
 }
@@ -451,10 +451,10 @@ var _ = Describe("Exposure (US2)", func() {
 
 		secret := &corev1.Secret{}
 		Expect(k8sClient.Get(ctx, types.NamespacedName{
-			Namespace: testNamespace, Name: pairingSecretPrefix + "paired",
+			Namespace: testNamespace, Name: PairingSecretPrefix + "paired",
 		}, secret)).To(Succeed())
-		Expect(string(secret.Data[pairingKeyURL])).To(Equal(link))
-		Expect(secret.Annotations).To(HaveKey(pairingRefreshedKey))
+		Expect(string(secret.Data[PairingKeyURL])).To(Equal(link))
+		Expect(secret.Annotations).To(HaveKey(PairingRefreshedAnnotation))
 		DeferCleanup(func() { cleanupObject(ctx, secret) })
 
 		got := fetchWorkspace(workspace)
@@ -472,10 +472,10 @@ var _ = Describe("Exposure (US2)", func() {
 		reconcileOnce(reconciler, requested)
 		Expect(harness.writer.Execs).To(HaveLen(2))
 		Expect(k8sClient.Get(ctx, types.NamespacedName{
-			Namespace: testNamespace, Name: pairingSecretPrefix + "paired",
+			Namespace: testNamespace, Name: PairingSecretPrefix + "paired",
 		}, secret)).To(Succeed())
 		Expect(secret.Annotations[pairingRequestKey]).To(Equal("again"))
-		Expect(secret.Annotations[pairingExpiresKey]).NotTo(BeEmpty())
+		Expect(secret.Annotations[PairingExpiresAnnotation]).NotTo(BeEmpty())
 	})
 })
 
@@ -634,7 +634,7 @@ func TestRemoveExposureBranches(t *testing.T) {
 }
 
 func TestEnsurePairingLinkBranches(t *testing.T) {
-	key := types.NamespacedName{Namespace: "joczbox", Name: pairingSecretPrefix + "acme"}
+	key := types.NamespacedName{Namespace: "joczbox", Name: PairingSecretPrefix + "acme"}
 
 	t.Run("a sandbox that is not ready is skipped", func(t *testing.T) {
 		reconciler, writer := unitReconciler(t)
@@ -673,11 +673,11 @@ func TestEnsurePairingLinkBranches(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{
 				Name: key.Name, Namespace: key.Namespace,
 				Annotations: map[string]string{
-					pairingRefreshedKey: time.Now().UTC().Add(-2 * time.Hour).Format(time.RFC3339),
-					pairingRequestKey:   "old",
+					PairingRefreshedAnnotation: time.Now().UTC().Add(-2 * time.Hour).Format(time.RFC3339),
+					pairingRequestKey:          "old",
 				},
 			},
-			Data: map[string][]byte{pairingKeyURL: []byte("https://old.example/link")},
+			Data: map[string][]byte{PairingKeyURL: []byte("https://old.example/link")},
 		}
 		workspace := testWorkspace()
 		workspace.Annotations = map[string]string{joczboxv1alpha1.AnnotationRequestPairing: "new"}
@@ -691,13 +691,13 @@ func TestEnsurePairingLinkBranches(t *testing.T) {
 		if err := reconciler.Get(context.Background(), key, secret); err != nil {
 			t.Fatalf("pairing Secret: %v", err)
 		}
-		if string(secret.Data[pairingKeyURL]) != "https://new.example/link" {
-			t.Fatalf("link = %q", secret.Data[pairingKeyURL])
+		if string(secret.Data[PairingKeyURL]) != "https://new.example/link" {
+			t.Fatalf("link = %q", secret.Data[PairingKeyURL])
 		}
 		if secret.Annotations[pairingRequestKey] != "new" {
 			t.Fatalf("request annotation = %q", secret.Annotations[pairingRequestKey])
 		}
-		if secret.Annotations[pairingExpiresKey] == "" {
+		if secret.Annotations[PairingExpiresAnnotation] == "" {
 			t.Fatal("the expiry annotation is missing")
 		}
 	})
@@ -708,7 +708,7 @@ func TestEnsurePairingLinkBranches(t *testing.T) {
 				Name: key.Name, Namespace: key.Namespace,
 				Annotations: map[string]string{pairingRequestKey: ""},
 			},
-			Data: map[string][]byte{pairingKeyURL: []byte("https://old.example/link")},
+			Data: map[string][]byte{PairingKeyURL: []byte("https://old.example/link")},
 		}
 		reconciler, writer := unitReconciler(t, existing)
 		reconciler.ensurePairingLink(context.Background(), testWorkspace(), readySandbox())
@@ -747,7 +747,7 @@ func TestEnsurePairingLinkBranches(t *testing.T) {
 				Name: key.Name, Namespace: key.Namespace,
 				Annotations: map[string]string{pairingRequestKey: "old"},
 			},
-			Data: map[string][]byte{pairingKeyURL: []byte("https://old.example/link")},
+			Data: map[string][]byte{PairingKeyURL: []byte("https://old.example/link")},
 		}
 		workspace := testWorkspace()
 		workspace.Annotations = map[string]string{joczboxv1alpha1.AnnotationRequestPairing: "new"}
@@ -772,7 +772,7 @@ func TestClientRouteApplierDeleteError(t *testing.T) {
 	}).Build()
 
 	applier := NewClientRouteApplier(reader)
-	if err := applier.Delete(context.Background(), httpRouteGVK, "openshell-abc", "acme-services"); err == nil {
+	if err := applier.Delete(context.Background(), HTTPRouteGVK, "openshell-abc", "acme-services"); err == nil {
 		t.Fatal("expected the delete error to propagate")
 	}
 }

@@ -249,7 +249,7 @@ var _ = Describe("Workspace deletion (US4)", func() {
 		reconciler.GatewayBaseDomain = testBaseDomain
 		reconcileOnce(reconciler, fetchWorkspace(workspace))
 
-		secretKey := types.NamespacedName{Namespace: testNamespace, Name: pairingSecretPrefix + "cleaned"}
+		secretKey := types.NamespacedName{Namespace: testNamespace, Name: PairingSecretPrefix + "cleaned"}
 		grantKey := types.NamespacedName{Namespace: testNamespace, Name: "cleaned-image-puller"}
 		Expect(k8sClient.Get(ctx, secretKey, &corev1.Secret{})).To(Succeed())
 		Expect(k8sClient.Get(ctx, grantKey, &rbacv1.RoleBinding{})).To(Succeed())
