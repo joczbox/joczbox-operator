@@ -23,7 +23,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
 	"github.com/joczbox/joczbox-operator/internal/gateway"
@@ -71,7 +70,6 @@ func (r *WorkspaceReconciler) ensureImagePull(ctx context.Context, workspace *jo
 					"app.kubernetes.io/managed-by": "joczbox-operator",
 					"app.kubernetes.io/part-of":    "joczbox",
 				},
-				OwnerReferences: []metav1.OwnerReference{ownerReference(workspace)},
 			},
 			RoleRef: rbacv1.RoleRef{
 				APIGroup: rbacv1.GroupName,
@@ -96,14 +94,10 @@ func (r *WorkspaceReconciler) ensureImagePull(ctx context.Context, workspace *jo
 			"role binding %s exists with role %s/%s; expected ClusterRole system:image-puller",
 			name, binding.RoleRef.Kind, binding.RoleRef.Name)
 	}
-	changed := setOwnerReference(workspace, binding)
-	if !subjectsEqual(binding.Subjects, subjects) {
-		binding.Subjects = subjects
-		changed = true
-	}
-	if !changed {
+	if subjectsEqual(binding.Subjects, subjects) {
 		return nil
 	}
+	binding.Subjects = subjects
 	if err := r.Update(ctx, binding); err != nil {
 		return NewTransientErrorWithCause(joczboxv1alpha1.ReasonImagePullDenied, err,
 			"update image-pull role binding %s", name)
@@ -111,23 +105,7 @@ func (r *WorkspaceReconciler) ensureImagePull(ctx context.Context, workspace *jo
 	return nil
 }
 
-// adoptPullGrant records ownership on a RoleBinding created before owner
-// references were set, so garbage collection removes it with the Workspace. It
-// never creates the binding: that belongs to the create path.
-func (r *WorkspaceReconciler) adoptPullGrant(ctx context.Context, workspace *joczboxv1alpha1.Workspace) {
-	name := workspace.Name + "-image-puller"
-	binding := &rbacv1.RoleBinding{}
-	if err := r.Get(ctx, types.NamespacedName{Namespace: workspace.Namespace, Name: name}, binding); err != nil {
-		return
-	}
-	if !setOwnerReference(workspace, binding) {
-		return
-	}
-	if err := r.Update(ctx, binding); err != nil {
-		log.FromContext(ctx).V(1).Info("pull grant ownership was not recorded", "rolebinding", name, "error", err.Error())
-	}
-}
-
+// subjectsEqual reports whether two subject lists are equivalent.
 func subjectsEqual(a, b []rbacv1.Subject) bool {
 	if len(a) != len(b) {
 		return false

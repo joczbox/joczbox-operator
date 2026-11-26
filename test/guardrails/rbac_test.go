@@ -100,8 +100,8 @@ func TestManagerRoleIsNamespaced(t *testing.T) {
 // and never a delete.
 func TestRenderedRBACIsScoped(t *testing.T) {
 	declaredWrites := map[string]map[string]bool{
-		"secrets":           {"create": true, "update": true, "patch": true},
-		"rolebindings":      {"create": true, "update": true, "patch": true},
+		"secrets":           {"create": true, "update": true, "patch": true, "delete": true},
+		"rolebindings":      {"create": true, "update": true, "patch": true, "delete": true},
 		"workspaces/status": {"update": true, "patch": true},
 		"workspaces":        {"update": true},
 	}
@@ -135,8 +135,8 @@ func TestWritesAreLimitedToTheDeclaredSet(t *testing.T) {
 	}
 	sort.Strings(writable)
 	want := []string{
-		"rolebindings:create", "rolebindings:patch", "rolebindings:update",
-		"secrets:create", "secrets:patch", "secrets:update",
+		"rolebindings:create", "rolebindings:delete", "rolebindings:patch", "rolebindings:update",
+		"secrets:create", "secrets:delete", "secrets:patch", "secrets:update",
 		"workspaces/status:patch", "workspaces/status:update",
 		"workspaces:update",
 	}

@@ -183,18 +183,21 @@ does not delete. With it: withdraw the gateway service, delete the sandbox with
 is retried and re-verified), delete the owned route/streaming objects, then
 release the finalizer.
 
-The pairing Secret and the image-pull RoleBinding live in the operator's
-namespace, so they carry an owner reference to the `Workspace` and are removed
-by garbage collection once the resource is released. That is why the operator
-holds no delete verb on any Kubernetes resource. The route objects cannot use an
-owner reference (gateway namespace) and are deleted explicitly.
+The pairing Secret, the image-pull RoleBinding and the route objects are deleted
+explicitly before the finalizer is released, so "resource gone" means everything
+it owned is gone. They are not left to garbage collection: an owner reference
+would need `delete` on the dependent anyway (OpenShift's
+OwnerReferencesPermissionEnforcement rejects one otherwise), and an explicit
+delete is verifiable. `delete` is therefore granted on exactly `secrets` and
+`rolebindings` in the operator's namespace; the workload kinds (sandbox, PVC,
+Service) stay read-only because deletion goes through the gateway.
 
 ### RBAC additions (namespaced only)
 
 | Namespace | Resource | Verbs |
 | --- | --- | --- |
-| `joczbox` | `rolebindings` | get, list, watch, create, update, patch |
-| `joczbox` | `secrets` | get, list, watch, create, update, patch |
+| `joczbox` | `rolebindings` | get, list, watch, create, update, patch, delete |
+| `joczbox` | `secrets` | get, list, watch, create, update, patch, delete |
 | `joczbox` | `configmaps` | get |
 | `joczbox` | `imagestreams`, `imagestreamtags` | get |
 | gateway namespace | `httproutes`, `backendtrafficpolicies` | get, list, watch, create, update, patch, delete |

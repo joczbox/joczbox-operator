@@ -22,9 +22,13 @@ import (
 	"fmt"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -175,9 +179,22 @@ func (r *WorkspaceReconciler) reconcileDelete(ctx context.Context, workspace *jo
 		}
 	}
 
-	// 4. Release the resource. The pairing Secret and the image-pull RoleBinding
-	// carry an owner reference, so garbage collection removes them once the
-	// Workspace is gone; that is also why no delete verbs are needed.
+	// 4. Remove the credentials and the pull grant this workspace owns. They are
+	// deleted explicitly rather than through an owner reference: the operator is
+	// scoped to its own namespace, and deleting before releasing the finalizer
+	// means "resource gone" also means "everything it owned is gone".
+	if err := r.deleteIfPresent(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name: pairingSecretPrefix + workspace.Name, Namespace: workspace.Namespace,
+	}}); err != nil {
+		return r.reportDeleteFailure(ctx, workspace, generation, "delete the pairing Secret", err), nil
+	}
+	if err := r.deleteIfPresent(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{
+		Name: workspace.Name + "-image-puller", Namespace: workspace.Namespace,
+	}}); err != nil {
+		return r.reportDeleteFailure(ctx, workspace, generation, "delete the pull grant", err), nil
+	}
+
+	// 5. Release the resource.
 	controllerutil.RemoveFinalizer(workspace, FinalizerName)
 	if err := r.Update(ctx, workspace); err != nil {
 		return ctrl.Result{}, fmt.Errorf("release workspace finalizer: %w", err)
@@ -204,33 +221,10 @@ func (r *WorkspaceReconciler) reportDeleteFailure(ctx context.Context, workspace
 	return ctrl.Result{RequeueAfter: r.resync()}
 }
 
-// ownerReference makes a same-namespace dependent collect with the Workspace.
-//
-// It is built by hand rather than with metav1.NewControllerRef because that sets
-// blockOwnerDeletion, and OpenShift's OwnerReferencesPermissionEnforcement
-// admission then requires update on the owner's finalizers subresource, which
-// this operator deliberately does not hold. Background garbage collection does
-// not need blockOwnerDeletion.
-//
-// Only same-namespace objects may use this; the route objects in the gateway
-// namespace deliberately do not.
-func ownerReference(workspace *joczboxv1alpha1.Workspace) metav1.OwnerReference {
-	controller := true
-	return metav1.OwnerReference{
-		APIVersion: joczboxv1alpha1.GroupVersion.String(),
-		Kind:       "Workspace",
-		Name:       workspace.Name,
-		UID:        workspace.UID,
-		Controller: &controller,
+// deleteIfPresent removes an owned object, tolerating one that is already gone.
+func (r *WorkspaceReconciler) deleteIfPresent(ctx context.Context, object client.Object) error {
+	if err := r.Delete(ctx, object); err != nil && !apierrors.IsNotFound(err) {
+		return err
 	}
-}
-
-// setOwnerReference adds the owner reference when it is missing, returning
-// whether the object was changed.
-func setOwnerReference(workspace *joczboxv1alpha1.Workspace, object metav1.Object) bool {
-	if metav1.IsControlledBy(object, workspace) {
-		return false
-	}
-	object.SetOwnerReferences(append(object.GetOwnerReferences(), ownerReference(workspace)))
-	return true
+	return nil
 }

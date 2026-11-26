@@ -235,42 +235,35 @@ var _ = Describe("Workspace deletion (US4)", func() {
 		Expect(harness.sandboxes).To(HaveKey("adopted-x"))
 	})
 
-	It("owns the pairing Secret and the pull grant so garbage collection removes them", func() {
+	It("removes the pairing Secret and the pull grant before releasing the resource", func() {
 		harness := newCreateHarness()
-		harness.writer.ExecFn = func(context.Context, string, []string) (string, error) {
-			return "https://default--owned--svc.gw.example/pair?token=x", nil
+		harness.writer.DeleteFn = func(_ context.Context, name string) error {
+			delete(harness.sandboxes, name)
+			return nil
 		}
-		workspace := createdWorkspace(harness, "owned")
+		harness.writer.ExecFn = func(context.Context, string, []string) (string, error) {
+			return "https://default--cleaned--svc.gw.example/pair?token=x", nil
+		}
+		workspace := createdWorkspace(harness, "cleaned")
 		reconciler := harness.reconciler()
 		reconciler.GatewayBaseDomain = testBaseDomain
 		reconcileOnce(reconciler, fetchWorkspace(workspace))
 
-		secret := &corev1.Secret{}
-		Expect(k8sClient.Get(ctx, types.NamespacedName{
-			Namespace: testNamespace, Name: pairingSecretPrefix + "owned",
-		}, secret)).To(Succeed())
-		DeferCleanup(func() { cleanupObject(ctx, secret) })
-		Expect(secret.OwnerReferences).To(HaveLen(1))
-		Expect(secret.OwnerReferences[0].Kind).To(Equal("Workspace"))
-		Expect(secret.OwnerReferences[0].Name).To(Equal("owned"))
+		secretKey := types.NamespacedName{Namespace: testNamespace, Name: pairingSecretPrefix + "cleaned"}
+		grantKey := types.NamespacedName{Namespace: testNamespace, Name: "cleaned-image-puller"}
+		Expect(k8sClient.Get(ctx, secretKey, &corev1.Secret{})).To(Succeed())
+		Expect(k8sClient.Get(ctx, grantKey, &rbacv1.RoleBinding{})).To(Succeed())
 
-		binding := &rbacv1.RoleBinding{}
-		Expect(k8sClient.Get(ctx, types.NamespacedName{
-			Namespace: testNamespace, Name: "owned-image-puller",
-		}, binding)).To(Succeed())
-		Expect(binding.OwnerReferences).To(HaveLen(1))
-		Expect(binding.OwnerReferences[0].Name).To(Equal("owned"))
+		latest := fetchWorkspace(workspace)
+		latest.Annotations = map[string]string{joczboxv1alpha1.AnnotationConfirmDelete: "cleaned"}
+		Expect(k8sClient.Update(ctx, latest)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, latest)).To(Succeed())
+		reconcileOnce(reconciler, latest)
 
-		// A binding created before owner references existed is adopted on the
-		// next reconcile of an owned sandbox.
-		binding.OwnerReferences = nil
-		Expect(k8sClient.Update(ctx, binding)).To(Succeed())
-		reconcileOnce(reconciler, fetchWorkspace(workspace))
-		Expect(k8sClient.Get(ctx, types.NamespacedName{
-			Namespace: testNamespace, Name: "owned-image-puller",
-		}, binding)).To(Succeed())
-		Expect(binding.OwnerReferences).To(HaveLen(1))
-		Expect(binding.OwnerReferences[0].Name).To(Equal("owned"))
+		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, secretKey, &corev1.Secret{}))).To(BeTrue(),
+			"the pairing Secret must be removed with the workspace")
+		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, grantKey, &rbacv1.RoleBinding{}))).To(BeTrue(),
+			"the pull grant must be removed with the workspace")
 	})
 })
 
@@ -406,6 +399,24 @@ func TestReconcileDeleteFailureBranches(t *testing.T) {
 			t.Fatalf("reconcileDelete: %v", err)
 		}
 		expectReason(t, workspace, joczboxv1alpha1.ReasonDeleteFailed)
+	})
+
+	t.Run("a dependent delete failure is a delete failure", func(t *testing.T) {
+		reconciler, _, _, workspace := deleteUnitReconciler(t, interceptor.Funcs{
+			Delete: func(ctx context.Context, underlying client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+				if _, ok := obj.(*corev1.Secret); ok {
+					return errors.New("forbidden")
+				}
+				return underlying.Delete(ctx, obj, opts...)
+			},
+		})
+		if _, err := reconciler.reconcileDelete(context.Background(), workspace); err != nil {
+			t.Fatalf("reconcileDelete: %v", err)
+		}
+		expectReason(t, workspace, joczboxv1alpha1.ReasonDeleteFailed)
+		if !controllerutil.ContainsFinalizer(workspace, FinalizerName) {
+			t.Fatal("the finalizer was released while a dependent could not be deleted")
+		}
 	})
 
 	t.Run("releasing the finalizer can fail", func(t *testing.T) {

@@ -363,18 +363,8 @@ func (r *WorkspaceReconciler) ensurePairingLink(ctx context.Context, workspace *
 	existing := &corev1.Secret{}
 	getErr := r.Get(ctx, key, existing)
 	switch {
-	case getErr == nil:
-		// Adopt the Secret into the Workspace's ownership so garbage collection
-		// removes it, even when the stored link is still fresh.
-		if setOwnerReference(workspace, existing) {
-			if err := r.Update(ctx, existing); err != nil {
-				log.FromContext(ctx).V(1).Info("pairing Secret ownership was not recorded", "secret", key.Name, "error", err.Error())
-				return
-			}
-		}
-		if pairingFresh(existing, r.pairingRefresh()) {
-			return
-		}
+	case getErr == nil && pairingFresh(existing, r.pairingRefresh()):
+		return
 	case getErr != nil && !apierrors.IsNotFound(getErr):
 		log.FromContext(ctx).V(1).Info("pairing Secret is unreadable", "secret", key.Name)
 		return
@@ -403,7 +393,6 @@ func (r *WorkspaceReconciler) ensurePairingLink(ctx context.Context, workspace *
 					labelPartOf:    partOfValue,
 					labelWorkspace: workspace.Name,
 				},
-				OwnerReferences: []metav1.OwnerReference{ownerReference(workspace)},
 			},
 			Type: corev1.SecretTypeOpaque,
 			Data: map[string][]byte{pairingKeyURL: []byte(link)},
@@ -425,7 +414,6 @@ func (r *WorkspaceReconciler) ensurePairingLink(ctx context.Context, workspace *
 		existing.Annotations = map[string]string{}
 	}
 	existing.Annotations[pairingRefreshedKey] = refresh
-	setOwnerReference(workspace, existing)
 	if err := r.Update(ctx, existing); err != nil {
 		log.FromContext(ctx).V(1).Info("pairing Secret was not updated", "secret", key.Name)
 		return

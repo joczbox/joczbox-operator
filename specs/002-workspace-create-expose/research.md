@@ -133,6 +133,14 @@ objects live in the gateway namespace and the `Workspace` in the operator's. The
 labels keep the ownership decidable, and the finalizer (US4) owns deletion.
 Server-side apply with field manager `joczbox-operator` still prevents drift.
 
+The same-namespace dependents (pairing Secret, pull RoleBinding) are also
+deleted explicitly by the finalizer rather than through an owner reference.
+OpenShift's `OwnerReferencesPermissionEnforcement` requires `delete` on the
+dependent to set an owner reference at all, so the reference buys nothing over
+an explicit delete, and an explicit delete is verifiable in the same reconcile
+that releases the resource. `delete` is therefore granted on exactly those two
+kinds in the operator's namespace; the workload kinds remain read-only.
+
 ## Open items resolved by this plan
 
 - Which identity may write: the existing `openshell-user` (R3/R4). No new gateway

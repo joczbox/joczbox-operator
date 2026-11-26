@@ -277,9 +277,9 @@ func (r *WorkspaceReconciler) resync() time.Duration {
 // installed separately (config/bootstrap).
 // +kubebuilder:rbac:groups=joczbox.kieley.io,resources=workspaces,verbs=get;list;watch;update
 // +kubebuilder:rbac:groups=joczbox.kieley.io,resources=workspaces/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=configmaps,verbs=get
-// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=rolebindings,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=rolebindings,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=image.openshift.io,resources=imagestreams;imagestreamtags,verbs=get
 
 // Reconcile derives the workspace status from reads. The single status write is
@@ -442,9 +442,6 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 		if err := r.ensureFinalizer(ctx, workspace); err != nil {
 			return reportBlocked(workspace, generation, err, r.resync()), nil
 		}
-		// Best effort: a grant that predates owner references is adopted so it
-		// is collected with the Workspace. The create path owns creation.
-		r.adoptPullGrant(ctx, workspace)
 	}
 
 	services, err := gw.ListServices(ctx, sandbox.Name)
