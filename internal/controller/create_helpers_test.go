@@ -28,6 +28,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
 	"github.com/joczbox/joczbox-operator/internal/gateway"
@@ -285,9 +286,9 @@ func TestCreateSandboxFailureBranches(t *testing.T) {
 	}
 
 	t.Run("no writer reports writes disabled", func(t *testing.T) {
-		reconciler, _ := unitReconciler(t, policyConfigMap(DefaultPolicyProfile, testPolicyDoc))
-		reconciler.UseWriter(nil)
 		workspace := newWorkspace()
+		reconciler, _ := unitCreateReconciler(t, workspace, interceptor.Funcs{})
+		reconciler.UseWriter(nil)
 		result, err := reconciler.createSandbox(context.Background(), workspace, record, 1)
 		if err != nil {
 			t.Fatalf("createSandbox: %v", err)
@@ -302,9 +303,9 @@ func TestCreateSandboxFailureBranches(t *testing.T) {
 	})
 
 	t.Run("an unresolved image blocks the create", func(t *testing.T) {
-		reconciler, writer := unitReconciler(t, policyConfigMap(DefaultPolicyProfile, testPolicyDoc))
 		workspace := newWorkspace()
 		workspace.Spec.Image = joczboxv1alpha1.ImageSpec{}
+		reconciler, writer := unitCreateReconciler(t, workspace, interceptor.Funcs{})
 		result, err := reconciler.createSandbox(context.Background(), workspace, record, 1)
 		if err != nil {
 			t.Fatalf("createSandbox: %v", err)
@@ -319,8 +320,9 @@ func TestCreateSandboxFailureBranches(t *testing.T) {
 	})
 
 	t.Run("a missing policy profile blocks the create", func(t *testing.T) {
-		reconciler, writer := unitReconciler(t)
-		_, err := reconciler.createSandbox(context.Background(), newWorkspace(), record, 1)
+		workspace := newWorkspace()
+		reconciler, writer := unitReconcilerWith(t, interceptor.Funcs{}, workspace)
+		_, err := reconciler.createSandbox(context.Background(), workspace, record, 1)
 		if err != nil {
 			t.Fatalf("createSandbox: %v", err)
 		}
@@ -330,9 +332,9 @@ func TestCreateSandboxFailureBranches(t *testing.T) {
 	})
 
 	t.Run("a missing base domain blocks the create", func(t *testing.T) {
-		reconciler, _ := unitReconciler(t, policyConfigMap(DefaultPolicyProfile, testPolicyDoc))
 		workspace := newWorkspace()
 		workspace.Spec.Exposure.BaseDomain = ""
+		reconciler, _ := unitCreateReconciler(t, workspace, interceptor.Funcs{})
 		_, err := reconciler.createSandbox(context.Background(), workspace, record, 1)
 		if err != nil {
 			t.Fatalf("createSandbox: %v", err)
@@ -341,11 +343,11 @@ func TestCreateSandboxFailureBranches(t *testing.T) {
 	})
 
 	t.Run("a concurrent create is not retried immediately", func(t *testing.T) {
-		reconciler, writer := unitReconciler(t, policyConfigMap(DefaultPolicyProfile, testPolicyDoc))
+		workspace := newWorkspace()
+		reconciler, writer := unitCreateReconciler(t, workspace, interceptor.Funcs{})
 		writer.CreateFn = func(context.Context, string, gateway.CreateSpec) (gateway.Sandbox, error) {
 			return gateway.Sandbox{}, gateway.ErrAlreadyExists
 		}
-		workspace := newWorkspace()
 		result, err := reconciler.createSandbox(context.Background(), workspace, record, 1)
 		if err != nil {
 			t.Fatalf("createSandbox: %v", err)
@@ -359,11 +361,11 @@ func TestCreateSandboxFailureBranches(t *testing.T) {
 	})
 
 	t.Run("a rejected credential is reported as reachability", func(t *testing.T) {
-		reconciler, writer := unitReconciler(t, policyConfigMap(DefaultPolicyProfile, testPolicyDoc))
+		workspace := newWorkspace()
+		reconciler, writer := unitCreateReconciler(t, workspace, interceptor.Funcs{})
 		writer.CreateFn = func(context.Context, string, gateway.CreateSpec) (gateway.Sandbox, error) {
 			return gateway.Sandbox{}, gateway.ErrUnauthenticated
 		}
-		workspace := newWorkspace()
 		if _, err := reconciler.createSandbox(context.Background(), workspace, record, 1); err != nil {
 			t.Fatalf("createSandbox: %v", err)
 		}
@@ -374,11 +376,11 @@ func TestCreateSandboxFailureBranches(t *testing.T) {
 	})
 
 	t.Run("a gateway-side failure is a create failure", func(t *testing.T) {
-		reconciler, writer := unitReconciler(t, policyConfigMap(DefaultPolicyProfile, testPolicyDoc))
+		workspace := newWorkspace()
+		reconciler, writer := unitCreateReconciler(t, workspace, interceptor.Funcs{})
 		writer.CreateFn = func(context.Context, string, gateway.CreateSpec) (gateway.Sandbox, error) {
 			return gateway.Sandbox{}, gateway.ErrInvalid
 		}
-		workspace := newWorkspace()
 		result, err := reconciler.createSandbox(context.Background(), workspace, record, 1)
 		if err != nil {
 			t.Fatalf("createSandbox: %v", err)
@@ -388,6 +390,13 @@ func TestCreateSandboxFailureBranches(t *testing.T) {
 		}
 		expectConditionForTest(t, workspace, joczboxv1alpha1.ReasonCreateFailed)
 	})
+}
+
+// unitCreateReconciler seeds the workspace and the policy profile, then builds a
+// reconciler with a recording writer.
+func unitCreateReconciler(t *testing.T, workspace *joczboxv1alpha1.Workspace, funcs interceptor.Funcs) (*WorkspaceReconciler, *gateway.FakeWriter) {
+	t.Helper()
+	return unitReconcilerWith(t, funcs, workspace, policyConfigMap(DefaultPolicyProfile, testPolicyDoc))
 }
 
 // unitReconciler builds a reconciler over a fake client with a recording writer.

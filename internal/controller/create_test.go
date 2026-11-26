@@ -349,17 +349,17 @@ var _ = Describe("Credentials across a recreate (US3)", func() {
 
 func TestCreateFailureDoesNotLeakThePassword(t *testing.T) {
 	// The GitHub Secret read fails after the runtime password already exists.
-	reconciler, writer := unitReconcilerWith(t, interceptor.Funcs{
+	workspace := exposureWorkspace()
+	workspace.Spec.Image.Digest = testDigest
+	workspace.Spec.Secrets.GitHub = "gh"
+	reconciler, writer := unitCreateReconciler(t, workspace, interceptor.Funcs{
 		Get: func(ctx context.Context, underlying client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 			if _, ok := obj.(*corev1.Secret); ok && key.Name == "gh" {
 				return errors.New("apiserver said no")
 			}
 			return underlying.Get(ctx, key, obj, opts...)
 		},
-	}, policyConfigMap(DefaultPolicyProfile, testPolicyDoc))
-	workspace := exposureWorkspace()
-	workspace.Spec.Image.Digest = testDigest
-	workspace.Spec.Secrets.GitHub = "gh"
+	})
 
 	result, err := reconciler.createSandbox(context.Background(), workspace, hypershellGateway(), 1)
 	if err != nil {

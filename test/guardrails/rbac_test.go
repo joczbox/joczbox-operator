@@ -103,6 +103,7 @@ func TestRenderedRBACIsScoped(t *testing.T) {
 		"secrets":           {"create": true, "update": true, "patch": true},
 		"rolebindings":      {"create": true, "update": true, "patch": true},
 		"workspaces/status": {"update": true, "patch": true},
+		"workspaces":        {"update": true},
 	}
 	for _, rule := range loadRole(t).Rules {
 		for _, resource := range rule.Resources {
@@ -137,6 +138,7 @@ func TestWritesAreLimitedToTheDeclaredSet(t *testing.T) {
 		"rolebindings:create", "rolebindings:patch", "rolebindings:update",
 		"secrets:create", "secrets:patch", "secrets:update",
 		"workspaces/status:patch", "workspaces/status:update",
+		"workspaces:update",
 	}
 	if len(writable) != len(want) {
 		t.Fatalf("writable verbs = %v, want %v", writable, want)

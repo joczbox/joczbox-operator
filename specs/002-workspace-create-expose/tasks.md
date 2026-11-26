@@ -73,8 +73,8 @@ Single Go module: `cmd/`, `api/`, `internal/`, `config/`, `hack/`, `test/`.
 
 ## Phase 6: User Story 4 — Delete safely (P2)
 
-- [ ] T033 [P] [US4] envtest: delete without confirmation refuses and changes nothing; with confirmation removes and releases the finalizer only on verified absence
-- [ ] T034 [US4] Implement the deletion flow: order, retries, verification, route/Secret cleanup
+- [x] T033 [P] [US4] envtest: delete without confirmation refuses and changes nothing; with confirmation removes and releases the finalizer only on verified absence
+- [x] T034 [US4] Implement the deletion flow: order, retries, verification, route/Secret cleanup
 - [ ] T035 [US4] Live: delete the test workspace with confirmation; verify the sandbox, PVC, service and route are gone and `sandbox-1` is untouched
 
 ## Phase 7: Polish & Cross-Cutting

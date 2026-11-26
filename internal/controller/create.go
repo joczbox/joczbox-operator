@@ -177,6 +177,13 @@ func (r *WorkspaceReconciler) createSandbox(ctx context.Context, workspace *jocz
 		return ctrl.Result{RequeueAfter: r.resync()}, nil
 	}
 
+	// The finalizer is written before the sandbox exists, so a crash between
+	// the two cannot orphan a sandbox that no Workspace records.
+	if err := r.ensureFinalizer(ctx, workspace); err != nil {
+		observeSandboxCreate("failed")
+		return reportBlocked(workspace, generation, err, r.resync()), nil
+	}
+
 	image, err := r.resolveImage(ctx, workspace)
 	if err != nil {
 		observeSandboxCreate("failed")

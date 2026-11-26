@@ -175,12 +175,19 @@ account in the workspace namespace.
 
 ### Delete flow
 
-Finalizer `joczbox.kieley.io/finalizer`. Without
-`joczbox.kieley.io/confirm-delete: "<name>"` the reconciler reports and does not
-delete. With it: delete the gateway service, then the sandbox with
-`AllowMissing` and retries (the first call can time out while completing),
-verify absence, delete the owned route/streaming objects and the pairing Secret,
-then release the finalizer.
+Finalizer `joczbox.kieley.io/finalizer`, added before the first create (and
+adopted on later reconciles of an owned sandbox, so an upgrade is covered).
+Without `joczbox.kieley.io/confirm-delete: "<name>"` the reconciler reports and
+does not delete. With it: withdraw the gateway service, delete the sandbox with
+`AllowMissing`, verify absence (the first call can time out while completing and
+is retried and re-verified), delete the owned route/streaming objects, then
+release the finalizer.
+
+The pairing Secret and the image-pull RoleBinding live in the operator's
+namespace, so they carry an owner reference to the `Workspace` and are removed
+by garbage collection once the resource is released. That is why the operator
+holds no delete verb on any Kubernetes resource. The route objects cannot use an
+owner reference (gateway namespace) and are deleted explicitly.
 
 ### RBAC additions (namespaced only)
 

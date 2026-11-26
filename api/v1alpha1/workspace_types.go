@@ -63,6 +63,8 @@ const (
 	ReasonSandboxCollision      = "SandboxCollision"
 	ReasonCreateFailed          = "CreateFailed"
 	ReasonCredentialsIncomplete = "CredentialsIncomplete"
+	// ReasonDeleteFailed covers a cleanup step that is not a gateway outage.
+	ReasonDeleteFailed = "DeleteFailed"
 )
 
 // Annotations that drive reconcile behaviour. They are triggers and gates, not

@@ -154,11 +154,11 @@ func (r *WorkspaceReconciler) UseWriter(writer gateway.Writer) {
 	r.writer = writer
 }
 
-// adapters returns a consistent snapshot of the platform clients.
-func (r *WorkspaceReconciler) adapters() (hypershell.Discovery, gateway.Gateway, hypershell.Gateway) {
+// adapters returns a consistent snapshot of the gateway client and record.
+func (r *WorkspaceReconciler) adapters() (gateway.Gateway, hypershell.Gateway) {
 	r.platformMu.RLock()
 	defer r.platformMu.RUnlock()
-	return r.discovery, r.gateway, r.record
+	return r.gateway, r.record
 }
 
 // writerAdapter returns the current write adapter, if any.
@@ -275,7 +275,7 @@ func (r *WorkspaceReconciler) resync() time.Duration {
 // RBAC. Reads are namespaced; writes are limited to the status subresource, the
 // credential Secrets, the image-pull RoleBindings and the gateway-route Role
 // installed separately (config/bootstrap).
-// +kubebuilder:rbac:groups=joczbox.kieley.io,resources=workspaces,verbs=get;list;watch
+// +kubebuilder:rbac:groups=joczbox.kieley.io,resources=workspaces,verbs=get;list;watch;update
 // +kubebuilder:rbac:groups=joczbox.kieley.io,resources=workspaces/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;create;update;patch
 // +kubebuilder:rbac:groups="",resources=configmaps,verbs=get
@@ -297,7 +297,15 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return ctrl.Result{}, err
 	}
 	if !workspace.DeletionTimestamp.IsZero() {
-		return ctrl.Result{}, nil
+		start := time.Now()
+		before := workspace.Status.DeepCopy()
+		result, err := r.reconcileDelete(ctx, workspace)
+		if statusErr := r.writeStatus(ctx, workspace, before); statusErr != nil {
+			observeReconcile("", time.Since(start).Seconds(), true)
+			return ctrl.Result{}, statusErr
+		}
+		observeReconcile(string(workspace.Status.Phase), time.Since(start).Seconds(), err != nil)
+		return result, err
 	}
 
 	start := time.Now()
@@ -321,6 +329,10 @@ func (r *WorkspaceReconciler) writeStatus(ctx context.Context, workspace *joczbo
 	if err := r.Status().Update(ctx, workspace); err != nil {
 		if apierrors.IsConflict(err) {
 			// A newer generation is in flight; reconcile it next.
+			return nil
+		}
+		if apierrors.IsNotFound(err) {
+			// The resource was released by this reconcile (finalizer removed).
 			return nil
 		}
 		return fmt.Errorf("update workspace status: %w", err)
@@ -361,7 +373,7 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	workspace.Status.ObservedGeneration = generation
 
 	r.maybeRefresh(ctx)
-	_, gw, record := r.adapters()
+	gw, record := r.adapters()
 	if gw == nil {
 		return r.reportGatewayFailure(ctx, workspace, generation, record,
 			NewTransientError(joczboxv1alpha1.ReasonGatewayUnreachable, "no gateway client is configured")), nil
@@ -425,6 +437,14 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 		}
 		deployedReason = joczboxv1alpha1.ReasonSandboxAdopted
 	case ownershipOurs:
+		// A sandbox we own must be guarded, including one created before the
+		// finalizer existed. This is a no-op once it is present.
+		if err := r.ensureFinalizer(ctx, workspace); err != nil {
+			return reportBlocked(workspace, generation, err, r.resync()), nil
+		}
+		// Best effort: a grant that predates owner references is adopted so it
+		// is collected with the Workspace. The create path owns creation.
+		r.adoptPullGrant(ctx, workspace)
 	}
 
 	services, err := gw.ListServices(ctx, sandbox.Name)

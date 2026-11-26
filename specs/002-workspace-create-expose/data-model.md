@@ -68,8 +68,8 @@ when set.
 |---|---|---|---|
 | `joczbox-runtime` | `joczbox` | `OPENCODE_SERVER_PASSWORD` (generated once) | operator |
 | `joczbox-gh` | `joczbox` | `GH_TOKEN` (referenced) | platform |
-| `joczbox-pairing-<name>` | `joczbox` | `url` (one-time pairing link) | operator |
-| RoleBinding `<name>-image-puller` | `joczbox` | `system:image-puller` → `system:serviceaccount:<sandbox-ns>:openshell-gateway-sandbox` | operator |
+| `joczbox-pairing-<name>` | `joczbox` | `url` (one-time pairing link) | operator; owner reference to the `Workspace`, removed by garbage collection |
+| RoleBinding `<name>-image-puller` | `joczbox` | `system:image-puller` → `system:serviceaccount:<sandbox-ns>:openshell-gateway-sandbox` | operator; owner reference to the `Workspace`, removed by garbage collection |
 | Role `<name>-routes` (bootstrap) | gateway namespace | `httproutes`, `backendtrafficpolicies` | platform/bootstrap |
 
 ## State transitions
