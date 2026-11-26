@@ -79,11 +79,11 @@ Single Go module: `cmd/`, `api/`, `internal/`, `config/`, `hack/`, `test/`.
 
 ## Phase 7: Polish & Cross-Cutting
 
-- [ ] T036 [P] Metrics for write outcomes and the `Exposed` state; docs for each series
-- [ ] T037 [P] Golden fixture for a created workspace; parity diff against the live status
-- [ ] T038 [P] Docs: README, shadow/creation runbook, CRD reference, write-mode warning, bootstrap instructions
-- [ ] T039 [P] Coverage floors and CI guards: no writes when disabled, no ClusterRole, no secret in status/logs/fixtures, the route Role lives only in `config/bootstrap`
-- [ ] T040 Record the results in the feature directory and link the spec to plan 0002
+- [x] T036 [P] Metrics for write outcomes and the `Exposed` state; docs for each series
+- [x] T037 [P] Golden fixture for a created workspace; parity diff against the live status
+- [x] T038 [P] Docs: README, shadow/creation runbook, CRD reference, write-mode warning, bootstrap instructions
+- [x] T039 [P] Coverage floors and CI guards: no writes when disabled, no ClusterRole, no secret in status/logs/fixtures, the route Role lives only in `config/bootstrap`
+- [x] T040 Record the results in the feature directory and link the spec to plan 0002
 
 ## Dependencies & Execution Order
 

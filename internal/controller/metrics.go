@@ -38,6 +38,14 @@ var (
 		Help: "1 when the workspace's sandbox is ready, 0 otherwise.",
 	}, []string{"namespace", "name"})
 
+	// workspaceExposed answers "which workspaces publish a service" without
+	// parsing status. It is set on every reconcile and removed with the
+	// Workspace.
+	workspaceExposed = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "joczbox_workspace_exposed",
+		Help: "1 when the declared service is exposed and its route applied, 0 otherwise.",
+	}, []string{"namespace", "name"})
+
 	// sandboxDeleteTotal counts delete attempts by outcome: deleted, refused,
 	// failed.
 	sandboxDeleteTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -61,7 +69,7 @@ var (
 )
 
 func init() {
-	metrics.Registry.MustRegister(reconcileTotal, reconcileDuration, sandboxReady, sandboxCreateTotal, sandboxDeleteTotal)
+	metrics.Registry.MustRegister(reconcileTotal, reconcileDuration, sandboxReady, workspaceExposed, sandboxCreateTotal, sandboxDeleteTotal)
 }
 
 // observeReconcile records the outcome of one reconcile.
@@ -88,6 +96,20 @@ func setSandboxReady(namespace, name string, ready bool) {
 // clearSandboxReady drops the series when the Workspace is deleted.
 func clearSandboxReady(namespace, name string) {
 	sandboxReady.DeleteLabelValues(namespace, name)
+}
+
+// setWorkspaceExposed records whether the declared service is published.
+func setWorkspaceExposed(namespace, name string, exposed bool) {
+	value := 0.0
+	if exposed {
+		value = 1
+	}
+	workspaceExposed.WithLabelValues(namespace, name).Set(value)
+}
+
+// clearWorkspaceExposed drops the series when the Workspace is deleted.
+func clearWorkspaceExposed(namespace, name string) {
+	workspaceExposed.DeleteLabelValues(namespace, name)
 }
 
 // observeSandboxCreate records one create attempt and how it ended.

@@ -48,13 +48,14 @@ without a cluster or a gateway.
 
 | Guarantee | Evidence |
 |---|---|
-| No write verb except the workspace status | `test/guardrails` parses the shipped `config/rbac/role.yaml` |
+| Reads and writes are separate interfaces; the write adapter exists only with `--enable-writes` | `internal/gateway/interface_test.go` (reflection), the write-guard envtest, `internal/wiring` |
 | The permission object is a Role, and the bundle contains no ClusterRole or ClusterRoleBinding | `test/guardrails` (`TestManagerRoleIsNamespaced`, `TestNoClusterScopedObjectsInBundle`) |
-| No permission on the agent-sandbox CR | `test/guardrails` (`TestNoSandboxAccess`) |
-| The gateway interface has no write methods | `internal/gateway/interface_test.go` (reflection) |
-| A full reconcile writes only the status subresource | `internal/controller/readonly_test.go` (recording client over envtest) |
+| No permission on the agent-sandbox CR; sandbox, PVC and Service are never written or deleted through Kubernetes | `test/guardrails` (`TestNoSandboxAccess`); deletion goes through the gateway |
+| Writes are limited to the declared set, and `delete` only on `secrets` and `rolebindings` | `TestWritesAreLimitedToTheDeclaredSet`, `TestRenderedRBACIsScoped`, the CI scoped-delete check |
+| A read-only deployment writes only the status subresource | `internal/controller/readonly_test.go` (recording client over envtest) |
 | A steady workspace writes nothing at all | same, second reconcile asserts one write total |
-| Deleting a workspace deletes nothing | `internal/controller/readonly_test.go`, no finalizers |
+| A `Workspace` is not deleted until `confirm-delete` names it | the delete envtest specs; `live-results.md` |
+| Route ownership is a bootstrap Role in the gateway namespace, never in the operator bundle | `TestBootstrapRouteRoleIsRouteOnly`, `hack/grant-route-role.sh` |
 | No secrets in status, logs or fixtures | `hack/no-secrets.sh` in CI; credentials never leave `internal/hypershell`/`internal/gateway` |
 | A missing gateway cannot crash the operator | `internal/wiring/build_test.go` and the nil-gateway envtest spec |
 
@@ -68,6 +69,8 @@ Everything it creates or reads at runtime lives there:
 | Deployment, ServiceAccount, Role, RoleBinding, metrics Service | namespaced | `joczbox` |
 | `Workspace` resources | namespaced | `joczbox` |
 | Credential Secret and any Secret it references | namespaced | `joczbox` |
+| Pairing Secret, pull RoleBinding | namespaced | `joczbox` |
+| `HTTPRoute`, `BackendTrafficPolicy` (exposure) | namespaced, bootstrap grant | gateway namespace (`openshell-<id>`) |
 
 There is **no ClusterRole, no ClusterRoleBinding and no cluster-scoped object
 in the deploy bundle**. `test/guardrails` fails the build if one appears.
@@ -150,6 +153,37 @@ sandbox for a `Workspace` that has no pin, adopts one that does, and applies
 `config/bootstrap/policy-profile.yaml` as the policy it passes at create. That
 ConfigMap must exist in the operator's namespace before the first create.
 
+### Write mode prerequisites
+
+1. `kubectl apply -f config/bootstrap/policy-profile.yaml` in the operator's
+   namespace. A create without its policy is never attempted.
+2. Grant the operator route ownership in the **gateway** namespace:
+   `hack/grant-route-role.sh openshell-<gateway-id>`. The namespace is dynamic,
+   so this is a bootstrap step, not part of the operator bundle.
+3. The gateway's `server_sans` must include `*.<base-domain>`; exposure is not
+   declared usable without it.
+4. The Role allows writes on `secrets` and `rolebindings` (credentials and the
+   pull grant) and `delete` on exactly those two, because the finalizer removes
+   them. Sandbox, PVC and Service are never written or deleted through
+   Kubernetes: those go through the gateway.
+
+### Deleting a workspace
+
+A `Workspace` the operator created carries the finalizer
+`joczbox.kieley.io/finalizer`. Deletion is refused until the resource carries:
+
+```yaml
+metadata:
+  annotations:
+    joczbox.kieley.io/confirm-delete: <resource-name>
+```
+
+With it, the operator withdraws the service, deletes the sandbox through the
+gateway and verifies it is gone, removes the route objects, the pairing Secret
+and the pull grant, then releases the resource. **The sandbox's PVC is
+garbage-collected, so the workspace data is destroyed.** An adopted workspace has
+no finalizer: deleting its `Workspace` leaves the sandbox running.
+
 ## Status at a glance
 
 ```console
@@ -160,7 +194,8 @@ joczbox   True    Ready   sandbox-1   6d
 
 Conditions: `Valid` (this generation passed validation), `Deployed` (a sandbox
 exists), `Ready` (the workspace is usable), `GatewayReachable` (platform and
-gateway responded). Each carries `observedGeneration`. See
+gateway responded) and `Exposed` (the declared service is published). Each
+carries `observedGeneration`. See
 [`docs/crd-reference.md`](docs/crd-reference.md).
 
 ## Metrics
@@ -170,6 +205,9 @@ gateway responded). Each carries `observedGeneration`. See
 | `joczbox_workspace_reconcile_total{phase}` | counter | Reconciles by reported phase (`error` on failure) |
 | `joczbox_workspace_reconcile_duration_seconds` | histogram | Reconcile latency, including remote reads |
 | `joczbox_workspace_sandbox_ready{namespace,name}` | gauge | 1 when the workspace is usable, 0 otherwise; removed on deletion |
+| `joczbox_workspace_exposed{namespace,name}` | gauge | 1 when the declared service is published and its route applied; removed on deletion |
+| `joczbox_workspace_sandbox_create_total{outcome}` | counter | Create attempts: `created`, `collision`, `failed`, `writes_disabled` |
+| `joczbox_workspace_sandbox_delete_total{outcome}` | counter | Delete attempts: `deleted`, `refused`, `failed` |
 | `joczbox_gateway_request_duration_seconds{operation,outcome}` | histogram | Gateway latency by operation and outcome |
 | `joczbox_gateway_auth_failures_total` | counter | Rejected credentials (a sustained rate means the credential is wrong) |
 

@@ -1,0 +1,69 @@
+{
+  "boundSpec": {
+    "exposure": {
+      "baseDomain": "gw.example.com",
+      "mode": "service",
+      "port": 15000
+    },
+    "image": {
+      "stream": "joczbox-image"
+    },
+    "org": "github.com/joczbox-demo",
+    "sandbox": {},
+    "secrets": {
+      "github": "joczbox-gh",
+      "runtime": "joczbox-runtime"
+    }
+  },
+  "conditions": [
+    {
+      "message": "sandbox \"demo\" observed",
+      "reason": "SandboxFound",
+      "status": "True",
+      "type": "Deployed"
+    },
+    {
+      "message": "service exposed at https://default--demo--svc.gw.example.com:8080/",
+      "reason": "ExposureReady",
+      "status": "True",
+      "type": "Exposed"
+    },
+    {
+      "message": "gateway responded",
+      "reason": "GatewayReady",
+      "status": "True",
+      "type": "GatewayReachable"
+    },
+    {
+      "message": "sandbox is ready",
+      "reason": "Reconciled",
+      "status": "True",
+      "type": "Ready"
+    },
+    {
+      "message": "credential Secret joczbox/joczbox-gh is not readable; the sandbox will start without GH_TOKEN",
+      "reason": "CredentialsIncomplete",
+      "status": "True",
+      "type": "Valid"
+    }
+  ],
+  "exposedServices": [
+    {
+      "name": "svc",
+      "port": 15000,
+      "url": "https://example.test:8080/"
+    }
+  ],
+  "gateway": {
+    "address": "gateway.example:443",
+    "endpoint": "grpcs://gateway.example:443",
+    "name": "example-gateway",
+    "namespace": "openshell-example",
+    "reachable": true,
+    "version": "0.1.10"
+  },
+  "imageDigest": "registry.example.com/joczbox/joczbox-image@sha256:a8af12f524ef5c1984f4b223ca4e9635bb95907726c380745077cb35d5eb0dda",
+  "phase": "Ready",
+  "policyVersion": 1,
+  "sandboxName": "demo"
+}

@@ -7,6 +7,10 @@ be compared against it without re-deriving what "correct" means by hand.
 
 ```sh
 hack/capture-golden.sh --redact-hosts > test/fixtures/workspace-joczbox.golden.json
+
+# A created (not adopted) workspace, selected by environment:
+WORKSPACE_NAME=demo hack/capture-golden.sh --redact-hosts \
+  > test/fixtures/workspace-demo.golden.json
 ```
 
 - `--redact-hosts` replaces every hostname with `https://gateway.example` /
@@ -21,6 +25,9 @@ hack/capture-golden.sh --redact-hosts > test/fixtures/workspace-joczbox.golden.j
 
 ```sh
 hack/parity-diff.sh
+
+# The created-workspace fixture:
+WORKSPACE_NAME=demo GOLDEN=test/fixtures/workspace-demo.golden.json hack/parity-diff.sh
 ```
 
 Exit status 0 means the live status still matches the fixture; 1 prints a diff.

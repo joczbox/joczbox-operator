@@ -215,6 +215,20 @@ The gateway-namespace Role/RoleBinding is installed by the bootstrap
 - **Phase 3 — Implementation** (next): setup → foundational write surface →
   US1 create → US2 expose → US3 credentials → US4 delete → live end-to-end.
 
+## Delivery status
+
+Delivered and live-verified 2026-11-25/26; see
+[`live-results.md`](./live-results.md). All tasks T001–T040 are complete except
+the pairing gap recorded in the specification: the browser pairing link is not
+proven, because only `svc` (15000) is published while the web client (4096) is
+not. A follow-up may extend exposure to a second service and route.
+
+Two design corrections were made during delivery and are recorded in
+`research.md` (D11): the route objects carry labels rather than a cross-namespace
+owner reference, and the same-namespace dependents (pairing Secret, pull grant)
+are deleted explicitly by the finalizer, with `delete` granted on exactly those
+two kinds.
+
 ## Complexity Tracking
 
 The route objects in the gateway namespace are the first write outside

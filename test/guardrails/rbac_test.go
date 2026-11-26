@@ -315,3 +315,27 @@ func TestBootstrapRouteRoleIsRouteOnly(t *testing.T) {
 		t.Fatalf("bootstrap documents = %v, want a Role and a RoleBinding", kinds)
 	}
 }
+
+// TestRouteRBACLivesOnlyInBootstrap ensures the two route kinds are granted
+// nowhere in the operator bundle: the grant depends on the dynamic gateway
+// namespace and is applied by the bootstrap, not shipped by the operator.
+func TestRouteRBACLivesOnlyInBootstrap(t *testing.T) {
+	for _, rule := range loadRole(t).Rules {
+		for _, resource := range rule.Resources {
+			switch resource {
+			case "httproutes", "backendtrafficpolicies":
+				t.Errorf("manager Role grants %q; the route grant belongs in config/bootstrap only", resource)
+			}
+		}
+	}
+
+	bootstrap, err := os.ReadFile("../../config/bootstrap/gateway-route-role.yaml")
+	if err != nil {
+		t.Fatalf("read bootstrap role: %v", err)
+	}
+	for _, resource := range []string{"httproutes", "backendtrafficpolicies"} {
+		if !strings.Contains(string(bootstrap), resource) {
+			t.Errorf("bootstrap role does not grant %q", resource)
+		}
+	}
+}

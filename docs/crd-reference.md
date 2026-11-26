@@ -8,15 +8,20 @@ resource per organization workspace; the sandbox is an instance it references.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `org` | string | yes | Full organization path, e.g. `github.com/joczbox`. Its last segment should equal `metadata.name`. Immutable. |
-| `sandbox.name` | string | no | Pins an existing sandbox (adoption). Missing sandbox is an error, never a create. Changing it on a live workspace needs the confirmation annotation. |
-| `image.stream` / `image.digest` | string | no | Reported only in S0. |
-| `size` | string | no | Reported only in S0. |
-| `exposure.mode` | `service` \| `none` | no | Default `service`. Reported only in S0. |
-| `exposure.port` | integer 1–65535 | no | Default `15000`. Reported only in S0. |
-| `egressPolicyRefs` | []string | no | Reported only in S0. |
-| `secrets.runtime` / `secrets.github` | string | no | Secret **names**; values never appear in the resource or status. |
+| `sandbox.name` | string | no | Pins an existing sandbox (**adoption only**). A missing pinned sandbox is an error, never a create. Changing it on a live workspace needs the confirmation annotation. |
+| `image.digest` | string | no | A full image reference (used verbatim) or a bare `sha256:…` digest (combined with `image.stream`). Wins over `stream`. |
+| `image.stream` | string | no | ImageStream name in the operator's namespace; its `latest` digest is resolved at create. Used when `digest` is empty. |
+| `size` | string | no | Reported only. Storage is the gateway default (2 Gi); there is no per-sandbox size field. |
+| `exposure.mode` | `service` \| `none` | no | Default `service`. `none` withdraws the service and removes the route objects. |
+| `exposure.port` | integer 1–65535 | no | Default `15000`. The port the sandbox listens on. |
+| `exposure.baseDomain` | string | no | Public domain, e.g. `gw.example.com`. Empty falls back to `--gateway-base-domain`; a `service` exposure without either reports `BaseDomainMissing`. |
+| `exposure.serviceName` | string | no | Gateway service name, default `svc`. |
+| `policyProfile` | string | no | ConfigMap holding the sandbox policy, default `joczbox-sandbox-policy`. The profile is read at create and passed as the policy; a create never runs without it. |
+| `egressPolicyRefs` | []string | no | Reserved for the policy increment; reported only. |
+| `secrets.runtime` / `secrets.github` | string | no | Secret **names**, default `joczbox-runtime` / `joczbox-gh`. Values reach the sandbox as environment entries and never appear in the resource or status. |
 
-When `sandbox.name` is empty the reported sandbox is the resource name.
+When `sandbox.name` is empty the operator **creates** a sandbox named after the
+resource. With a pin it only adopts; a set-but-missing sandbox is an error.
 
 ## status
 
@@ -25,8 +30,9 @@ When `sandbox.name` is empty the reported sandbox is the resource name.
 | `phase` | `Pending`, `Ready`, `Degraded` or `Stopped`, derived from the conditions and the sandbox phase. Preserved across a gateway outage. |
 | `sandboxName` | The observed sandbox (pinned name or resource name). |
 | `gateway` | `{name, namespace, endpoint, address, version, reachable}`. `endpoint` is the platform's published address (`grpcs://host:443`); `address` is the `host:port` the operator dials. |
-| `exposedServices` | `[{name, port, url}]`, ordered by name. `url` is the gateway's own service URL verbatim (it may carry an internal port, e.g. `:8080`); the routed URL is a later increment's concern. |
+| `exposedServices` | `[{name, port, url}]`, ordered by name. `url` is the gateway's own service URL verbatim; it may carry the gateway's internal `:8080`. The public host is the route hostname on 443. |
 | `policyVersion` | Highest policy version observed for the sandbox. |
+| `imageDigest` | The image reference resolved and used at create. Empty for an adopted sandbox. |
 | `boundSpec` / `boundGeneration` | The last spec that passed validation, and its generation. Never overwritten by a rejected spec. |
 | `observedGeneration` | The generation `phase` describes. |
 | `conditions` | See below. |
@@ -35,15 +41,20 @@ When `sandbox.name` is empty the reported sandbox is the resource name.
 
 | Type | Question | False means |
 |---|---|---|
-| `Valid` | Did this generation pass validation? | The spec is wrong (or a move is unconfirmed). The running workspace is untouched. |
-| `Deployed` | Does a sandbox exist for this workspace? | `SandboxNotFound`: the pinned sandbox is gone. |
-| `Ready` | Is the workspace usable? | Sandbox not ready, stopped, terminating, not found, or claimed twice. |
+| `Valid` | Did this generation pass validation? | `ValidationFailed` (the spec is wrong) or `SandboxMoveUnconfirmed`. The running workspace is untouched. True with `CredentialsIncomplete` when a referenced credential Secret is missing: the create is not blocked. |
+| `Deployed` | Does a sandbox exist for this workspace? | `SandboxNotFound` (a pinned sandbox is gone, never created), `SandboxCollision` (a same-name sandbox is not ours), `ImagePullDenied`, `CreateFailed`, `WritesDisabled`. |
+| `Ready` | Is the workspace usable? | Sandbox not ready, stopped, terminating or claimed twice; a blocked create; or `DeleteConfirmationRequired` while deletion waits for its annotation. |
 | `GatewayReachable` | Can the platform and gateway be read? | `GatewayUnreachable` (retry on resync) or `GatewayUnauthenticated` (retry in 30 s with a new token). |
+| `Exposed` | Is the declared service published and its route applied? | `ExposureDisabled` (mode `none` or the write path is off), `BaseDomainMissing`, `GatewayExposeFailed`, `RouteNotApplied`. A false `Exposed` never disturbs the sandbox. |
 
 Reasons: `ValidationSucceeded`, `ValidationFailed`, `SandboxMoveUnconfirmed`,
-`SandboxFound`, `SandboxNotFound`, `SandboxNotReady`, `SandboxStopped`,
-`SandboxTerminating`, `DuplicateClaim`, `GatewayReady`, `GatewayUnreachable`,
-`GatewayUnauthenticated`, `ReadFailed`, `Reconciled`.
+`CredentialsIncomplete`, `SandboxCreated`, `SandboxAdopted`, `SandboxFound`,
+`SandboxNotFound`, `SandboxCollision`, `SandboxNotReady`, `SandboxStopped`,
+`SandboxTerminating`, `DuplicateClaim`, `CreateFailed`, `WritesDisabled`,
+`ImagePullDenied`, `ExposureReady`, `ExposureDisabled`, `BaseDomainMissing`,
+`GatewayExposeFailed`, `RouteNotApplied`, `DeleteConfirmationRequired`,
+`DeleteFailed`, `GatewayReady`, `GatewayUnreachable`, `GatewayUnauthenticated`,
+`ReadFailed`, `Reconciled`.
 
 ## Annotations
 
@@ -51,18 +62,34 @@ Reasons: `ValidationSucceeded`, `ValidationFailed`, `SandboxMoveUnconfirmed`,
 |---|---|
 | `joczbox.kieley.io/reconcile` | Changing its value triggers a reconcile. Never written by the operator. |
 | `joczbox.kieley.io/confirm-move: <new-sandbox>` | Required before `spec.sandbox.name` may change on a live workspace. Must name the new sandbox exactly. |
+| `joczbox.kieley.io/confirm-delete: <name>` | Required before the operator deletes a sandbox it created. The value must equal the resource name. **Deleting a sandbox garbage-collects its PVC: the workspace data is lost.** |
+
+## Finalizer
+
+`joczbox.kieley.io/finalizer` is written **before** the first create and on later
+reconciles of a sandbox the operator owns. With it present, deleting the
+`Workspace` blocks until the annotation above confirms the delete and the
+sandbox is verified gone.
+
+An adopted workspace (a set pin, sandbox not created by the operator) has **no**
+finalizer: deleting its `Workspace` releases the resource and leaves the sandbox
+running, which is the documented adoption behaviour.
 
 ## State behaviour
 
 | From | Event | Result |
 |---|---|---|
-| — | create | `Pending`, then `Ready` once the gateway and sandbox answer. |
+| — | create, no pin | `Pending`, then `Ready` once the sandbox answers; `Deployed=True/SandboxCreated`, `imageDigest` recorded. |
+| — | create, pin set | Adopts the sandbox (`SandboxAdopted`) if it is unmarked or ours; a foreign or unmarked same-name sandbox without a pin is a `SandboxCollision`. |
 | `Ready` | gateway unreachable | `GatewayReachable=False`; `phase`, `Deployed` and `Ready` keep their last values. |
 | `Ready` | credential rejected | `GatewayUnauthenticated`, retry in 30 s, then `True` again after renewal. |
 | `Ready` | pinned sandbox missing | `Deployed=False`, `Ready=False`, `SandboxNotFound`, phase `Degraded`. Nothing is created. |
+| `Ready` | sandbox missing, no pin | Recreated with the same image, policy and environment; the runtime password Secret is reused, not rotated. |
 | `Ready` | second workspace claims the sandbox | both `Ready=False`, `DuplicateClaim`, phase `Degraded`. |
-| `Ready` | invalid new spec | `Valid=False`; `phase`, `Deployed`, `Ready`, `boundSpec` preserved. |
-| any | delete | Nothing is deleted; there is no finalizer. |
+| `Ready` | exposure declared | `Expose` through the gateway, then `HTTPRoute` and `BackendTrafficPolicy` applied in the gateway namespace: `Exposed=True/ExposureReady`. A route failure keeps the sandbox and reports `RouteNotApplied`. |
+| any | delete without confirmation | `Ready=False/DeleteConfirmationRequired`; nothing is removed. |
+| any | delete with confirmation | Service withdrawn, sandbox deleted through the gateway and verified gone, route objects, pairing Secret and pull grant removed, finalizer released. |
+| adopted | delete with confirmation | No finalizer, so nothing is deleted: the sandbox and its storage stay. |
 
 ## Example
 

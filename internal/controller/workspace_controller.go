@@ -292,6 +292,7 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			// No finalizer exists in S0: a deleted workspace leaves everything
 			// behind, so only the metric series needs clearing.
 			clearSandboxReady(req.Namespace, req.Name)
+			clearWorkspaceExposed(req.Namespace, req.Name)
 			return ctrl.Result{}, nil
 		}
 		return ctrl.Result{}, err
@@ -318,6 +319,8 @@ func (r *WorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	observeReconcile(string(workspace.Status.Phase), time.Since(start).Seconds(), err != nil)
 	setSandboxReady(workspace.Namespace, workspace.Name,
 		ConditionTrue(workspace.Status.Conditions, joczboxv1alpha1.ConditionReady))
+	setWorkspaceExposed(workspace.Namespace, workspace.Name,
+		ConditionTrue(workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed))
 	return result, err
 }
 

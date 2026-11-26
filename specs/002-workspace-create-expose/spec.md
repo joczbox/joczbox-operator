@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-25
 
-**Status**: Draft
+**Status**: Delivered (live-verified 2026-11-26)
 
 **Input**: "Create and expose a workspace from one manifest: create a sandbox for
 a Workspace without a pin, apply credentials and policy at create, expose the
@@ -243,3 +243,25 @@ goes away.
 - Relay, user OIDC groups, pairing-token API and per-org workspaces (plan 0004).
 - The public web client port, per-workspace storage sizing, sandbox templates and
   multi-cluster placement.
+
+## Delivery status
+
+All four user stories are delivered on branch
+`002-workspace-create-expose`, with live evidence in
+[`live-results.md`](./live-results.md):
+
+- **US1 create** — a manifest with no pin creates its sandbox; adoption,
+  collisions and idempotent re-apply are covered.
+- **US2 expose** — the gateway service plus the `HTTPRoute` and
+  `BackendTrafficPolicy` in the gateway namespace; `Exposed` reports the truth;
+  the public host answers 200.
+- **US3 credentials** — the runtime password and the controlled environment
+  survive a recreate; the Secret is not rewritten.
+- **US4 delete** — confirmation-gated, verified absence, route/Secret/grant
+  cleanup; an adopted workspace keeps its sandbox.
+
+**Known gap (open):** the browser pairing flow has not worked end-to-end. The
+exposure publishes only `svc` (15000) while the sandbox's CORS origin names the
+`--web` host (4096), which is not exposed; the pairing link minted by the
+service has not been shown to complete a login. This is being investigated next
+and may extend the exposure contract.

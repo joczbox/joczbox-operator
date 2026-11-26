@@ -95,3 +95,50 @@ func gaugeValue(t *testing.T, family string, labels map[string]string) (float64,
 	}
 	return 0, false
 }
+
+// TestWorkspaceExposedGauge covers the exposure series: set, read, and removed
+// when the Workspace is deleted.
+func TestWorkspaceExposedGauge(t *testing.T) {
+	setWorkspaceExposed("joczbox", "demo", true)
+	setWorkspaceExposed("joczbox", "quiet", false)
+	defer clearWorkspaceExposed("joczbox", "quiet")
+
+	if value, found := gaugeValue(t, "joczbox_workspace_exposed", map[string]string{"namespace": "joczbox", "name": "demo"}); !found || value != 1 {
+		t.Fatalf("demo series = %v (found=%v), want 1", value, found)
+	}
+	if value, found := gaugeValue(t, "joczbox_workspace_exposed", map[string]string{"namespace": "joczbox", "name": "quiet"}); !found || value != 0 {
+		t.Fatalf("quiet series = %v (found=%v), want 0", value, found)
+	}
+
+	clearWorkspaceExposed("joczbox", "demo")
+	if _, found := gaugeValue(t, "joczbox_workspace_exposed", map[string]string{"namespace": "joczbox", "name": "demo"}); found {
+		t.Fatal("a deleted workspace's series must be removed")
+	}
+}
+
+// TestWriteMetricsAreRegistered pins the create and delete counters the write
+// path increments, so a scrape finds them after the first action.
+func TestWriteMetricsAreRegistered(t *testing.T) {
+	observeSandboxCreate("created")
+	observeSandboxDelete("deleted")
+	setWorkspaceExposed("joczbox", "probe", true)
+	defer clearWorkspaceExposed("joczbox", "probe")
+
+	families, err := metrics.Registry.Gather()
+	if err != nil {
+		t.Fatalf("gather metrics: %v", err)
+	}
+	found := map[string]bool{}
+	for _, family := range families {
+		found[family.GetName()] = true
+	}
+	for _, want := range []string{
+		"joczbox_workspace_sandbox_create_total",
+		"joczbox_workspace_sandbox_delete_total",
+		"joczbox_workspace_exposed",
+	} {
+		if !found[want] {
+			t.Errorf("metric %s is not registered", want)
+		}
+	}
+}
