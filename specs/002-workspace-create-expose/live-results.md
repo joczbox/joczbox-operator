@@ -79,3 +79,39 @@ spec:
 
 `sandbox-1` and its sandbox are deliberately left running for the delete task
 (T033–T035), which needs a workspace it may safely remove.
+
+## Exposure (T028)
+
+Image `joczbox-operator@sha256:675fcc78…`, rolled out with the same flags. The
+route grant was applied first:
+
+```console
+grant-route-role: HTTPRoute/BackendTrafficPolicy granted in openshell-example (no sandbox, no cluster scope)
+```
+
+| Check | Observed |
+|---|---|
+| `sandbox-1` exposure | `Exposed=True/ExposureReady`; `deployed=True`, `ready=True` unchanged |
+| `HTTPRoute sandbox-1-services` | Accepted=True, ResolvedRefs=True, `hostnames: [default--sandbox-1--svc.gw.example.com]` |
+| `BackendTrafficPolicy sandbox-1-streaming` | Accepted=True (targetRef `sandbox-1-services`) |
+| Host over HTTPS | `HTTP/2 200`, `text/html` (OpenCode web UI) |
+| CORS | `access-control-allow-origin: http://127.0.0.1:15000`, the value the route injects |
+| Pairing Secret | `joczbox-pairing-<name>` exists with key `url` and a `refreshed-at` annotation; the value was never printed or logged |
+| Adopted workspace | `joczbox` became `Exposed=True/ExposureReady`; its existing `sandbox-1-services` route was taken over by server-side apply (same shape, ownership labels added) and `https://default--sandbox-1--svc.gw.example.com/` still answers 200 |
+| Parity | identical after adding the `Exposed` condition to the fixture |
+
+Two operational notes:
+
+1. The gateway reports its own URL with the internal `:8080`
+   (`https://…--svc.gw.example.com:8080/`). The public host is the route
+   hostname on 443; the live check uses the route, not the status message.
+2. The route objects carry ownership labels, not an owner reference. The
+   `Workspace` is in `joczbox` and the routes in the gateway namespace, and
+   garbage collection does not follow an owner across namespaces; a
+   cross-namespace owner reference is invalid and the dependent is collected as
+   orphaned. The `Workspace` finalizer (US4) owns deletion. Recorded as D11.
+
+While capturing this evidence the run script printed the pairing Secret's base64
+value into a local log. The log was scrubbed, the script now prints key names
+only, and the Secret was deleted so the exposed link is invalid and a fresh one
+was minted.

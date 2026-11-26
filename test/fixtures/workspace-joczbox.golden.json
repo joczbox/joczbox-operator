@@ -22,6 +22,12 @@
       "type": "Deployed"
     },
     {
+      "message": "service exposed at https://default--sandbox-1--svc.gw.example.com:8080/",
+      "reason": "ExposureReady",
+      "status": "True",
+      "type": "Exposed"
+    },
+    {
       "message": "gateway responded",
       "reason": "GatewayReady",
       "status": "True",

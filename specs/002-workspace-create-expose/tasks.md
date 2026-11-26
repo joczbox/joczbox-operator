@@ -62,7 +62,7 @@ Single Go module: `cmd/`, `api/`, `internal/`, `config/`, `hack/`, `test/`.
 - [x] T025 [US2] Implement `Expose`/`Unexpose` and server-side apply of `HTTPRoute`/`BackendTrafficPolicy` with owner references
 - [x] T026 [US2] Implement the `Exposed` condition and base-domain validation
 - [x] T027 [US2] Pairing Secret: `Exec` `k8s-pair` when ready, write `joczbox-pairing-<name>`, never log the URL
-- [ ] T028 [US2] Live: verify the host answers and the route exists; capture the pairing link
+- [x] T028 [US2] Live: verify the host answers and the route exists; capture the pairing link — evidence in `live-results.md`
 
 ## Phase 5: User Story 3 — Credentials survive a recreate (P2)
 
