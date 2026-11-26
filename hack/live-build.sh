@@ -50,4 +50,9 @@ if [ "$deploy" -eq 1 ]; then
   kubectl -n "$namespace" set image "deploy/$deployment" manager="$image"
   kubectl -n "$namespace" rollout status "deploy/$deployment" --timeout=240s
   echo "live-build: deployed $deployment"
+  # The drift check runs the same binary; keep it on the same digest.
+  if kubectl -n "$namespace" get cronjob verify >/dev/null 2>&1; then
+    kubectl -n "$namespace" set image cronjob/verify verify="$image"
+    echo "live-build: pinned CronJob verify to the same image"
+  fi
 fi

@@ -248,3 +248,24 @@ Two findings came out of it:
    exercised. This is a sandbox runtime/image issue (OpenShell boundary / agent
    sandbox), not the operator; it needs a working resolver or dnsPolicy upstream
    before `gh` can be verified in-sandbox.
+
+## Write-path drift check (P4-2)
+
+The `verify` CronJob now runs `--all` against the same image as the operator and
+checks every workspace: exposure, route existence and `Accepted`/`ResolvedRefs`,
+the finalizer invariant, the policy version, and the pairing metadata (an expired
+link is a warning; broken metadata is a failure). `--check-host` stays opt-in.
+
+```text
+verify: ok gateway=example-gateway namespace=openshell-example ... sandboxes=2
+verify: workspace sandbox-1: exposure=exposed route=ok finalizer=true policy=1 pairing=stale
+verify: warning workspace=sandbox-1: pairing link has expired; mint a new one with joczbox.kieley.io/pair
+verify: workspace joczbox: exposure=exposed route=ok finalizer=false policy=1 pairing=ok
+verify: 2 workspace(s), 0 failure(s), 1 warning(s)
+job complete: True
+```
+
+The first run failed on `joczbox` with `pairing=invalid`: that Secret predated the
+`expires-at` annotation. Deleting it let the operator mint a fresh link with the
+full metadata, and the next run completed. This is the intended distinction: a
+stale link is routine, missing metadata is drift.
