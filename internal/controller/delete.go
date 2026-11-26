@@ -106,9 +106,14 @@ func (r *WorkspaceReconciler) reconcileDelete(ctx context.Context, workspace *jo
 	sandboxName := firstNonEmpty(workspace.Status.SandboxName, ResolveSandboxName(workspace))
 
 	// 1. Withdraw the service first, so nothing is published to a sandbox that
-	// is about to disappear. Unexpose tolerates a missing service.
+	// is about to disappear. A missing sandbox means there is no service to
+	// withdraw: the gateway reports NotFound for the sandbox, not for the
+	// service, so this is success rather than a failure. (Observed live: the
+	// sandbox delete completed on the first attempt, and the retry then failed
+	// here forever.)
 	if err := writer.Unexpose(ctx, sandboxName,
-		firstNonEmpty(workspace.Spec.Exposure.ServiceName, defaultServiceName)); err != nil {
+		firstNonEmpty(workspace.Spec.Exposure.ServiceName, defaultServiceName)); err != nil &&
+		!errors.Is(err, gateway.ErrNotFound) {
 		return r.reportDeleteFailure(ctx, workspace, generation, "withdraw the service", err), nil
 	}
 

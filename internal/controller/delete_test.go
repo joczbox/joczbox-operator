@@ -344,6 +344,17 @@ func TestReconcileDeleteFailureBranches(t *testing.T) {
 		expectReason(t, workspace, joczboxv1alpha1.ReasonGatewayUnreachable)
 	})
 
+	t.Run("a missing service on withdraw is not a failure", func(t *testing.T) {
+		reconciler, writer, _, workspace := deleteUnitReconciler(t, interceptor.Funcs{})
+		writer.UnexposeFn = func(context.Context, string, string) error { return gateway.ErrNotFound }
+		if _, err := reconciler.reconcileDelete(context.Background(), workspace); err != nil {
+			t.Fatalf("reconcileDelete: %v", err)
+		}
+		if controllerutil.ContainsFinalizer(workspace, FinalizerName) {
+			t.Fatal("the deletion must proceed when the sandbox is already gone")
+		}
+	})
+
 	t.Run("a withdraw failure is a delete failure", func(t *testing.T) {
 		reconciler, writer, _, workspace := deleteUnitReconciler(t, interceptor.Funcs{})
 		writer.UnexposeFn = func(context.Context, string, string) error { return gateway.ErrInvalid }
