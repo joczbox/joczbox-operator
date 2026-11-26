@@ -115,3 +115,34 @@ While capturing this evidence the run script printed the pairing Secret's base64
 value into a local log. The log was scrubbed, the script now prints key names
 only, and the Secret was deleted so the exposed link is invalid and a fresh one
 was minted.
+
+## Credentials across a recreate (T032)
+
+The `sandbox-1` sandbox was deleted **through the operator's gateway write adapter**
+(the OpenShell CLI's stored credential had expired; deleting through the writer
+is also the path the operator itself uses). Deleting through Kubernetes was not
+an option: the CR, PVC and Service belong to the gateway.
+
+| Check | Observed |
+|---|---|
+| Sandbox before | UID `995c05ac…`, created 2026-11-25T22:15:28Z |
+| Delete | `Unavailable: upstream request timeout` while completing (the documented behaviour); absence verified seconds later |
+| Sandbox after | UID `70d11957…`, created 2026-11-26T01:10:27Z — a real recreate |
+| Operator path | `Ready` → `Degraded` (one attempt while the delete completed) → `Pending` → `Ready`, about two minutes |
+| Runtime password | identical before and after; the Secret's `resourceVersion` did not change (190131723), so it was reused, not rewritten |
+| Controlled environment | `OPENCODE_SERVER_PASSWORD`, `OPENCODE_PAIR_URL`, `OPENCODE_WEB_ORIGIN` identical (the array order differs; the values do not) |
+| Image digest | identical (`…joczbox-image@sha256:a8af12f5…`) |
+| Exposure | `Exposed=True/ExposureReady` again; the route was untouched and the host answers `HTTP/2 200` |
+| Pull grant | re-ensured on the create path; a drifted RoleBinding is repaired there |
+
+Two consequences worth recording:
+
+1. **Sandbox-local state does not survive.** The OpenCode database, sessions,
+   pairing codes and workspace files lived on the PVC, which the gateway
+   garbage-collects with the sandbox. The operator-managed credentials survive;
+   the user's work does not. This is exactly why deletion needs the explicit
+   confirmation annotation (US4).
+2. **The pairing link is re-minted.** The old link was issued by the deleted
+   service instance, so the Secret was dropped and the operator minted a fresh
+   one on the next resync (01:12:28Z). A link that outlived its sandbox would be
+   a dead credential.

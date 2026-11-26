@@ -66,10 +66,10 @@ Single Go module: `cmd/`, `api/`, `internal/`, `config/`, `hack/`, `test/`.
 
 ## Phase 5: User Story 3 — Credentials survive a recreate (P2)
 
-- [ ] T029 [P] [US3] Unit/envtest: password generated once, unchanged across recreate, absent from status and logs
-- [ ] T030 [P] [US3] envtest: the pull RoleBinding is created and updated for the sandbox service account
-- [ ] T031 [US3] Implement generation, persistence, env building and the pull grant
-- [ ] T032 [US3] Live: delete the test sandbox out of band, verify it is recreated with the same password
+- [x] T029 [P] [US3] Unit/envtest: password generated once, unchanged across recreate, absent from status and logs
+- [x] T030 [P] [US3] envtest: the pull RoleBinding is created and updated for the sandbox service account
+- [x] T031 [US3] Implement generation, persistence, env building and the pull grant
+- [x] T032 [US3] Live: delete the test sandbox out of band, verify it is recreated with the same password — evidence in `live-results.md`
 
 ## Phase 6: User Story 4 — Delete safely (P2)
 

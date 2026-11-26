@@ -11,7 +11,7 @@
 # not by unit tests.
 #
 # cmd rose when the write flags moved into bindWriteFlags, which a test can pin.
-internal/controller 90
+internal/controller 91
 internal/gateway 54
 internal/hypershell 80
 internal/token 95

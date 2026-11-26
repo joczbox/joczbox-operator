@@ -18,6 +18,10 @@ package controller
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -29,6 +33,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
 	"github.com/joczbox/joczbox-operator/internal/gateway"
@@ -269,3 +274,118 @@ var _ = Describe("Sandbox creation (US1)", func() {
 		expectCondition(got, joczboxv1alpha1.ConditionDeployed, metav1.ConditionTrue, joczboxv1alpha1.ReasonSandboxCreated)
 	})
 })
+
+var _ = Describe("Credentials across a recreate (US3)", func() {
+	BeforeEach(func() {
+		ensurePolicyProfile()
+	})
+
+	It("keeps the runtime password and environment when the sandbox is recreated", func() {
+		harness := newCreateHarness()
+		workspace := createWorkspace("revived", creating())
+		reconciler := harness.reconciler()
+
+		reconcileOnce(reconciler, workspace)
+		created, _ := harness.writer.Snapshot()
+		Expect(created).To(HaveLen(1))
+		firstEnvironment := created[0].Spec.Environment
+		firstImage := created[0].Spec.Image
+		Expect(firstEnvironment[keyServerPassword]).NotTo(BeEmpty())
+
+		secretKey := types.NamespacedName{Namespace: testNamespace, Name: testRuntimeName}
+		secret := &corev1.Secret{}
+		Expect(k8sClient.Get(ctx, secretKey, secret)).To(Succeed())
+		firstPassword := string(secret.Data[keyServerPassword])
+		firstVersion := secret.ResourceVersion
+
+		// The sandbox disappears out of band: deleted through the gateway, not by
+		// the operator. The next reconcile must create it again.
+		delete(harness.sandboxes, "revived")
+		reconcileOnce(reconciler, fetchWorkspace(workspace))
+
+		created, _ = harness.writer.Snapshot()
+		Expect(created).To(HaveLen(2))
+		Expect(created[1].Name).To(Equal("revived"))
+		Expect(created[1].Spec.Image).To(Equal(firstImage), "a recreate must use the same resolved image")
+		Expect(created[1].Spec.Environment).To(Equal(firstEnvironment), "a recreate must apply the same environment")
+		Expect(created[1].Spec.Policy).NotTo(BeNil(), "a recreate must carry the policy again")
+
+		// The password was reused, not rotated or rewritten.
+		Expect(k8sClient.Get(ctx, secretKey, secret)).To(Succeed())
+		Expect(string(secret.Data[keyServerPassword])).To(Equal(firstPassword))
+		Expect(secret.ResourceVersion).To(Equal(firstVersion), "the password Secret must not be rewritten")
+
+		// It never reaches status.
+		got := fetchWorkspace(workspace)
+		Expect(fmt.Sprintf("%+v", got.Status)).NotTo(ContainSubstring(firstPassword))
+	})
+
+	It("creates and repairs the pull RoleBinding for the sandbox service account", func() {
+		harness := newCreateHarness()
+		workspace := createWorkspace("puller", creating())
+		reconciler := harness.reconciler()
+
+		reconcileOnce(reconciler, workspace)
+
+		key := types.NamespacedName{Namespace: testNamespace, Name: "puller-image-puller"}
+		binding := &rbacv1.RoleBinding{}
+		Expect(k8sClient.Get(ctx, key, binding)).To(Succeed())
+		Expect(binding.Subjects).To(HaveLen(1))
+		Expect(binding.Subjects[0].Name).To(Equal("openshell-gateway-sandbox"))
+		Expect(binding.Subjects[0].Namespace).To(Equal(gatewayRecord.Namespace + "-" + gateway.Workspace))
+
+		// Drift: someone repointed the grant. The recreate path re-ensures it.
+		binding.Subjects = []rbacv1.Subject{{Kind: "ServiceAccount", Name: "someone-else", Namespace: "elsewhere"}}
+		Expect(k8sClient.Update(ctx, binding)).To(Succeed())
+		delete(harness.sandboxes, "puller")
+		reconcileOnce(reconciler, fetchWorkspace(workspace))
+
+		Expect(k8sClient.Get(ctx, key, binding)).To(Succeed())
+		Expect(binding.Subjects).To(HaveLen(1))
+		Expect(binding.Subjects[0].Name).To(Equal("openshell-gateway-sandbox"))
+		Expect(binding.Subjects[0].Namespace).To(Equal(gatewayRecord.Namespace + "-" + gateway.Workspace))
+	})
+})
+
+func TestCreateFailureDoesNotLeakThePassword(t *testing.T) {
+	// The GitHub Secret read fails after the runtime password already exists.
+	reconciler, writer := unitReconcilerWith(t, interceptor.Funcs{
+		Get: func(ctx context.Context, underlying client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if _, ok := obj.(*corev1.Secret); ok && key.Name == "gh" {
+				return errors.New("apiserver said no")
+			}
+			return underlying.Get(ctx, key, obj, opts...)
+		},
+	}, policyConfigMap(DefaultPolicyProfile, testPolicyDoc))
+	workspace := exposureWorkspace()
+	workspace.Spec.Image.Digest = testDigest
+	workspace.Spec.Secrets.GitHub = "gh"
+
+	result, err := reconciler.createSandbox(context.Background(), workspace, hypershellGateway(), 1)
+	if err != nil {
+		t.Fatalf("createSandbox: %v", err)
+	}
+	if result.RequeueAfter == 0 {
+		t.Fatal("a credential read failure must retry")
+	}
+	if created, _ := writer.Snapshot(); len(created) != 0 {
+		t.Fatalf("created %d sandboxes without a readable credential", len(created))
+	}
+
+	secret := &corev1.Secret{}
+	if err := reconciler.Get(context.Background(), types.NamespacedName{
+		Namespace: "joczbox", Name: DefaultRuntimeSecret,
+	}, secret); err != nil {
+		t.Fatalf("runtime Secret: %v", err)
+	}
+	password := string(secret.Data[keyServerPassword])
+	if password == "" {
+		t.Fatal("the runtime password was not generated")
+	}
+	for _, conditionType := range []string{joczboxv1alpha1.ConditionDeployed, joczboxv1alpha1.ConditionValid} {
+		condition := conditionAt(workspace, conditionType)
+		if condition != nil && strings.Contains(condition.Message, password) {
+			t.Fatalf("%s message leaked the password", conditionType)
+		}
+	}
+}
