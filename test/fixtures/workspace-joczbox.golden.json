@@ -40,8 +40,8 @@
       "type": "Ready"
     },
     {
-      "message": "credential Secret joczbox/joczbox-gh is not readable; the sandbox will start without GH_TOKEN",
-      "reason": "CredentialsIncomplete",
+      "message": "spec accepted",
+      "reason": "ValidationSucceeded",
       "status": "True",
       "type": "Valid"
     }
