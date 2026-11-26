@@ -21,6 +21,10 @@ WORKSPACE_NAME=demo hack/capture-golden.sh --redact-hosts \
 - The capture contains only `status`; no Secret value is ever read, and none can
   appear.
 
+The `workspace-demo.golden.json` fixture describes a *created* workspace, so it
+is only comparable while a workspace named `demo` exists. After a delete, capture
+a new fixture (or drop it) rather than treating the difference as drift.
+
 ## Comparing
 
 ```sh

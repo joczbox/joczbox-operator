@@ -1,0 +1,21 @@
+apiVersion: joczbox.kieley.io/v1alpha1
+kind: Workspace
+metadata:
+  name: acme
+  namespace: joczbox
+  labels:
+    app.kubernetes.io/name: joczbox-operator
+    app.kubernetes.io/part-of: joczbox
+spec:
+  # No sandbox pin: the operator creates a sandbox named after the resource.
+  org: github.com/acme
+  image:
+    stream: joczbox-image
+  exposure:
+    mode: service
+    port: 15000
+    baseDomain: gw.example.com
+  policyProfile: joczbox-sandbox-policy
+  secrets:
+    runtime: acme-runtime
+    github: joczbox-gh

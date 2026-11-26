@@ -102,8 +102,10 @@ internal/
 │   ├── workspace_controller.go   # reconcile: adopt | create | delete
 │   ├── create.go                 # sandbox create/adopt/collision
 │   ├── exposure.go               # gateway expose + route/streaming objects
-│   ├── credentials.go            # password generation, env building, image pull
-│   ├── deletion.go               # confirmation, finalizer, retry/verify
+│   ├── credentials.go            # password generation, env building
+│   ├── image.go                  # digest/stream/default resolution
+│   ├── imagepull.go              # pull grant for the sandbox service account
+│   ├── delete.go                 # confirmation, finalizer, retry/verify
 │   ├── validation.go             # extended spec validation
 │   ├── status.go                 # conditions incl. Exposed
 │   └── metrics.go                # write outcomes
@@ -112,7 +114,8 @@ internal/
 │   ├── writer.go                 # Writer interface
 │   ├── sdk.go                    # read adapter (unchanged)
 │   ├── sdk_writer.go             # write adapter
-│   └── fake.go                   # fakes for both
+│   ├── fake.go                   # read adapter fake
+│   └── writer_fake.go            # write adapter fake
 ├── hypershell/                   # unchanged (two grants)
 ├── token/                        # unchanged
 └── wiring/                       # builds the writer when enabled

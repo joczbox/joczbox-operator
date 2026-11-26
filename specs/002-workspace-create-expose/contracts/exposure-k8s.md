@@ -68,10 +68,12 @@ spec:
    Kubernetes garbage collection does not follow an owner across namespaces (a
    cross-namespace owner reference is invalid and the dependent is collected as
    orphaned). The `Workspace` finalizer deletes them instead.
-4. **Pairing link**: once the sandbox is ready and the route is applied, the
-   operator runs `k8s-pair` inside the sandbox and writes the first URL to the
-   Secret `joczbox-pairing-<name>` under `url`, with a refresh timestamp
-   annotation. It never logs the URL and never puts it in status.
+4. **Pairing link**: once the sandbox is ready, the operator runs `k8s-pair`
+   inside the sandbox and writes the first URL to the Secret
+   `joczbox-pairing-<name>` under `url`, with `refreshed-at` and `expires-at`
+   (five minutes) annotations. Links are single-use, so a new one is minted only
+   on request (`joczbox.kieley.io/pair: <nonce>`), never on a timer. The URL is
+   never logged and never reaches status.
 5. **Removal** deletes both objects; the gateway service is removed through the
    write adapter.
 6. **Failure** (missing base domain, namespace, or RBAC) sets

@@ -6,38 +6,47 @@ the migration ladder and the architecture decisions live in
 `reference-operator-review.md`, `operator-relay-identity.md`,
 `operator-agent-sandbox-impact.md`).
 
-The current increment is `specs/001-workspace-operator-s0/` — **read-only S0**:
-report workspace state, never mutate. Later increments add writes.
+The delivered increments are `specs/001-workspace-operator-s0/` (**read-only
+S0**, delivered) and `specs/002-workspace-create-expose/` (**create, expose,
+confirmation-gated delete**, delivered). Plan 0003 (policy updates, seeding,
+image rollout) and 0004 (relay, OIDC user access) are next.
 
-## Non-negotiable rules for S0
+## Non-negotiable rules
 
-1. **Read-only by construction.** No write verbs in RBAC beyond the status
-   subresource, no finalizers, no gateway write calls, no `client.Apply` of
-   workload objects. The `Gateway` interface exposes reads only; a test asserts
-   it.
-
-   **Namespaced by construction.** One project namespace, a `Role` and a
+1. **Writes are opt-in and structural.** The read `Gateway` interface has no
+   write methods; `gateway.Writer` exists only when `--enable-writes` is set and
+   `internal/wiring` constructs it. A deployment without it writes only the
+   status subresource: no finalizers, no gateway writes, no `client.Apply` of
+   workload objects. Tests assert both the read interface and the read-only
+   paths.
+2. **Namespaced by construction.** One project namespace with a `Role` and a
    `RoleBinding` — never a `ClusterRole`/`ClusterRoleBinding`, never a
    cluster-scoped object in the deploy bundle (CRDs are install-time only). The
-   manager cache is scoped to the same namespace. Tests assert all of it.
-2. **OpenShell owns the `Sandbox` CR** (`agents.x-k8s.io/v1beta1`). S0 is
-   contained to one namespace, so it does not even read that CR (it lives in the
-   gateway's namespace): sandbox state comes from the gateway API. Never create,
-   patch or delete it, and never widen the Role to reach it. Same for gateway
-   service exposure and policy.
-3. **No secrets in status, events, logs or fixtures.** Credential values never
-   leave `internal/hypershell`; status carries names and versions only.
-4. **Fail closed.** Zero or multiple gateway matches, an empty discovery result,
+   manager cache is scoped to the same namespace.
+3. **OpenShell owns the `Sandbox` CR, PVC and Service** (`agents.x-k8s.io`,
+   `v1`). The operator never creates, patches or deletes them through the
+   Kubernetes API: every sandbox, service and storage action goes through the
+   gateway write adapter. The operator holds no permission on the `Sandbox` CR.
+   The only objects outside the project namespace are the exposure
+   `HTTPRoute`/`BackendTrafficPolicy` in the gateway namespace, granted by
+   `config/bootstrap/` (never by the operator's own Role). `delete` is granted on
+   exactly `secrets` and `rolebindings` in the project namespace, for the
+   credentials and pull grant the operator owns.
+4. **No secrets in status, events, logs or fixtures.** Credential and pairing
+   values stay in Secrets and never reach status, events, logs or captured
+   fixtures. Pairing links are single-use and expire in five minutes; they are
+   minted on request (`joczbox.kieley.io/pair`) and never on a timer.
+5. **Fail closed.** Zero or multiple gateway matches, an empty discovery result,
    or unparseable API output must yield a condition — never a partial
    configuration.
-5. **Cross-namespace access is network and credentials, not RBAC.** hypershell
-   and the OpenShell gateway are APIs; the operator holds no permission in their
-   namespaces. The only Kubernetes object outside the project namespace is the
-   agent-sandbox `Sandbox`, which S0 does not read; its opt-in grant in
-   `config/cross-namespace/` is `get`-only, namespaced, and must stay out of
-   every deploy target. No `ClusterRole` or `ClusterRoleBinding`, ever, without
-   an explicit decision recorded here.
-6. **No CRD deletion or re-apply.** Upgrading or removing the agent-sandbox
+6. **Deletion is confirmation-gated and verified.** A `Workspace` the operator
+   created carries the finalizer only in write mode; deletion requires
+   `joczbox.kieley.io/confirm-delete: <name>`, waits for verified sandbox
+   absence, and removes the route objects, pairing Secret and pull grant before
+   releasing. Deleting a sandbox garbage-collects its PVC; treat it as data
+   loss. An adopted workspace has no finalizer and is never deleted by the
+   operator.
+7. **No CRD deletion or re-apply.** Upgrading or removing the agent-sandbox
    CRDs previously garbage-collected a live workspace.
 
 ## Conventions (from the reference operator)
@@ -48,9 +57,9 @@ report workspace state, never mutate. Later increments add writes.
   order for owned resources.
 - **Error taxonomy**: `ValidationError` (terminal until generation changes) vs
   `TransientError` (retry with backoff), both carrying a `ConditionReason`.
-- **Status model**: `Valid` / `Deployed` / `Ready` with `observedGeneration`,
-  plus `GatewayReachable`; `status.boundSpec` firewall so a bad spec never
-  disturbs a running sandbox.
+- **Status model**: `Valid` / `Deployed` / `Ready` / `GatewayReachable` /
+  `Exposed`, each with `observedGeneration`; `status.boundSpec` firewall so a
+  bad spec never disturbs a running sandbox.
 - Reconcile triggers: watch + 60 s resync + `reconcile` annotation.
 - Idempotent writes; events only on condition transitions.
 

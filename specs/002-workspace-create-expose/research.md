@@ -77,11 +77,16 @@ turn a typo into a new sandbox.
 
 ### D6 — Pairing link is a Secret
 
-**Decision.** `joczbox-pairing-<name>` holds the current one-time URL, refreshed
-when the sandbox becomes ready or the URL changes.
+**Decision.** `joczbox-pairing-<name>` holds a one-time URL minted when the
+sandbox becomes ready and whenever the `Workspace` carries a new
+`joczbox.kieley.io/pair` value. It is never refreshed on a timer.
 
 **Why.** The URL grants a session; it must not be in status or logs. A Secret is
-the smallest mechanism; the relay (0004) removes the need.
+the smallest mechanism; the relay (0004) removes the need. The service mints
+links that work once and expire in five minutes (measured), so a periodic
+refresh is either too slow (a dead link, which is what the first implementation
+shipped: thirty-minute refresh against a five-minute TTL) or needlessly churns
+a single-use credential. On-demand minting matches the lifetime.
 
 ### D7 — Conditions
 

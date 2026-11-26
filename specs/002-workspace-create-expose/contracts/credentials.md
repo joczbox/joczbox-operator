@@ -6,7 +6,7 @@
 |---|---|---|---|
 | `spec.secrets.runtime` (default `joczbox-runtime`) | `OPENCODE_SERVER_PASSWORD` | generated if absent | OpenCode server password; stable across recreates |
 | `spec.secrets.github` (default `joczbox-gh`) | `GH_TOKEN` | optional | GitHub token for the sandbox |
-| `joczbox-pairing-<name>` | `url` | written by the operator | one-time pairing link |
+| `joczbox-pairing-<name>` | `url` | minted on request | one-time pairing link; single use, five-minute TTL |
 
 Values are read at create time and passed as `SandboxSpec.Environment`
 (`OPENCODE_SERVER_PASSWORD`, `GH_TOKEN`), never as a Secret reference (the
@@ -69,4 +69,20 @@ the service account and the namespace, not a hot retry.
 | GitHub Secret missing while referenced | create the sandbox without `GH_TOKEN`, report `CredentialsIncomplete` on `Valid` (non-blocking) |
 | Secret read forbidden | transient condition naming the Secret; no create |
 | image pull denied | `Deployed=False`, reason `ImagePullDenied`, naming the SA and namespace |
-| pairing exec fails | `Exposed` stays as is; the pairing Secret is not written; retry on resync |
+| pairing exec fails | `Exposed` stays as is; the stored link is left untouched; the next request (`joczbox.kieley.io/pair`) retries |
+
+## Pairing link
+
+The service mints links that **work once and expire in five minutes**. The
+operator therefore mints on demand rather than on a timer:
+
+- once when the sandbox becomes ready and no link exists;
+- again whenever the `Workspace` carries a new
+  `joczbox.kieley.io/pair: <nonce>` value.
+
+The Secret records `joczbox.kieley.io/refreshed-at` and
+`joczbox.kieley.io/expires-at` (five minutes later) so the validity window is
+visible without reading the value. The link is treated as a credential: Secret
+only, never status, an event or a log. Inside the sandbox use
+`/usr/local/bin/k8s-pair`; a bare `opencode pair` prints the internal
+`127.0.0.1:15000` URL and can spawn an ephemeral service.

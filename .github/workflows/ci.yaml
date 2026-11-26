@@ -67,8 +67,8 @@ jobs:
           import sys, yaml
           rules = yaml.safe_load(open(sys.argv[1]))["rules"]
           allowed = {"secrets", "rolebindings"}
-          bad = sorted({r["resources"][0] for r in rules
-                        if "delete" in r.get("verbs", []) and r["resources"][0] not in allowed})
+          bad = sorted({resource for r in rules if "delete" in r.get("verbs", [])
+                        for resource in r.get("resources", []) if resource not in allowed})
           if bad:
               print(f"::error::delete verb granted on {bad}; only {sorted(allowed)} may be deleted")
               sys.exit(1)

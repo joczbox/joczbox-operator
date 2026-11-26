@@ -55,12 +55,13 @@ when set.
 |---|---|---|
 | `Workspace` | `joczbox.kieley.io/confirm-delete: "<name>"` | required before deletion |
 | `Workspace` | `joczbox.kieley.io/reconcile` | unchanged trigger |
+| `Workspace` | `joczbox.kieley.io/pair: <nonce>` | asks for a fresh one-time pairing link |
 | created sandbox | label `app.kubernetes.io/managed-by: joczbox-operator` | ownership |
 | created sandbox | label `joczbox.kieley.io/workspace: <name>` | ownership |
 | adopted `sandbox-1` | label `joczbox.kieley.io/adopted-from-script: "true"` | recorded, not required to adopt |
 | `Workspace` | finalizer `joczbox.kieley.io/finalizer` | added when the first create is attempted; removed after verified deletion |
 | `HTTPRoute` / `BackendTrafficPolicy` | labels `joczbox.kieley.io/workspace` and `joczbox.kieley.io/sandbox` | ownership; deleted by the `Workspace` finalizer. A cross-namespace owner reference is invalid: the objects live in the gateway namespace |
-| `joczbox-pairing-<name>` Secret | annotation `joczbox.kieley.io/refreshed-at` | when the one-time link was last regenerated |
+| `joczbox-pairing-<name>` Secret | annotations `joczbox.kieley.io/refreshed-at`, `joczbox.kieley.io/expires-at`, `joczbox.kieley.io/pair-request` | when the one-time link was minted, when it expires (five minutes), and the request value that produced it |
 
 ## Secrets and grants
 
@@ -82,7 +83,7 @@ Deployed --sandbox Ready--> Ready
 Ready --exposure mode service--> Expose + apply route --> Exposed=True
 Exposed=True --exposure removed--> Unexpose + delete route --> Exposed=False
 Ready|Degraded --delete without confirmation--> unchanged (Ready=False/DeleteConfirmRequired?)
-Ready|Degraded --delete with confirmation--> deleting: unexpose, delete sandbox (retry), delete route/Secret, release finalizer
+Ready|Degraded --delete with confirmation--> deleting: unexpose, delete sandbox (retry, verify), delete route/streaming, delete pairing Secret and pull grant, release finalizer
 ```
 
 Deletion without confirmation is reported on `Ready` (`False`, reason
