@@ -151,7 +151,7 @@ func (r *WorkspaceReconciler) credentialsWarning(ctx context.Context, workspace 
 		return fmt.Sprintf("credential Secret %s/%s is not readable; the sandbox will start without %s",
 			workspace.Namespace, name, keyGitHubToken)
 	}
-	if len(secret.Data[keyGitHubToken]) == 0 {
+	if len(strings.TrimSpace(string(secret.Data[keyGitHubToken]))) == 0 {
 		return fmt.Sprintf("credential Secret %s/%s has no %s key", workspace.Namespace, name, keyGitHubToken)
 	}
 	return ""

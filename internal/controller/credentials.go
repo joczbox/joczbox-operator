@@ -21,6 +21,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -94,7 +95,10 @@ func (r *WorkspaceReconciler) ensureRuntimePassword(ctx context.Context, workspa
 		return password, nil
 	}
 
-	if stored := string(secret.Data[keyServerPassword]); stored != "" {
+	if stored, err := normalizeCredential(workspace.Namespace+"/"+name, keyServerPassword,
+		string(secret.Data[keyServerPassword])); err != nil {
+		return "", err
+	} else if stored != "" {
 		return stored, nil
 	}
 
@@ -133,7 +137,12 @@ func (r *WorkspaceReconciler) buildEnvironment(ctx context.Context, workspace *j
 	secret := &corev1.Secret{}
 	switch err := r.Get(ctx, types.NamespacedName{Namespace: workspace.Namespace, Name: name}, secret); {
 	case err == nil:
-		if token := string(secret.Data[keyGitHubToken]); token != "" {
+		token, normErr := normalizeCredential(workspace.Namespace+"/"+name, keyGitHubToken,
+			string(secret.Data[keyGitHubToken]))
+		if normErr != nil {
+			return nil, normErr
+		}
+		if token != "" {
 			environment[keyGitHubToken] = token
 		}
 	case apierrors.IsNotFound(err):
@@ -143,6 +152,19 @@ func (r *WorkspaceReconciler) buildEnvironment(ctx context.Context, workspace *j
 			"read GitHub secret %s", name)
 	}
 	return environment, nil
+}
+
+// normalizeCredential trims a Secret value and refuses one that still spans
+// lines. The gateway rejects environment values containing CR/LF, and a trailing
+// newline from `--from-file` is a common mistake; trimming fixes the common case
+// and the explicit error names the Secret and key without printing the value.
+func normalizeCredential(namespacedName, key, value string) (string, error) {
+	trimmed := strings.TrimSpace(value)
+	if strings.ContainsAny(trimmed, "\r\n") {
+		return "", NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"credential Secret %s has a %s value that spans multiple lines", namespacedName, key)
+	}
+	return trimmed, nil
 }
 
 // generatePassword returns a 32-byte URL-safe random password.

@@ -246,3 +246,50 @@ func TestEnsureImagePullRejectsForeignRoleRef(t *testing.T) {
 		t.Fatalf("reason = %v, want %s", err, joczboxv1alpha1.ReasonImagePullDenied)
 	}
 }
+
+func TestBuildEnvironmentTrimsCredentialValues(t *testing.T) {
+	scheme := writeScheme(t)
+	github := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: DefaultGitHubSecret, Namespace: "joczbox"},
+		Data:       map[string][]byte{keyGitHubToken: []byte("gh-token\n")},
+	}
+	runtime := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: DefaultRuntimeSecret, Namespace: "joczbox"},
+		Data:       map[string][]byte{keyServerPassword: []byte("pw\n")},
+	}
+	writer := fake.NewClientBuilder().WithScheme(scheme).WithObjects(github, runtime).Build()
+	reconciler := NewWorkspaceReconciler(writer, scheme)
+
+	environment, err := reconciler.buildEnvironment(context.Background(), testWorkspace(), "", "")
+	if err != nil {
+		t.Fatalf("buildEnvironment: %v", err)
+	}
+	if environment[keyGitHubToken] != "gh-token" {
+		t.Fatalf("token = %q, want the trailing newline trimmed", environment[keyGitHubToken])
+	}
+	if environment[keyServerPassword] != "pw" {
+		t.Fatalf("password = %q, want the trailing newline trimmed", environment[keyServerPassword])
+	}
+}
+
+func TestBuildEnvironmentRejectsMultiLineCredential(t *testing.T) {
+	scheme := writeScheme(t)
+	github := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: DefaultGitHubSecret, Namespace: "joczbox"},
+		Data:       map[string][]byte{keyGitHubToken: []byte("gh\n-token")},
+	}
+	writer := fake.NewClientBuilder().WithScheme(scheme).WithObjects(github).Build()
+	reconciler := NewWorkspaceReconciler(writer, scheme)
+
+	_, err := reconciler.buildEnvironment(context.Background(), testWorkspace(), "", "")
+	if err == nil {
+		t.Fatal("expected a validation error for a multi-line token")
+	}
+	conditionErr, ok := AsConditionError(err)
+	if !ok || conditionErr.ConditionReason() != joczboxv1alpha1.ReasonValidationFailed {
+		t.Fatalf("reason = %v, want ValidationFailed", err)
+	}
+	if strings.Contains(err.Error(), "gh\n-token") {
+		t.Fatal("the error leaked the value")
+	}
+}

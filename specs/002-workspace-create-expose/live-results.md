@@ -217,3 +217,34 @@ needed: the service serves the UI and the pairing endpoint on `svc`.
 | Policy profile validated on a new generation | `sandbox-1` was patched to `policyProfile: missing-policy`: `Valid=False/ReadFailed` naming `joczbox/missing-policy`, while `Deployed`, `Ready` and `Exposed` stayed `True` and the pod creation timestamp did not change (no recreate). Reverting the field restored `Valid=True/ValidationSucceeded`; both parity checks are identical. |
 | Previous gateway namespace cleanup | envtest only: the gateway was not reprovisioned. The test seeds `status.gateway.namespace=openshell-previous`; both route objects are deleted there before the apply in the current namespace. |
 | SC-002 re-check | After the P2 deploy: no `Expose` calls over 75 s, workspace resource versions unchanged, zero status writes in the second window. |
+
+## GH_TOKEN delivery and a sandbox DNS finding (P4-6a)
+
+A throwaway workspace (`gh-probe`) proved the environment delivery:
+
+| Check | Result |
+|---|---|
+| `GH_TOKEN` in the pod | 93 bytes |
+| SHA-256, pod env vs `joczbox-gh` | identical |
+| Workspace | `Ready`, `Valid=True`, `Exposed=True` |
+| Cleanup after confirmation | workspace, sandbox, PVC, route, pairing Secret and pull grant all absent |
+
+Two findings came out of it:
+
+1. **A trailing newline blocks the create.** The Secret had been written with
+   `--from-file` from a decoded value that ended in `\n`; GitHub accepted the
+   token but the gateway rejected the environment with
+   `InvalidArgument: spec.environment contains newline or carriage return`. The
+   Secret was rewritten without it, and the operator now trims credential values
+   and refuses a multi-line value with a `ValidationFailed` naming the Secret and
+   key (never the value).
+2. **No sandbox can resolve a hostname.** `sandbox-1`, `sandbox-1` and `gh-probe` all
+   run with `dnsPolicy: None`, `nameservers: ["127.0.0.53"]`, and nothing listens
+   on `127.0.0.53:53` (no systemd-resolved in the pod). `curl`, `git` and `gh`
+   all fail with "could not resolve host"; `curl --resolve api.github.com:443:
+   <ip>` times out too. GitHub egress is therefore unusable from inside any
+   sandbox, independent of the token. The historical egress verification used the
+   lab IP `10.0.0.20`, which needs no DNS, so the hostname rules were never
+   exercised. This is a sandbox runtime/image issue (OpenShell boundary / agent
+   sandbox), not the operator; it needs a working resolver or dnsPolicy upstream
+   before `gh` can be verified in-sandbox.
