@@ -227,6 +227,7 @@ func main() {
 	reconciler.GatewayListener = writes.Listener
 	reconciler.DefaultImage = writes.DefaultImage
 	reconciler.APIReader = mgr.GetAPIReader()
+	reconciler.Routes = controller.NewClientRouteApplier(mgr.GetClient())
 
 	if hypershellURL != "" && gatewayName != "" {
 		cfg := wiring.Config{

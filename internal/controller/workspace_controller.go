@@ -95,8 +95,13 @@ type WorkspaceReconciler struct {
 	GatewayListener string
 	// DefaultImage is used when the spec declares neither a digest nor a stream.
 	DefaultImage string
-	// APIReader reads objects uncached (ImageStreams, if configured).
+	// APIReader reads objects uncached (ImageStreams and the policy profile).
 	APIReader client.Reader
+	// Routes applies the exposure objects in the gateway namespace. Nil
+	// reports RouteNotApplied: a deployment without it cannot publish.
+	Routes RouteApplier
+	// PairingRefresh bounds how often the one-time link is regenerated.
+	PairingRefresh time.Duration
 	// CredentialRef names the Secret holding the platform credential. It is
 	// used by startup wiring, not by a reconcile.
 	CredentialRef types.NamespacedName
@@ -439,6 +444,11 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 
 	applySandboxReadiness(workspace, generation, sandbox.Phase)
 
+	// Exposure is a separate decision from readiness: a route can be published
+	// before the sandbox is usable, and a route failure must never disturb the
+	// sandbox or its status.
+	exposureResult := r.reconcileExposure(ctx, workspace, sandbox, record, generation)
+
 	if len(conflicts) > 0 {
 		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionReady,
 			metav1.ConditionFalse, joczboxv1alpha1.ReasonDuplicateClaim,
@@ -447,7 +457,7 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 		workspace.Status.Phase = joczboxv1alpha1.WorkspacePhaseDegraded
 	}
 
-	return ctrl.Result{RequeueAfter: r.resync()}, nil
+	return exposureResult, nil
 }
 
 // applySandboxReadiness maps the sandbox phase onto Deployed/Ready and the

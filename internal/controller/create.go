@@ -139,31 +139,6 @@ func (r *WorkspaceReconciler) loadPolicyProfile(ctx context.Context, workspace *
 	return policy, nil
 }
 
-// exposureEnvironment computes the values the sandbox needs at create for the
-// service it will expose. The host shapes come from the published contract: the
-// gateway serves <workspace>--<sandbox>--<service> under the base domain.
-func (r *WorkspaceReconciler) exposureEnvironment(workspace *joczboxv1alpha1.Workspace, sandboxName string) (pairURL, webOrigin string, err error) {
-	mode := workspace.Spec.Exposure.Mode
-	if mode == "" {
-		// The CRD default is service; keep the same meaning when the object was
-		// built in memory (tests, direct callers).
-		mode = joczboxv1alpha1.ExposureModeService
-	}
-	if mode != joczboxv1alpha1.ExposureModeService {
-		return "", "", nil
-	}
-	baseDomain := strings.TrimSpace(firstNonEmpty(workspace.Spec.Exposure.BaseDomain, r.GatewayBaseDomain))
-	if baseDomain == "" {
-		return "", "", NewValidationError(joczboxv1alpha1.ReasonBaseDomainMissing,
-			"spec.exposure.baseDomain is required when exposure mode is %q (or set --gateway-base-domain)",
-			joczboxv1alpha1.ExposureModeService)
-	}
-	service := firstNonEmpty(workspace.Spec.Exposure.ServiceName, defaultServiceName)
-	pairURL = fmt.Sprintf("https://%s--%s--%s.%s/", gateway.Workspace, sandboxName, service, baseDomain)
-	webOrigin = fmt.Sprintf("https://%s--%s--web.%s", gateway.Workspace, sandboxName, baseDomain)
-	return pairURL, webOrigin, nil
-}
-
 // credentialsWarning reports a referenced-but-missing credential without
 // blocking the create: a workspace can run without a GitHub token.
 func (r *WorkspaceReconciler) credentialsWarning(ctx context.Context, workspace *joczboxv1alpha1.Workspace) string {

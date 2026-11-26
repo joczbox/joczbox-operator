@@ -11,8 +11,11 @@ kind: HTTPRoute
 metadata:
   name: <sandbox>-services
   namespace: <gateway-namespace>
-  labels: {app.kubernetes.io/part-of: joczbox}
-  ownerReferences: [Workspace]
+  labels:
+    app.kubernetes.io/part-of: joczbox
+    app.kubernetes.io/managed-by: joczbox-operator
+    joczbox.kieley.io/workspace: <name>
+    joczbox.kieley.io/sandbox: <sandbox>
 spec:
   parentRefs:
     - name: example-gateway-listener
@@ -37,7 +40,11 @@ kind: BackendTrafficPolicy
 metadata:
   name: <sandbox>-streaming
   namespace: <gateway-namespace>
-  ownerReferences: [Workspace]
+  labels:
+    app.kubernetes.io/part-of: joczbox
+    app.kubernetes.io/managed-by: joczbox-operator
+    joczbox.kieley.io/workspace: <name>
+    joczbox.kieley.io/sandbox: <sandbox>
 spec:
   targetRefs:
     - group: gateway.networking.k8s.io
@@ -55,17 +62,25 @@ spec:
 1. **Naming** is per sandbox so several workspaces coexist.
 2. **Host** is `<workspace>--<sandbox>--svc.<baseDomain>`; the gateway returns
    the same host with its internal `:8080`, which status reports verbatim.
-3. **Server-side apply** with field manager `joczbox-operator`; the objects carry
-   an owner reference to the `Workspace` so deletion cleans them up.
-4. **Removal** deletes both objects; the gateway service is removed through the
+3. **Server-side apply** with field manager `joczbox-operator`. The objects
+   carry ownership labels, not an owner reference: the `Workspace` lives in the
+   operator's namespace and the routes live in the gateway namespace, and
+   Kubernetes garbage collection does not follow an owner across namespaces (a
+   cross-namespace owner reference is invalid and the dependent is collected as
+   orphaned). The `Workspace` finalizer deletes them instead.
+4. **Pairing link**: once the sandbox is ready and the route is applied, the
+   operator runs `k8s-pair` inside the sandbox and writes the first URL to the
+   Secret `joczbox-pairing-<name>` under `url`, with a refresh timestamp
+   annotation. It never logs the URL and never puts it in status.
+5. **Removal** deletes both objects; the gateway service is removed through the
    write adapter.
-5. **Failure** (missing base domain, namespace, or RBAC) sets
+6. **Failure** (missing base domain, namespace, or RBAC) sets
    `Exposed=False` with `BaseDomainMissing`/`RouteNotApplied`, keeps the sandbox
    running, and retries.
-6. **RBAC** is a Role in the gateway namespace for exactly `httproutes` and
+7. **RBAC** is a Role in the gateway namespace for exactly `httproutes` and
    `backendtrafficpolicies` (`get,list,watch,create,update,patch,delete`),
    installed by the bootstrap (`config/bootstrap/`). No ClusterRole.
-7. **Prerequisite**: the gateway's `server_sans` must include
+8. **Prerequisite**: the gateway's `server_sans` must include
    `*.<baseDomain>`; the runbook checks it before exposure is declared usable.
 
 ## Invariants

@@ -47,6 +47,7 @@ const (
 type createHarness struct {
 	gw        *gateway.Fake
 	writer    *gateway.FakeWriter
+	routes    *fakeRouteApplier
 	sandboxes map[string]gateway.Sandbox
 }
 
@@ -54,6 +55,7 @@ func newCreateHarness() *createHarness {
 	harness := &createHarness{
 		gw:        readyGateway(),
 		writer:    &gateway.FakeWriter{},
+		routes:    &fakeRouteApplier{},
 		sandboxes: map[string]gateway.Sandbox{},
 	}
 	harness.gw.GetSandboxFn = func(_ context.Context, name string) (gateway.Sandbox, error) {
@@ -75,6 +77,7 @@ func (h *createHarness) reconciler() *WorkspaceReconciler {
 	reconciler.GatewayName = gatewayRecord.Name
 	reconciler.UseAdapters(nil, h.gw, gatewayRecord)
 	reconciler.UseWriter(h.writer)
+	reconciler.Routes = h.routes
 	reconciler.Resync = time.Minute
 	return reconciler
 }

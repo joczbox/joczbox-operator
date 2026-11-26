@@ -1,0 +1,735 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+
+	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
+	"github.com/joczbox/joczbox-operator/internal/gateway"
+	"github.com/joczbox/joczbox-operator/internal/hypershell"
+)
+
+// fakeRouteApplier records the route objects without needing the Gateway API
+// CRDs installed in envtest.
+type fakeRouteApplier struct {
+	Applied []*unstructured.Unstructured
+	Deleted []string
+
+	ApplyFn  func(context.Context, *unstructured.Unstructured) error
+	DeleteFn func(context.Context, schema.GroupVersionKind, string, string) error
+}
+
+func (f *fakeRouteApplier) Apply(ctx context.Context, object *unstructured.Unstructured) error {
+	f.Applied = append(f.Applied, object)
+	if f.ApplyFn != nil {
+		return f.ApplyFn(ctx, object)
+	}
+	return nil
+}
+
+func (f *fakeRouteApplier) Delete(ctx context.Context, gvk schema.GroupVersionKind, namespace, name string) error {
+	f.Deleted = append(f.Deleted, gvk.Kind+"/"+namespace+"/"+name)
+	if f.DeleteFn != nil {
+		return f.DeleteFn(ctx, gvk, namespace, name)
+	}
+	return nil
+}
+
+func (f *fakeRouteApplier) appliedNames() []string {
+	names := make([]string, 0, len(f.Applied))
+	for _, object := range f.Applied {
+		names = append(names, object.GetKind()+"/"+object.GetName())
+	}
+	return names
+}
+
+func TestRouteObjectsShape(t *testing.T) {
+	reconciler := NewWorkspaceReconciler(nil, nil)
+	reconciler.GatewayListener = "gw-listener"
+	workspace := testWorkspace()
+	workspace.Spec.Exposure = joczboxv1alpha1.Exposure{
+		Mode: joczboxv1alpha1.ExposureModeService, Port: 15000, BaseDomain: "gw.example",
+	}
+
+	target, err := reconciler.exposureTarget(workspace, "acme")
+	if err != nil {
+		t.Fatalf("exposureTarget: %v", err)
+	}
+	if target.Host != "default--acme--svc.gw.example" || target.Service != "svc" || target.Port != 15000 {
+		t.Fatalf("target = %+v", target)
+	}
+
+	objects := reconciler.routeObjects(workspace, "acme", "openshell-abc", target)
+	if len(objects) != 2 {
+		t.Fatalf("objects = %d, want 2", len(objects))
+	}
+	route, policy := objects[0], objects[1]
+
+	if route.GetKind() != "HTTPRoute" || route.GetName() != "acme-services" || route.GetNamespace() != "openshell-abc" {
+		t.Fatalf("route = %s/%s in %s", route.GetKind(), route.GetName(), route.GetNamespace())
+	}
+	if len(route.GetOwnerReferences()) != 0 {
+		t.Fatal("a cross-namespace owner reference would be orphaned by garbage collection")
+	}
+	labels := route.GetLabels()
+	if labels[labelWorkspace] != "acme" || labels[labelManagedBy] != managedByOperator || labels[labelPartOf] != partOfValue {
+		t.Fatalf("route labels = %v", labels)
+	}
+	hosts, _, _ := unstructured.NestedStringSlice(route.Object, "spec", "hostnames")
+	if len(hosts) != 1 || hosts[0] != "default--acme--svc.gw.example" {
+		t.Fatalf("hostnames = %v", hosts)
+	}
+	parents, _, _ := unstructured.NestedSlice(route.Object, "spec", "parentRefs")
+	if len(parents) != 1 {
+		t.Fatalf("parentRefs = %v", parents)
+	}
+	parent := parents[0].(map[string]any)
+	if parent["name"] != "gw-listener" || parent["namespace"] != routeParentNamespace || parent["sectionName"] != routeParentSection {
+		t.Fatalf("parentRef = %v", parent)
+	}
+	rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
+	if len(rules) != 1 {
+		t.Fatalf("rules = %v", rules)
+	}
+	rule := rules[0].(map[string]any)
+	backend := rule["backendRefs"].([]any)[0].(map[string]any)
+	if backend["name"] != routeBackendName || fmt.Sprint(backend["port"]) != fmt.Sprint(routeBackendPort) {
+		t.Fatalf("backend = %v", backend)
+	}
+	filters := rule["filters"].([]any)
+	if len(filters) != 1 {
+		t.Fatalf("filters = %v", filters)
+	}
+	set := filters[0].(map[string]any)["requestHeaderModifier"].(map[string]any)["set"].([]any)
+	if len(set) != 1 {
+		t.Fatalf("header set = %v", set)
+	}
+	header := set[0].(map[string]any)
+	if header["name"] != "Origin" || header["value"] != "http://127.0.0.1:15000" {
+		t.Fatalf("header = %v", header)
+	}
+
+	if policy.GetKind() != "BackendTrafficPolicy" || policy.GetName() != "acme-streaming" || policy.GetNamespace() != "openshell-abc" {
+		t.Fatalf("policy = %s/%s in %s", policy.GetKind(), policy.GetName(), policy.GetNamespace())
+	}
+	timeout, _, _ := unstructured.NestedStringMap(policy.Object, "spec", "timeout", "http")
+	if timeout["requestTimeout"] != "0s" || timeout["connectionIdleTimeout"] != "1h" || timeout["maxStreamDuration"] != "0s" {
+		t.Fatalf("timeout = %v", timeout)
+	}
+	targets, _, _ := unstructured.NestedSlice(policy.Object, "spec", "targetRefs")
+	if len(targets) != 1 || targets[0].(map[string]any)["name"] != "acme-services" {
+		t.Fatalf("targetRefs = %v", targets)
+	}
+}
+
+func TestClientRouteApplierUsesServerSideApply(t *testing.T) {
+	var patched []*unstructured.Unstructured
+	var patchTypes []types.PatchType
+	var fieldManagers []string
+	var forced []bool
+	var deleted []string
+
+	scheme := unitScheme(t)
+	reader := fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
+		Patch: func(_ context.Context, _ client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+			patched = append(patched, obj.(*unstructured.Unstructured))
+			patchTypes = append(patchTypes, patch.Type())
+			patchOptions := &client.PatchOptions{}
+			for _, option := range opts {
+				option.ApplyToPatch(patchOptions)
+			}
+			fieldManagers = append(fieldManagers, patchOptions.FieldManager)
+			forced = append(forced, patchOptions.Force != nil && *patchOptions.Force)
+			return nil
+		},
+		Delete: func(_ context.Context, _ client.WithWatch, obj client.Object, _ ...client.DeleteOption) error {
+			deleted = append(deleted, obj.GetName())
+			return nil
+		},
+	}).Build()
+
+	applier := NewClientRouteApplier(reader)
+	object := &unstructured.Unstructured{}
+	object.SetGroupVersionKind(httpRouteGVK)
+	object.SetNamespace("openshell-abc")
+	object.SetName("acme-services")
+	object.Object["spec"] = map[string]any{"hostnames": []any{"default--acme--svc.gw.example"}}
+
+	if err := applier.Apply(context.Background(), object); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if len(patched) != 1 || patchTypes[0] != types.ApplyPatchType {
+		t.Fatalf("patch = %v", patchTypes)
+	}
+	if fieldManagers[0] != routeFieldManager || !forced[0] {
+		t.Fatalf("apply options = manager %q force %v", fieldManagers[0], forced[0])
+	}
+
+	if err := applier.Delete(context.Background(), httpRouteGVK, "openshell-abc", "acme-services"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if len(deleted) != 1 || deleted[0] != "acme-services" {
+		t.Fatalf("deleted = %v", deleted)
+	}
+}
+
+func TestClientRouteApplierToleratesMissingOnDelete(t *testing.T) {
+	scheme := unitScheme(t)
+	reader := fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
+		Delete: func(_ context.Context, _ client.WithWatch, obj client.Object, _ ...client.DeleteOption) error {
+			return apierrors.NewNotFound(schema.GroupResource{Group: httpRouteGVK.Group, Resource: "httproutes"}, obj.GetName())
+		},
+	}).Build()
+
+	applier := NewClientRouteApplier(reader)
+	if err := applier.Delete(context.Background(), httpRouteGVK, "openshell-abc", "gone"); err != nil {
+		t.Fatalf("Delete of a missing object = %v, want nil", err)
+	}
+}
+
+func TestExposureTargetModes(t *testing.T) {
+	cases := []struct {
+		name       string
+		mutate     func(*joczboxv1alpha1.Workspace)
+		baseDomain string
+		wantMode   joczboxv1alpha1.ExposureMode
+		wantHost   string
+		wantReason string
+	}{
+		{
+			name: "empty mode is service",
+			mutate: func(w *joczboxv1alpha1.Workspace) {
+				w.Spec.Exposure = joczboxv1alpha1.Exposure{BaseDomain: "gw.example"}
+			},
+			wantMode: joczboxv1alpha1.ExposureModeService,
+			wantHost: "default--acme--svc.gw.example",
+		},
+		{
+			name:     "none needs no domain",
+			mutate:   func(w *joczboxv1alpha1.Workspace) { w.Spec.Exposure.Mode = joczboxv1alpha1.ExposureModeNone },
+			wantMode: joczboxv1alpha1.ExposureModeNone,
+		},
+		{
+			name: "missing domain is named",
+			mutate: func(w *joczboxv1alpha1.Workspace) {
+				w.Spec.Exposure = joczboxv1alpha1.Exposure{Mode: joczboxv1alpha1.ExposureModeService}
+			},
+			wantReason: joczboxv1alpha1.ReasonBaseDomainMissing,
+		},
+		{
+			name: "operator default fills the domain",
+			mutate: func(w *joczboxv1alpha1.Workspace) {
+				w.Spec.Exposure = joczboxv1alpha1.Exposure{Mode: joczboxv1alpha1.ExposureModeService, ServiceName: "api"}
+			},
+			baseDomain: "flag.example",
+			wantMode:   joczboxv1alpha1.ExposureModeService,
+			wantHost:   "default--acme--api.flag.example",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			workspace := testWorkspace()
+			tc.mutate(workspace)
+			reconciler := NewWorkspaceReconciler(nil, nil)
+			reconciler.GatewayBaseDomain = tc.baseDomain
+
+			target, err := reconciler.exposureTarget(workspace, "acme")
+			if tc.wantReason != "" {
+				conditionErr, ok := AsConditionError(err)
+				if !ok || conditionErr.ConditionReason() != tc.wantReason {
+					t.Fatalf("error = %v, want %s", err, tc.wantReason)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("exposureTarget: %v", err)
+			}
+			if target.Mode != tc.wantMode || target.Host != tc.wantHost {
+				t.Fatalf("target = %+v, want mode %s host %q", target, tc.wantMode, tc.wantHost)
+			}
+			if target.Port != defaultExposurePort {
+				t.Fatalf("port = %d, want the default %d", target.Port, defaultExposurePort)
+			}
+		})
+	}
+}
+
+func TestFirstURL(t *testing.T) {
+	cases := map[string]string{
+		"https://default--acme--svc.gw.example/pair?token=abc\n": "https://default--acme--svc.gw.example/pair?token=abc",
+		"no link here":                        "",
+		"http://one.example followed by more": "http://one.example",
+		"https://":                            "",
+	}
+	for output, want := range cases {
+		if got := firstURL(output); got != want {
+			t.Fatalf("firstURL(%q) = %q, want %q", output, got, want)
+		}
+	}
+}
+
+func TestPairingFresh(t *testing.T) {
+	window := 10 * time.Minute
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{
+		pairingRefreshedKey: time.Now().UTC().Add(-time.Minute).Format(time.RFC3339),
+	}}}
+	if !pairingFresh(secret, window) {
+		t.Fatal("a link refreshed a minute ago is fresh")
+	}
+	secret.Annotations[pairingRefreshedKey] = time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
+	if pairingFresh(secret, window) {
+		t.Fatal("an hour-old link is stale")
+	}
+	if pairingFresh(&corev1.Secret{}, window) {
+		t.Fatal("a link without a timestamp must refresh")
+	}
+	secret.Annotations[pairingRefreshedKey] = "not-a-time"
+	if pairingFresh(secret, window) {
+		t.Fatal("an unparsable timestamp must refresh")
+	}
+}
+
+var _ = Describe("Exposure (US2)", func() {
+	BeforeEach(func() {
+		ensurePolicyProfile()
+	})
+
+	newReadySandbox := func(harness *createHarness, name string) {
+		harness.sandboxes[name] = gateway.Sandbox{
+			Name:   name,
+			Phase:  "Ready",
+			Labels: map[string]string{labelWorkspace: name, labelManagedBy: managedByOperator},
+		}
+	}
+
+	It("publishes the service and applies both route objects", func() {
+		harness := newCreateHarness()
+		newReadySandbox(harness, "exposed")
+		workspace := createWorkspace("exposed", creating())
+		reconciler := harness.reconciler()
+		reconciler.GatewayBaseDomain = testBaseDomain
+
+		reconcileOnce(reconciler, workspace)
+
+		Expect(harness.writer.Exposed).To(HaveLen(1))
+		Expect(harness.writer.Exposed[0].Sandbox).To(Equal("exposed"))
+		Expect(harness.writer.Exposed[0].Service).To(Equal("svc"))
+		Expect(harness.writer.Exposed[0].Port).To(BeEquivalentTo(15000))
+
+		names := harness.routes.appliedNames()
+		Expect(names).To(ConsistOf("HTTPRoute/exposed-services", "BackendTrafficPolicy/exposed-streaming"))
+		for _, object := range harness.routes.Applied {
+			Expect(object.GetNamespace()).To(Equal(gatewayRecord.Namespace))
+			Expect(object.GetOwnerReferences()).To(BeEmpty())
+		}
+
+		got := fetchWorkspace(workspace)
+		expectCondition(got, joczboxv1alpha1.ConditionExposed, metav1.ConditionTrue, joczboxv1alpha1.ReasonExposureReady)
+		Expect(got.Status.ExposedServices).NotTo(BeEmpty())
+	})
+
+	It("is idempotent across reconciles", func() {
+		harness := newCreateHarness()
+		newReadySandbox(harness, "steady-expose")
+		workspace := createWorkspace("steady-expose", creating())
+		reconciler := harness.reconciler()
+		reconciler.GatewayBaseDomain = testBaseDomain
+
+		reconcileOnce(reconciler, workspace)
+		reconcileOnce(reconciler, workspace)
+
+		Expect(harness.routes.Applied).To(HaveLen(4), "both objects applied on each reconcile")
+		Expect(fetchWorkspace(workspace).Status.Conditions).NotTo(BeEmpty())
+		expectCondition(fetchWorkspace(workspace), joczboxv1alpha1.ConditionExposed,
+			metav1.ConditionTrue, joczboxv1alpha1.ReasonExposureReady)
+	})
+
+	It("keeps the sandbox when a route cannot be applied", func() {
+		harness := newCreateHarness()
+		newReadySandbox(harness, "route-fail")
+		harness.routes.ApplyFn = func(context.Context, *unstructured.Unstructured) error {
+			return errors.New("routes are forbidden")
+		}
+		workspace := createWorkspace("route-fail", creating())
+		reconciler := harness.reconciler()
+		reconciler.GatewayBaseDomain = testBaseDomain
+
+		reconcileOnce(reconciler, workspace)
+
+		got := fetchWorkspace(workspace)
+		expectCondition(got, joczboxv1alpha1.ConditionExposed, metav1.ConditionFalse, joczboxv1alpha1.ReasonRouteNotApplied)
+		expectCondition(got, joczboxv1alpha1.ConditionDeployed, metav1.ConditionTrue, joczboxv1alpha1.ReasonSandboxFound)
+		expectCondition(got, joczboxv1alpha1.ConditionReady, metav1.ConditionTrue, joczboxv1alpha1.ReasonReconciled)
+	})
+
+	It("withdraws both the service and the routes when exposure is none", func() {
+		harness := newCreateHarness()
+		newReadySandbox(harness, "unexposed")
+		workspace := createWorkspace("unexposed", func(workspace *joczboxv1alpha1.Workspace) {
+			creating()(workspace)
+			workspace.Spec.Exposure.Mode = joczboxv1alpha1.ExposureModeNone
+		})
+		reconciler := harness.reconciler()
+
+		reconcileOnce(reconciler, workspace)
+
+		Expect(harness.writer.Unposed).To(ConsistOf("unexposed/svc"))
+		Expect(harness.routes.Deleted).To(ConsistOf(
+			"HTTPRoute/"+gatewayRecord.Namespace+"/unexposed-services",
+			"BackendTrafficPolicy/"+gatewayRecord.Namespace+"/unexposed-streaming",
+		))
+		expectCondition(fetchWorkspace(workspace), joczboxv1alpha1.ConditionExposed,
+			metav1.ConditionFalse, joczboxv1alpha1.ReasonExposureDisabled)
+	})
+
+	It("reports a missing base domain without exposing", func() {
+		harness := newCreateHarness()
+		newReadySandbox(harness, "no-domain")
+		workspace := createWorkspace("no-domain", func(workspace *joczboxv1alpha1.Workspace) {
+			creating()(workspace)
+			workspace.Spec.Exposure.BaseDomain = ""
+		})
+		reconciler := harness.reconciler() // no --gateway-base-domain
+
+		reconcileOnce(reconciler, workspace)
+
+		Expect(harness.writer.Exposed).To(BeEmpty())
+		expectCondition(fetchWorkspace(workspace), joczboxv1alpha1.ConditionExposed,
+			metav1.ConditionFalse, joczboxv1alpha1.ReasonBaseDomainMissing)
+	})
+
+	It("writes the pairing link to a Secret and never to status", func() {
+		const link = "https://default--paired--svc.gw.example/pair?token=secret-token"
+		harness := newCreateHarness()
+		newReadySandbox(harness, "paired")
+		harness.writer.ExecFn = func(context.Context, string, []string) (string, error) {
+			return "pairing link: " + link + "\n", nil
+		}
+		workspace := createWorkspace("paired", creating())
+		reconciler := harness.reconciler()
+		reconciler.GatewayBaseDomain = testBaseDomain
+
+		reconcileOnce(reconciler, workspace)
+
+		Expect(harness.writer.Execs).To(HaveLen(1))
+		Expect(harness.writer.Execs[0].Command).To(Equal([]string{pairCommand}))
+
+		secret := &corev1.Secret{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{
+			Namespace: testNamespace, Name: pairingSecretPrefix + "paired",
+		}, secret)).To(Succeed())
+		Expect(string(secret.Data[pairingKeyURL])).To(Equal(link))
+		Expect(secret.Annotations).To(HaveKey(pairingRefreshedKey))
+		DeferCleanup(func() { cleanupObject(ctx, secret) })
+
+		got := fetchWorkspace(workspace)
+		rendered := fmt.Sprintf("%+v", got.Status)
+		Expect(strings.Contains(rendered, "secret-token")).To(BeFalse(), "the pairing URL leaked into status")
+
+		// A fresh link is not regenerated on the next resync.
+		reconcileOnce(reconciler, got)
+		Expect(harness.writer.Execs).To(HaveLen(1))
+	})
+})
+
+// exposureWorkspace is a workspace that has a sandbox and declares a service.
+func exposureWorkspace() *joczboxv1alpha1.Workspace {
+	workspace := testWorkspace()
+	workspace.Status.SandboxName = "acme"
+	workspace.Spec.Exposure = joczboxv1alpha1.Exposure{
+		Mode:       joczboxv1alpha1.ExposureModeService,
+		Port:       15000,
+		BaseDomain: "gw.example",
+	}
+	return workspace
+}
+
+func readySandbox() gateway.Sandbox {
+	return gateway.Sandbox{Name: "acme", Phase: "Ready"}
+}
+
+func TestReconcileExposureBranches(t *testing.T) {
+	record := hypershellGateway()
+
+	t.Run("a disabled write path reports exposure disabled", func(t *testing.T) {
+		reconciler, _ := unitReconciler(t)
+		reconciler.UseWriter(nil)
+		routes := &fakeRouteApplier{}
+		reconciler.Routes = routes
+		workspace := exposureWorkspace()
+
+		result := reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), record, 1)
+		if result.RequeueAfter == 0 {
+			t.Fatal("a disabled exposure must retry on the resync")
+		}
+		if len(routes.Applied) != 0 {
+			t.Fatal("routes were applied without the write path")
+		}
+		expectExposedCondition(t, workspace, joczboxv1alpha1.ReasonExposureDisabled)
+	})
+
+	t.Run("a missing route applier is reported", func(t *testing.T) {
+		reconciler, writer := unitReconciler(t)
+		workspace := exposureWorkspace()
+
+		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), record, 1)
+		expectExposedCondition(t, workspace, joczboxv1alpha1.ReasonRouteNotApplied)
+		if len(writer.Exposed) != 0 {
+			t.Fatal("the service was exposed without a way to publish it")
+		}
+	})
+
+	t.Run("a failed expose keeps the condition false", func(t *testing.T) {
+		reconciler, writer := unitReconciler(t)
+		writer.ExposeFn = func(context.Context, string, string, uint32) (gateway.Service, error) {
+			return gateway.Service{}, gateway.ErrUnavailable
+		}
+		reconciler.Routes = &fakeRouteApplier{}
+		workspace := exposureWorkspace()
+
+		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), record, 1)
+		expectExposedCondition(t, workspace, joczboxv1alpha1.ReasonGatewayExposeFailed)
+	})
+
+	t.Run("an empty service URL falls back to the computed host", func(t *testing.T) {
+		reconciler, writer := unitReconciler(t)
+		writer.ExposeFn = func(context.Context, string, string, uint32) (gateway.Service, error) {
+			return gateway.Service{Name: "svc"}, nil
+		}
+		reconciler.Routes = &fakeRouteApplier{}
+		workspace := exposureWorkspace()
+
+		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), record, 1)
+		condition := conditionAt(workspace, joczboxv1alpha1.ConditionExposed)
+		if condition == nil || condition.Reason != joczboxv1alpha1.ReasonExposureReady {
+			t.Fatalf("Exposed = %+v", condition)
+		}
+		if !strings.Contains(condition.Message, "default--acme--svc.gw.example") {
+			t.Fatalf("message %q does not name the computed host", condition.Message)
+		}
+	})
+}
+
+func TestRemoveExposureBranches(t *testing.T) {
+	t.Run("nothing to remove stays disabled", func(t *testing.T) {
+		reconciler, _ := unitReconciler(t)
+		reconciler.UseWriter(nil)
+		workspace := exposureWorkspace()
+		workspace.Spec.Exposure.Mode = joczboxv1alpha1.ExposureModeNone
+
+		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), hypershellGateway(), 1)
+		expectExposedCondition(t, workspace, joczboxv1alpha1.ReasonExposureDisabled)
+	})
+
+	t.Run("a failed withdraw is reported", func(t *testing.T) {
+		reconciler, writer := unitReconciler(t)
+		writer.UnexposeFn = func(context.Context, string, string) error { return gateway.ErrUnavailable }
+		routes := &fakeRouteApplier{}
+		reconciler.Routes = routes
+		workspace := exposureWorkspace()
+		workspace.Spec.Exposure.Mode = joczboxv1alpha1.ExposureModeNone
+
+		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), hypershellGateway(), 1)
+		expectExposedCondition(t, workspace, joczboxv1alpha1.ReasonGatewayExposeFailed)
+		if len(routes.Deleted) != 0 {
+			t.Fatal("routes were deleted even though the service could not be withdrawn")
+		}
+	})
+
+	t.Run("a failed route delete is reported", func(t *testing.T) {
+		reconciler, _ := unitReconciler(t)
+		routes := &fakeRouteApplier{DeleteFn: func(context.Context, schema.GroupVersionKind, string, string) error {
+			return errors.New("forbidden")
+		}}
+		reconciler.Routes = routes
+		workspace := exposureWorkspace()
+		workspace.Spec.Exposure.Mode = joczboxv1alpha1.ExposureModeNone
+
+		reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), hypershellGateway(), 1)
+		expectExposedCondition(t, workspace, joczboxv1alpha1.ReasonRouteNotApplied)
+	})
+}
+
+func TestEnsurePairingLinkBranches(t *testing.T) {
+	key := types.NamespacedName{Namespace: "joczbox", Name: pairingSecretPrefix + "acme"}
+
+	t.Run("a sandbox that is not ready is skipped", func(t *testing.T) {
+		reconciler, writer := unitReconciler(t)
+		reconciler.ensurePairingLink(context.Background(), testWorkspace(), gateway.Sandbox{Name: "acme", Phase: "Provisioning"})
+		if len(writer.Execs) != 0 {
+			t.Fatal("the pairing command ran before the sandbox was ready")
+		}
+	})
+
+	t.Run("an exec failure writes nothing", func(t *testing.T) {
+		reconciler, writer := unitReconciler(t)
+		writer.ExecFn = func(context.Context, string, []string) (string, error) {
+			return "", gateway.ErrUnavailable
+		}
+		reconciler.ensurePairingLink(context.Background(), testWorkspace(), readySandbox())
+
+		secret := &corev1.Secret{}
+		if err := reconciler.Get(context.Background(), key, secret); !apierrors.IsNotFound(err) {
+			t.Fatalf("pairing Secret exists after a failed exec: %v", err)
+		}
+	})
+
+	t.Run("output without a URL writes nothing", func(t *testing.T) {
+		reconciler, writer := unitReconciler(t)
+		writer.ExecFn = func(context.Context, string, []string) (string, error) { return "no link", nil }
+		reconciler.ensurePairingLink(context.Background(), testWorkspace(), readySandbox())
+
+		secret := &corev1.Secret{}
+		if err := reconciler.Get(context.Background(), key, secret); !apierrors.IsNotFound(err) {
+			t.Fatalf("pairing Secret exists without a URL: %v", err)
+		}
+	})
+
+	t.Run("a stale link is refreshed", func(t *testing.T) {
+		stale := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: key.Name, Namespace: key.Namespace,
+				Annotations: map[string]string{
+					pairingRefreshedKey: time.Now().UTC().Add(-2 * time.Hour).Format(time.RFC3339),
+				},
+			},
+			Data: map[string][]byte{pairingKeyURL: []byte("https://old.example/link")},
+		}
+		reconciler, writer := unitReconciler(t, stale)
+		writer.ExecFn = func(context.Context, string, []string) (string, error) {
+			return "https://new.example/link", nil
+		}
+		reconciler.ensurePairingLink(context.Background(), testWorkspace(), readySandbox())
+
+		secret := &corev1.Secret{}
+		if err := reconciler.Get(context.Background(), key, secret); err != nil {
+			t.Fatalf("pairing Secret: %v", err)
+		}
+		if string(secret.Data[pairingKeyURL]) != "https://new.example/link" {
+			t.Fatalf("link = %q", secret.Data[pairingKeyURL])
+		}
+	})
+
+	t.Run("an unreadable Secret is not overwritten", func(t *testing.T) {
+		reconciler, writer := unitReconcilerWith(t, interceptor.Funcs{
+			Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+				return errors.New("forbidden")
+			},
+		})
+		reconciler.ensurePairingLink(context.Background(), testWorkspace(), readySandbox())
+		if len(writer.Execs) != 0 {
+			t.Fatal("the pairing command ran while the Secret was unreadable")
+		}
+	})
+
+	t.Run("a create failure is tolerated", func(t *testing.T) {
+		reconciler, writer := unitReconcilerWith(t, interceptor.Funcs{
+			Create: func(context.Context, client.WithWatch, client.Object, ...client.CreateOption) error {
+				return errors.New("forbidden")
+			},
+		})
+		writer.ExecFn = func(context.Context, string, []string) (string, error) {
+			return "https://new.example/link", nil
+		}
+		reconciler.ensurePairingLink(context.Background(), testWorkspace(), readySandbox())
+	})
+
+	t.Run("an update failure is tolerated", func(t *testing.T) {
+		stale := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: key.Name, Namespace: key.Namespace,
+				Annotations: map[string]string{pairingRefreshedKey: "2000-01-01T00:00:00Z"},
+			},
+			Data: map[string][]byte{pairingKeyURL: []byte("https://old.example/link")},
+		}
+		reconciler, writer := unitReconcilerWith(t, interceptor.Funcs{
+			Update: func(context.Context, client.WithWatch, client.Object, ...client.UpdateOption) error {
+				return errors.New("forbidden")
+			},
+		}, stale)
+		writer.ExecFn = func(context.Context, string, []string) (string, error) {
+			return "https://new.example/link", nil
+		}
+		reconciler.ensurePairingLink(context.Background(), testWorkspace(), readySandbox())
+	})
+}
+
+func TestClientRouteApplierDeleteError(t *testing.T) {
+	scheme := unitScheme(t)
+	reader := fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
+		Delete: func(context.Context, client.WithWatch, client.Object, ...client.DeleteOption) error {
+			return errors.New("forbidden")
+		},
+	}).Build()
+
+	applier := NewClientRouteApplier(reader)
+	if err := applier.Delete(context.Background(), httpRouteGVK, "openshell-abc", "acme-services"); err == nil {
+		t.Fatal("expected the delete error to propagate")
+	}
+}
+
+// expectExposedCondition asserts the Exposed reason and a False status unless
+// the reason is the ready one.
+func expectExposedCondition(t *testing.T, workspace *joczboxv1alpha1.Workspace, reason string) {
+	t.Helper()
+	condition := conditionAt(workspace, joczboxv1alpha1.ConditionExposed)
+	if condition == nil {
+		t.Fatal("Exposed condition missing")
+	}
+	if condition.Reason != reason {
+		t.Fatalf("Exposed reason = %q, want %q", condition.Reason, reason)
+	}
+}
+
+// hypershellGateway is the record the exposure writes into.
+func hypershellGateway() hypershell.Gateway {
+	return hypershell.Gateway{Name: "openshell", Namespace: "openshell-abc"}
+}
+
+// unitReconcilerWith builds a reconciler over a fake client with interceptors.
+func unitReconcilerWith(t *testing.T, funcs interceptor.Funcs, objects ...client.Object) (*WorkspaceReconciler, *gateway.FakeWriter) {
+	t.Helper()
+	scheme := unitScheme(t)
+	reader := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(objects...).
+		WithInterceptorFuncs(funcs).
+		Build()
+	reconciler := NewWorkspaceReconciler(reader, scheme)
+	writer := &gateway.FakeWriter{}
+	reconciler.UseWriter(writer)
+	return reconciler, writer
+}

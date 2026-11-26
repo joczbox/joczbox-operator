@@ -1,0 +1,458 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/log"
+
+	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
+	"github.com/joczbox/joczbox-operator/internal/gateway"
+	"github.com/joczbox/joczbox-operator/internal/hypershell"
+)
+
+const (
+	// routeFieldManager is the server-side-apply field owner. It is how a later
+	// apply recognises the fields this operator owns.
+	routeFieldManager = "joczbox-operator"
+	// routeParentNamespace/-Section identify the Gateway listener the route
+	// attaches to.
+	routeParentNamespace = "openshift-ingress"
+	routeParentSection   = "grpc"
+	// routeBackendName/-Port are the gateway's own Service.
+	routeBackendName = "openshell-gateway"
+	routeBackendPort = 8080
+	// defaultExposurePort is the OpenCode server port.
+	defaultExposurePort = 15000
+	// pairingSecretPrefix names the Secret that holds the one-time link.
+	pairingSecretPrefix = "joczbox-pairing-"
+	pairingKeyURL       = "url"
+	pairingRefreshedKey = "joczbox.kieley.io/refreshed-at"
+	// pairCommand prints the one-time link inside the sandbox.
+	pairCommand = "/usr/local/bin/k8s-pair"
+	// defaultPairingRefresh bounds how often the one-time link is regenerated:
+	// every exec mints a new URL, so rewriting it on every resync would
+	// invalidate the link a user is about to open.
+	defaultPairingRefresh = 30 * time.Minute
+)
+
+var (
+	httpRouteGVK = schema.GroupVersionKind{
+		Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute",
+	}
+	backendTrafficPolicyGVK = schema.GroupVersionKind{
+		Group: "gateway.envoyproxy.io", Version: "v1alpha1", Kind: "BackendTrafficPolicy",
+	}
+	urlPattern = regexp.MustCompile(`https?://[^\s"']+`)
+)
+
+// RouteApplier writes the exposure objects. It is an interface so the reconcile
+// logic can be tested without the Gateway API CRDs installed, and so the real
+// implementation (server-side apply) stays small.
+type RouteApplier interface {
+	Apply(ctx context.Context, object *unstructured.Unstructured) error
+	Delete(ctx context.Context, gvk schema.GroupVersionKind, namespace, name string) error
+}
+
+// ClientRouteApplier applies exposure objects with server-side apply.
+//
+// The objects live in the gateway namespace while the Workspace lives in the
+// operator's namespace, so they deliberately carry no owner reference:
+// Kubernetes garbage collection does not follow a cross-namespace owner and
+// would delete the route as orphaned. They carry ownership labels instead, and
+// the Workspace finalizer removes them on delete.
+type ClientRouteApplier struct {
+	Client client.Client
+}
+
+// NewClientRouteApplier builds the applier used by the manager.
+func NewClientRouteApplier(c client.Client) *ClientRouteApplier {
+	return &ClientRouteApplier{Client: c}
+}
+
+// Apply writes the desired object and takes ownership of its fields.
+//
+// The patch type is used rather than Client.Apply because Apply needs a
+// generated ApplyConfiguration type per kind, and these objects are
+// unstructured on purpose: depending on the Gateway API module for two kinds
+// would add a version-coupled dependency to the operator.
+//
+//nolint:staticcheck // see above
+func (a *ClientRouteApplier) Apply(ctx context.Context, object *unstructured.Unstructured) error {
+	return a.Client.Patch(ctx, object, client.Apply,
+		client.FieldOwner(routeFieldManager), client.ForceOwnership)
+}
+
+// Delete removes an object, tolerating one that is already gone.
+func (a *ClientRouteApplier) Delete(ctx context.Context, gvk schema.GroupVersionKind, namespace, name string) error {
+	object := &unstructured.Unstructured{}
+	object.SetGroupVersionKind(gvk)
+	object.SetNamespace(namespace)
+	object.SetName(name)
+	if err := a.Client.Delete(ctx, object); err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	return nil
+}
+
+// exposureTarget is the resolved intent: where the service is published.
+type exposureTarget struct {
+	// Mode is the normalised exposure mode.
+	Mode joczboxv1alpha1.ExposureMode
+	// BaseDomain is the public domain the host lives under.
+	BaseDomain string
+	// Service is the gateway service name (default svc).
+	Service string
+	// Port is the port the sandbox listens on.
+	Port int32
+	// Host is the public hostname without scheme.
+	Host string
+	// PairURL and WebOrigin are the values the sandbox receives at create.
+	PairURL   string
+	WebOrigin string
+}
+
+// exposureMode normalises the mode, applying the CRD default in memory.
+func exposureMode(workspace *joczboxv1alpha1.Workspace) joczboxv1alpha1.ExposureMode {
+	if workspace.Spec.Exposure.Mode == "" {
+		return joczboxv1alpha1.ExposureModeService
+	}
+	return workspace.Spec.Exposure.Mode
+}
+
+// exposureTarget resolves the public host and the create-time environment
+// values. The host shapes come from the published contract: the gateway serves
+// <workspace>--<sandbox>--<service> under the base domain.
+func (r *WorkspaceReconciler) exposureTarget(workspace *joczboxv1alpha1.Workspace, sandboxName string) (exposureTarget, error) {
+	mode := exposureMode(workspace)
+	port := workspace.Spec.Exposure.Port
+	if port == 0 {
+		port = defaultExposurePort
+	}
+	target := exposureTarget{
+		Mode:    mode,
+		Service: firstNonEmpty(workspace.Spec.Exposure.ServiceName, defaultServiceName),
+		Port:    port,
+	}
+	if mode != joczboxv1alpha1.ExposureModeService {
+		return target, nil
+	}
+
+	baseDomain := strings.TrimSpace(firstNonEmpty(workspace.Spec.Exposure.BaseDomain, r.GatewayBaseDomain))
+	if baseDomain == "" {
+		return target, NewValidationError(joczboxv1alpha1.ReasonBaseDomainMissing,
+			"spec.exposure.baseDomain is required when exposure mode is %q (or set --gateway-base-domain)",
+			joczboxv1alpha1.ExposureModeService)
+	}
+	target.BaseDomain = baseDomain
+	target.Host = fmt.Sprintf("%s--%s--%s.%s", gateway.Workspace, sandboxName, target.Service, baseDomain)
+	target.PairURL = "https://" + target.Host + "/"
+	target.WebOrigin = fmt.Sprintf("https://%s--%s--web.%s", gateway.Workspace, sandboxName, baseDomain)
+	return target, nil
+}
+
+// exposureEnvironment is the create-time view of the target.
+func (r *WorkspaceReconciler) exposureEnvironment(workspace *joczboxv1alpha1.Workspace, sandboxName string) (pairURL, webOrigin string, err error) {
+	target, err := r.exposureTarget(workspace, sandboxName)
+	if err != nil {
+		return "", "", err
+	}
+	return target.PairURL, target.WebOrigin, nil
+}
+
+// routeObjects builds both exposure objects in their desired state.
+func (r *WorkspaceReconciler) routeObjects(workspace *joczboxv1alpha1.Workspace, sandboxName, namespace string, target exposureTarget) []*unstructured.Unstructured {
+	labels := map[string]any{
+		labelPartOf:                 partOfValue,
+		labelManagedBy:              managedByOperator,
+		labelWorkspace:              workspace.Name,
+		"joczbox.kieley.io/sandbox": sandboxName,
+	}
+	listener := firstNonEmpty(r.GatewayListener, "example-gateway-listener")
+
+	route := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": httpRouteGVK.Group + "/" + httpRouteGVK.Version,
+		"kind":       httpRouteGVK.Kind,
+		"metadata": map[string]any{
+			"name":      sandboxName + "-services",
+			"namespace": namespace,
+			"labels":    labels,
+		},
+		"spec": map[string]any{
+			"parentRefs": []any{map[string]any{
+				"name":        listener,
+				"namespace":   routeParentNamespace,
+				"sectionName": routeParentSection,
+			}},
+			"hostnames": []any{target.Host},
+			"rules": []any{map[string]any{
+				"filters": []any{map[string]any{
+					"type": "RequestHeaderModifier",
+					"requestHeaderModifier": map[string]any{
+						"set": []any{map[string]any{
+							"name":  "Origin",
+							"value": fmt.Sprintf("http://127.0.0.1:%d", target.Port),
+						}},
+					},
+				}},
+				"backendRefs": []any{map[string]any{
+					"name": routeBackendName,
+					// Unstructured content must be JSON-compatible, so the
+					// port is an int64, never an int.
+					"port": int64(routeBackendPort),
+				}},
+			}},
+		},
+	}}
+
+	policy := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": backendTrafficPolicyGVK.Group + "/" + backendTrafficPolicyGVK.Version,
+		"kind":       backendTrafficPolicyGVK.Kind,
+		"metadata": map[string]any{
+			"name":      sandboxName + "-streaming",
+			"namespace": namespace,
+			"labels":    labels,
+		},
+		"spec": map[string]any{
+			"targetRefs": []any{map[string]any{
+				"group": httpRouteGVK.Group,
+				"kind":  httpRouteGVK.Kind,
+				"name":  sandboxName + "-services",
+			}},
+			"timeout": map[string]any{
+				"http": map[string]any{
+					"requestTimeout":        "0s",
+					"connectionIdleTimeout": "1h",
+					"maxStreamDuration":     "0s",
+				},
+			},
+		},
+	}}
+	return []*unstructured.Unstructured{route, policy}
+}
+
+// reconcileExposure makes the declared exposure true. It never fails the
+// reconcile: a route problem leaves the sandbox running and reports Exposed.
+func (r *WorkspaceReconciler) reconcileExposure(ctx context.Context, workspace *joczboxv1alpha1.Workspace, sandbox gateway.Sandbox, record hypershell.Gateway, generation int64) ctrl.Result {
+	sandboxName := sandbox.Name
+	target, err := r.exposureTarget(workspace, sandboxName)
+	if err != nil {
+		return r.reportExposure(workspace, generation, err)
+	}
+
+	if target.Mode != joczboxv1alpha1.ExposureModeService {
+		r.removeExposure(ctx, workspace, sandboxName, record, generation)
+		return ctrl.Result{RequeueAfter: r.resync()}
+	}
+
+	writer := r.writerAdapter()
+	if writer == nil {
+		message := "exposure needs the write path; enable --enable-writes"
+		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+			metav1.ConditionFalse, joczboxv1alpha1.ReasonExposureDisabled, message, generation)
+		return ctrl.Result{RequeueAfter: r.resync()}
+	}
+	if r.Routes == nil {
+		message := "no route applier is configured; the service cannot be published"
+		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+			metav1.ConditionFalse, joczboxv1alpha1.ReasonRouteNotApplied, message, generation)
+		return ctrl.Result{RequeueAfter: r.resync()}
+	}
+
+	service, err := writer.Expose(ctx, sandboxName, target.Service, uint32(target.Port))
+	if err != nil {
+		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+			metav1.ConditionFalse, joczboxv1alpha1.ReasonGatewayExposeFailed,
+			fmt.Sprintf("expose service %q: %v", target.Service, err), generation)
+		return ctrl.Result{RequeueAfter: r.resync()}
+	}
+
+	for _, object := range r.routeObjects(workspace, sandboxName, record.Namespace, target) {
+		if err := r.Routes.Apply(ctx, object); err != nil {
+			SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+				metav1.ConditionFalse, joczboxv1alpha1.ReasonRouteNotApplied,
+				fmt.Sprintf("apply %s %s: %v", object.GetKind(), object.GetName(), err), generation)
+			return ctrl.Result{RequeueAfter: r.resync()}
+		}
+	}
+
+	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+		metav1.ConditionTrue, joczboxv1alpha1.ReasonExposureReady,
+		fmt.Sprintf("service exposed at %s", firstNonEmpty(service.URL, "https://"+target.Host)), generation)
+
+	r.ensurePairingLink(ctx, workspace, sandbox)
+	return ctrl.Result{RequeueAfter: r.resync()}
+}
+
+// removeExposure withdraws the service and the route objects. It is idempotent.
+func (r *WorkspaceReconciler) removeExposure(ctx context.Context, workspace *joczboxv1alpha1.Workspace, sandboxName string, record hypershell.Gateway, generation int64) {
+	if writer := r.writerAdapter(); writer != nil {
+		if err := writer.Unexpose(ctx, sandboxName, firstNonEmpty(workspace.Spec.Exposure.ServiceName, defaultServiceName)); err != nil {
+			SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+				metav1.ConditionFalse, joczboxv1alpha1.ReasonGatewayExposeFailed,
+				fmt.Sprintf("withdraw service: %v", err), generation)
+			return
+		}
+	}
+	if r.Routes != nil && record.Namespace != "" {
+		for _, gvk := range []schema.GroupVersionKind{httpRouteGVK, backendTrafficPolicyGVK} {
+			name := sandboxName + "-services"
+			if gvk == backendTrafficPolicyGVK {
+				name = sandboxName + "-streaming"
+			}
+			if err := r.Routes.Delete(ctx, gvk, record.Namespace, name); err != nil {
+				SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+					metav1.ConditionFalse, joczboxv1alpha1.ReasonRouteNotApplied,
+					fmt.Sprintf("delete %s %s: %v", gvk.Kind, name, err), generation)
+				return
+			}
+		}
+	}
+	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+		metav1.ConditionFalse, joczboxv1alpha1.ReasonExposureDisabled, "exposure mode is none", generation)
+}
+
+// reportExposure records a target-resolution failure.
+func (r *WorkspaceReconciler) reportExposure(workspace *joczboxv1alpha1.Workspace, generation int64, err error) ctrl.Result {
+	reason := joczboxv1alpha1.ReasonRouteNotApplied
+	if conditionErr, ok := AsConditionError(err); ok {
+		reason = conditionErr.ConditionReason()
+	}
+	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+		metav1.ConditionFalse, reason, err.Error(), generation)
+	return ctrl.Result{RequeueAfter: r.resync()}
+}
+
+// ensurePairingLink refreshes the one-time link when the sandbox is usable. The
+// link is written to a Secret and never to status or logs.
+func (r *WorkspaceReconciler) ensurePairingLink(ctx context.Context, workspace *joczboxv1alpha1.Workspace, sandbox gateway.Sandbox) {
+	writer := r.writerAdapter()
+	if writer == nil || sandbox.Phase != sandboxPhaseReady {
+		return
+	}
+
+	key := types.NamespacedName{Namespace: workspace.Namespace, Name: pairingSecretPrefix + workspace.Name}
+	existing := &corev1.Secret{}
+	getErr := r.Get(ctx, key, existing)
+	switch {
+	case getErr == nil && pairingFresh(existing, r.pairingRefresh()):
+		return
+	case getErr != nil && !apierrors.IsNotFound(getErr):
+		log.FromContext(ctx).V(1).Info("pairing Secret is unreadable", "secret", key.Name)
+		return
+	}
+
+	output, err := writer.Exec(ctx, sandbox.Name, []string{pairCommand})
+	if err != nil {
+		// The link stays as it is; the next resync retries.
+		log.FromContext(ctx).V(1).Info("pairing command failed", "sandbox", sandbox.Name)
+		return
+	}
+	link := firstURL(output)
+	if link == "" {
+		log.FromContext(ctx).V(1).Info("pairing command returned no URL", "sandbox", sandbox.Name)
+		return
+	}
+
+	refresh := time.Now().UTC().Format(time.RFC3339)
+	if apierrors.IsNotFound(getErr) {
+		secret := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      key.Name,
+				Namespace: key.Namespace,
+				Labels: map[string]string{
+					labelManagedBy: managedByOperator,
+					labelPartOf:    partOfValue,
+					labelWorkspace: workspace.Name,
+				},
+			},
+			Type: corev1.SecretTypeOpaque,
+			Data: map[string][]byte{pairingKeyURL: []byte(link)},
+		}
+		secret.Annotations = map[string]string{pairingRefreshedKey: refresh}
+		if err := r.Create(ctx, secret); err != nil {
+			log.FromContext(ctx).V(1).Info("pairing Secret was not created", "secret", key.Name)
+			return
+		}
+		log.FromContext(ctx).V(1).Info("pairing link created", "secret", key.Name)
+		return
+	}
+
+	if existing.Data == nil {
+		existing.Data = map[string][]byte{}
+	}
+	existing.Data[pairingKeyURL] = []byte(link)
+	if existing.Annotations == nil {
+		existing.Annotations = map[string]string{}
+	}
+	existing.Annotations[pairingRefreshedKey] = refresh
+	if err := r.Update(ctx, existing); err != nil {
+		log.FromContext(ctx).V(1).Info("pairing Secret was not updated", "secret", key.Name)
+		return
+	}
+	log.FromContext(ctx).V(1).Info("pairing link refreshed", "secret", key.Name)
+}
+
+// pairingFresh reports whether the stored link is still within its refresh
+// window. A missing or unparsable timestamp refreshes.
+func pairingFresh(secret *corev1.Secret, window time.Duration) bool {
+	stamp := secret.Annotations[pairingRefreshedKey]
+	if stamp == "" {
+		return false
+	}
+	refreshed, err := time.Parse(time.RFC3339, stamp)
+	if err != nil {
+		return false
+	}
+	return time.Since(refreshed) < window
+}
+
+// pairingRefresh is the configured refresh window.
+func (r *WorkspaceReconciler) pairingRefresh() time.Duration {
+	if r.PairingRefresh > 0 {
+		return r.PairingRefresh
+	}
+	return defaultPairingRefresh
+}
+
+// firstURL extracts the first http(s) URL from command output without logging
+// the output itself.
+func firstURL(output string) string {
+	match := urlPattern.FindString(output)
+	if match == "" {
+		return ""
+	}
+	parsed, err := url.Parse(match)
+	if err != nil || parsed.Host == "" {
+		return ""
+	}
+	return match
+}

@@ -44,7 +44,7 @@ when set.
 | Status | Reason | Meaning |
 |---|---|---|
 | True | `ExposureReady` | gateway service exists and the owned route is applied |
-| False | `ExposureDisabled` | mode `none` or port unset |
+| False | `ExposureDisabled` | mode `none`, or the write path is disabled |
 | False | `GatewayExposeFailed` | the gateway call failed (transient) |
 | False | `RouteNotApplied` | the gateway service exists but the route/policy apply failed |
 | False | `BaseDomainMissing` | no base domain configured |
@@ -59,7 +59,8 @@ when set.
 | created sandbox | label `joczbox.kieley.io/workspace: <name>` | ownership |
 | adopted `sandbox-1` | label `joczbox.kieley.io/adopted-from-script: "true"` | recorded, not required to adopt |
 | `Workspace` | finalizer `joczbox.kieley.io/finalizer` | added when the first create is attempted; removed after verified deletion |
-| `HTTPRoute` / `BackendTrafficPolicy` | owner reference to the `Workspace` | garbage collection and watch |
+| `HTTPRoute` / `BackendTrafficPolicy` | labels `joczbox.kieley.io/workspace` and `joczbox.kieley.io/sandbox` | ownership; deleted by the `Workspace` finalizer. A cross-namespace owner reference is invalid: the objects live in the gateway namespace |
+| `joczbox-pairing-<name>` Secret | annotation `joczbox.kieley.io/refreshed-at` | when the one-time link was last regenerated |
 
 ## Secrets and grants
 

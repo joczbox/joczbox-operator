@@ -118,6 +118,21 @@ would delay the first usable workspace.
 **Why.** R10: there is no per-sandbox size field. The operator cannot promise a
 size it cannot set.
 
+### D11 — Route objects carry labels, not owner references
+
+**Decision.** The `HTTPRoute` and `BackendTrafficPolicy` in the gateway namespace
+carry ownership labels (`joczbox.kieley.io/workspace`, `joczbox.kieley.io/sandbox`,
+`app.kubernetes.io/managed-by`) and are deleted by the `Workspace` finalizer. They
+have no owner reference.
+
+**Why.** Kubernetes garbage collection does not follow an owner into another
+namespace, and a cross-namespace owner reference is invalid: the dependent is
+collected as orphaned while its owner is alive. The original design said "owner
+reference to the Workspace" without accounting for the namespace split; the
+objects live in the gateway namespace and the `Workspace` in the operator's. The
+labels keep the ownership decidable, and the finalizer (US4) owns deletion.
+Server-side apply with field manager `joczbox-operator` still prevents drift.
+
 ## Open items resolved by this plan
 
 - Which identity may write: the existing `openshell-user` (R3/R4). No new gateway
