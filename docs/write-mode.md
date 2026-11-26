@@ -206,3 +206,16 @@ Known limitations for this increment: image and policy changes are create-time
 inputs, a confirmed pin change leaves the previous sandbox running, and changing
 `exposure.serviceName` does not withdraw the previous gateway service. See
 [`crd-reference.md`](crd-reference.md#known-limitations-v1alpha1).
+
+## Known platform gaps (not operator bugs)
+
+- **Sandbox hostname egress has no resolver.** Sandbox pods run with
+  `dnsPolicy: None` and `nameservers: ["127.0.0.53"]`, but nothing listens there,
+  so no hostname resolves and the policy's GitHub rules cannot be used. The
+  `GH_TOKEN` is delivered correctly (verified byte-for-byte); `gh`/`git` still
+  fail to connect. Tracked as upstream ask #4 in
+  [`upstream-asks.md`](upstream-asks.md). The operator does not set the pod's DNS.
+- **`GH_TOKEN` is applied at create only.** `sandbox-1` and `sandbox-1` were created
+  before the Secret existed and keep running without it. They will pick it up at
+  the next legitimate recreate; no forced recreate was done (that destroys the
+  PVC). New workspaces get the token immediately.

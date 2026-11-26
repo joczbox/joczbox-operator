@@ -229,6 +229,17 @@ minted on request (`joczbox.kieley.io/pair`) rather than on a timer. Publishing
 only `svc` is sufficient — the service serves the web UI and the pairing
 endpoint on the same host.
 
+Carried forward and documented, not defects of this increment:
+
+- Sandbox hostname egress has no working resolver (`dnsPolicy: None`,
+  `127.0.0.53`, no listener), so `gh`/`git` cannot reach GitHub even though
+  `GH_TOKEN` is delivered correctly. Tracked as upstream ask #4.
+- `GH_TOKEN` is applied at create; the two pre-existing sandboxes stay without it
+  until a legitimate recreate (explicit decision, 2026-11-26).
+
+The next increment is terminal exposure (Zellij web on 8082) as a second,
+opt-in service and route.
+
 Two design corrections were made during delivery and are recorded in
 `research.md` (D11): the route objects carry labels rather than a cross-namespace
 owner reference, and the same-namespace dependents (pairing Secret, pull grant)

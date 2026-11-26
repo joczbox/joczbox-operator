@@ -58,3 +58,33 @@ missing membership indirectly — the sandbox read fails with
 drift check can report "membership missing" instead of "gateway read denied".
 
 **Done looks like.** `manager verify` names the missing grant directly.
+
+## 4. A working DNS resolver inside the sandbox
+
+**Now.** Every sandbox pod runs with `dnsPolicy: None` and
+`nameservers: ["127.0.0.53"]`, but nothing listens on `127.0.0.53:53` (there is
+no systemd-resolved in the container). No hostname resolves: `curl`, `git` and
+`gh` fail with "could not resolve host", and
+`curl --resolve api.github.com:443:<ip>` times out as well, so the policy's
+hostname rules cannot be exercised. The lab endpoints work because they use IPs
+(`10.0.0.20`), which need no DNS.
+
+**Evidence** (sandbox `sandbox-1`, 2026-11-26):
+
+```text
+/etc/resolv.conf: nameserver 127.0.0.53
+$ curl -s -o /dev/null -w '%{http_code}' https://api.github.com/rate_limit
+000  (could not resolve host)
+$ curl --resolve api.github.com:443:140.82.114.5 ...
+000  (timeout)
+$ gh api /rate_limit
+error connecting to api.github.com
+```
+
+**Ask.** Provide a resolver at the configured nameserver, or a working
+`dnsPolicy`/cluster DNS path, so hostname endpoints in the sandbox network policy
+resolve.
+
+**Done looks like.** `gh auth status` inside a sandbox succeeds with a valid
+`GH_TOKEN`, and `git ls-remote https://github.com/...` resolves.
+
