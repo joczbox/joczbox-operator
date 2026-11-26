@@ -63,6 +63,7 @@ Reasons: `ValidationSucceeded`, `ValidationFailed`, `SandboxMoveUnconfirmed`,
 | `joczbox.kieley.io/reconcile` | Changing its value triggers a reconcile. Never written by the operator. |
 | `joczbox.kieley.io/confirm-move: <new-sandbox>` | Required before `spec.sandbox.name` may change on a live workspace. Must name the new sandbox exactly. |
 | `joczbox.kieley.io/confirm-delete: <name>` | Required before the operator deletes a sandbox it created. The value must equal the resource name. **Deleting a sandbox garbage-collects its PVC: the workspace data is lost.** |
+| `joczbox.kieley.io/pair: <nonce>` | Asks for a fresh one-time pairing link. Any new value mints; the link is written to `joczbox-pairing-<name>` and works once for five minutes. |
 
 ## Finalizer
 
@@ -87,6 +88,7 @@ running, which is the documented adoption behaviour.
 | `Ready` | sandbox missing, no pin | Recreated with the same image, policy and environment; the runtime password Secret is reused, not rotated. |
 | `Ready` | second workspace claims the sandbox | both `Ready=False`, `DuplicateClaim`, phase `Degraded`. |
 | `Ready` | exposure declared | `Expose` through the gateway, then `HTTPRoute` and `BackendTrafficPolicy` applied in the gateway namespace: `Exposed=True/ExposureReady`. A route failure keeps the sandbox and reports `RouteNotApplied`. |
+| `Ready` | pairing requested | `k8s-pair` runs in the sandbox; the URL lands in `joczbox-pairing-<name>` with `refreshed-at` and `expires-at` (five minutes). Never written on a timer, because each link is single-use. |
 | any | delete without confirmation | `Ready=False/DeleteConfirmationRequired`; nothing is removed. |
 | any | delete with confirmation | Service withdrawn, sandbox deleted through the gateway and verified gone, route objects, pairing Secret and pull grant removed, finalizer released. |
 | adopted | delete with confirmation | No finalizer, so nothing is deleted: the sandbox and its storage stay. |

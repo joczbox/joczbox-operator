@@ -302,27 +302,6 @@ func TestFirstURL(t *testing.T) {
 	}
 }
 
-func TestPairingFresh(t *testing.T) {
-	window := 10 * time.Minute
-	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{
-		pairingRefreshedKey: time.Now().UTC().Add(-time.Minute).Format(time.RFC3339),
-	}}}
-	if !pairingFresh(secret, window) {
-		t.Fatal("a link refreshed a minute ago is fresh")
-	}
-	secret.Annotations[pairingRefreshedKey] = time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
-	if pairingFresh(secret, window) {
-		t.Fatal("an hour-old link is stale")
-	}
-	if pairingFresh(&corev1.Secret{}, window) {
-		t.Fatal("a link without a timestamp must refresh")
-	}
-	secret.Annotations[pairingRefreshedKey] = "not-a-time"
-	if pairingFresh(secret, window) {
-		t.Fatal("an unparsable timestamp must refresh")
-	}
-}
-
 var _ = Describe("Exposure (US2)", func() {
 	BeforeEach(func() {
 		ensurePolicyProfile()
@@ -463,6 +442,18 @@ var _ = Describe("Exposure (US2)", func() {
 		// A fresh link is not regenerated on the next resync.
 		reconcileOnce(reconciler, got)
 		Expect(harness.writer.Execs).To(HaveLen(1))
+
+		// Asking for a new link mints exactly one more.
+		requested := fetchWorkspace(workspace)
+		requested.Annotations = map[string]string{joczboxv1alpha1.AnnotationRequestPairing: "again"}
+		Expect(k8sClient.Update(ctx, requested)).To(Succeed())
+		reconcileOnce(reconciler, requested)
+		Expect(harness.writer.Execs).To(HaveLen(2))
+		Expect(k8sClient.Get(ctx, types.NamespacedName{
+			Namespace: testNamespace, Name: pairingSecretPrefix + "paired",
+		}, secret)).To(Succeed())
+		Expect(secret.Annotations[pairingRequestKey]).To(Equal("again"))
+		Expect(secret.Annotations[pairingExpiresKey]).NotTo(BeEmpty())
 	})
 })
 
@@ -619,21 +610,24 @@ func TestEnsurePairingLinkBranches(t *testing.T) {
 		}
 	})
 
-	t.Run("a stale link is refreshed", func(t *testing.T) {
-		stale := &corev1.Secret{
+	t.Run("a request annotation mints a new link", func(t *testing.T) {
+		existing := &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: key.Name, Namespace: key.Namespace,
 				Annotations: map[string]string{
 					pairingRefreshedKey: time.Now().UTC().Add(-2 * time.Hour).Format(time.RFC3339),
+					pairingRequestKey:   "old",
 				},
 			},
 			Data: map[string][]byte{pairingKeyURL: []byte("https://old.example/link")},
 		}
-		reconciler, writer := unitReconciler(t, stale)
+		workspace := testWorkspace()
+		workspace.Annotations = map[string]string{joczboxv1alpha1.AnnotationRequestPairing: "new"}
+		reconciler, writer := unitReconciler(t, existing)
 		writer.ExecFn = func(context.Context, string, []string) (string, error) {
 			return "https://new.example/link", nil
 		}
-		reconciler.ensurePairingLink(context.Background(), testWorkspace(), readySandbox())
+		reconciler.ensurePairingLink(context.Background(), workspace, readySandbox())
 
 		secret := &corev1.Secret{}
 		if err := reconciler.Get(context.Background(), key, secret); err != nil {
@@ -641,6 +635,27 @@ func TestEnsurePairingLinkBranches(t *testing.T) {
 		}
 		if string(secret.Data[pairingKeyURL]) != "https://new.example/link" {
 			t.Fatalf("link = %q", secret.Data[pairingKeyURL])
+		}
+		if secret.Annotations[pairingRequestKey] != "new" {
+			t.Fatalf("request annotation = %q", secret.Annotations[pairingRequestKey])
+		}
+		if secret.Annotations[pairingExpiresKey] == "" {
+			t.Fatal("the expiry annotation is missing")
+		}
+	})
+
+	t.Run("an unchanged request does not remint", func(t *testing.T) {
+		existing := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: key.Name, Namespace: key.Namespace,
+				Annotations: map[string]string{pairingRequestKey: ""},
+			},
+			Data: map[string][]byte{pairingKeyURL: []byte("https://old.example/link")},
+		}
+		reconciler, writer := unitReconciler(t, existing)
+		reconciler.ensurePairingLink(context.Background(), testWorkspace(), readySandbox())
+		if len(writer.Execs) != 0 {
+			t.Fatal("a link was minted without a new request")
 		}
 	})
 
@@ -672,10 +687,12 @@ func TestEnsurePairingLinkBranches(t *testing.T) {
 		stale := &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: key.Name, Namespace: key.Namespace,
-				Annotations: map[string]string{pairingRefreshedKey: "2000-01-01T00:00:00Z"},
+				Annotations: map[string]string{pairingRequestKey: "old"},
 			},
 			Data: map[string][]byte{pairingKeyURL: []byte("https://old.example/link")},
 		}
+		workspace := testWorkspace()
+		workspace.Annotations = map[string]string{joczboxv1alpha1.AnnotationRequestPairing: "new"}
 		reconciler, writer := unitReconcilerWith(t, interceptor.Funcs{
 			Update: func(context.Context, client.WithWatch, client.Object, ...client.UpdateOption) error {
 				return errors.New("forbidden")
@@ -684,7 +701,7 @@ func TestEnsurePairingLinkBranches(t *testing.T) {
 		writer.ExecFn = func(context.Context, string, []string) (string, error) {
 			return "https://new.example/link", nil
 		}
-		reconciler.ensurePairingLink(context.Background(), testWorkspace(), readySandbox())
+		reconciler.ensurePairingLink(context.Background(), workspace, readySandbox())
 	})
 }
 

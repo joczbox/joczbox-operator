@@ -78,6 +78,9 @@ const (
 	// AnnotationConfirmDelete must name the workspace before the operator
 	// deletes its sandbox. Deleting a sandbox garbage-collects its storage.
 	AnnotationConfirmDelete = "joczbox.kieley.io/confirm-delete"
+	// AnnotationRequestPairing asks for a fresh one-time pairing link. Any new
+	// value triggers a mint; links are single-use and expire in five minutes.
+	AnnotationRequestPairing = "joczbox.kieley.io/pair"
 )
 
 // SandboxRef pins an existing sandbox by name (adoption). When set, a missing

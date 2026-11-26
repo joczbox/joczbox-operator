@@ -100,8 +100,6 @@ type WorkspaceReconciler struct {
 	// Routes applies the exposure objects in the gateway namespace. Nil
 	// reports RouteNotApplied: a deployment without it cannot publish.
 	Routes RouteApplier
-	// PairingRefresh bounds how often the one-time link is regenerated.
-	PairingRefresh time.Duration
 	// CredentialRef names the Secret holding the platform credential. It is
 	// used by startup wiring, not by a reconcile.
 	CredentialRef types.NamespacedName

@@ -167,6 +167,26 @@ ConfigMap must exist in the operator's namespace before the first create.
    them. Sandbox, PVC and Service are never written or deleted through
    Kubernetes: those go through the gateway.
 
+### Pairing link (OpenCode web login)
+
+The sandbox's OpenCode service mints a one-time link on request. It **works once
+and expires in five minutes**, so the operator does not rewrite it on a timer:
+
+```sh
+kubectl -n joczbox annotate jbws sandbox-1 \
+  joczbox.kieley.io/pair="$(date +%s)" --overwrite
+# within five minutes:
+kubectl -n joczbox get secret joczbox-pairing-sandbox-1 \
+  -o jsonpath='{.data.url}' | base64 -d
+```
+
+Open the printed URL in a browser against the public host
+(`https://<workspace>--<sandbox>--svc.<base-domain>/`). The Secret also carries
+`joczbox.kieley.io/refreshed-at` and `joczbox.kieley.io/expires-at` so the
+validity window is visible without reading the value. Inside the sandbox use
+`/usr/local/bin/k8s-pair`, not a bare `opencode pair`: the bare command prints
+the internal `127.0.0.1:15000` URL and can spawn a second, ephemeral service.
+
 ### Deleting a workspace
 
 A `Workspace` the operator created carries the finalizer

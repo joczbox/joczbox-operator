@@ -56,12 +56,14 @@ const (
 	pairingSecretPrefix = "joczbox-pairing-"
 	pairingKeyURL       = "url"
 	pairingRefreshedKey = "joczbox.kieley.io/refreshed-at"
+	pairingExpiresKey   = "joczbox.kieley.io/expires-at"
+	pairingRequestKey   = "joczbox.kieley.io/pair-request"
 	// pairCommand prints the one-time link inside the sandbox.
 	pairCommand = "/usr/local/bin/k8s-pair"
-	// defaultPairingRefresh bounds how often the one-time link is regenerated:
-	// every exec mints a new URL, so rewriting it on every resync would
-	// invalidate the link a user is about to open.
-	defaultPairingRefresh = 30 * time.Minute
+	// pairingTTL is how long a link stays usable. The service mints links that
+	// work once and expire in five minutes; the Secret records the deadline so
+	// nobody has to guess.
+	pairingTTL = 5 * time.Minute
 )
 
 var (
@@ -351,8 +353,12 @@ func (r *WorkspaceReconciler) reportExposure(workspace *joczboxv1alpha1.Workspac
 	return ctrl.Result{RequeueAfter: r.resync()}
 }
 
-// ensurePairingLink refreshes the one-time link when the sandbox is usable. The
-// link is written to a Secret and never to status or logs.
+// ensurePairingLink mints a one-time link when the sandbox is usable and either
+// no link exists or the workspace asks for a new one with
+// AnnotationRequestPairing. It does not refresh on a timer: a link is
+// single-use and expires in five minutes, so a periodically rewritten Secret
+// would almost always hold a dead link. The link is written to a Secret and
+// never to status or logs.
 func (r *WorkspaceReconciler) ensurePairingLink(ctx context.Context, workspace *joczboxv1alpha1.Workspace, sandbox gateway.Sandbox) {
 	writer := r.writerAdapter()
 	if writer == nil || sandbox.Phase != sandboxPhaseReady {
@@ -362,17 +368,20 @@ func (r *WorkspaceReconciler) ensurePairingLink(ctx context.Context, workspace *
 	key := types.NamespacedName{Namespace: workspace.Namespace, Name: pairingSecretPrefix + workspace.Name}
 	existing := &corev1.Secret{}
 	getErr := r.Get(ctx, key, existing)
-	switch {
-	case getErr == nil && pairingFresh(existing, r.pairingRefresh()):
-		return
-	case getErr != nil && !apierrors.IsNotFound(getErr):
+	if getErr != nil && !apierrors.IsNotFound(getErr) {
 		log.FromContext(ctx).V(1).Info("pairing Secret is unreadable", "secret", key.Name)
+		return
+	}
+
+	request := workspace.Annotations[joczboxv1alpha1.AnnotationRequestPairing]
+	if getErr == nil && existing.Annotations[pairingRequestKey] == request && len(existing.Data[pairingKeyURL]) > 0 {
+		// Already minted for this request. A link is not refreshed speculatively.
 		return
 	}
 
 	output, err := writer.Exec(ctx, sandbox.Name, []string{pairCommand})
 	if err != nil {
-		// The link stays as it is; the next resync retries.
+		// The existing link stays as it is; the next request retries.
 		log.FromContext(ctx).V(1).Info("pairing command failed", "sandbox", sandbox.Name)
 		return
 	}
@@ -382,22 +391,23 @@ func (r *WorkspaceReconciler) ensurePairingLink(ctx context.Context, workspace *
 		return
 	}
 
-	refresh := time.Now().UTC().Format(time.RFC3339)
+	now := time.Now().UTC()
+	annotations := map[string]string{
+		pairingRefreshedKey: now.Format(time.RFC3339),
+		pairingExpiresKey:   now.Add(pairingTTL).Format(time.RFC3339),
+		pairingRequestKey:   request,
+	}
 	if apierrors.IsNotFound(getErr) {
 		secret := &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      key.Name,
-				Namespace: key.Namespace,
-				Labels: map[string]string{
-					labelManagedBy: managedByOperator,
-					labelPartOf:    partOfValue,
-					labelWorkspace: workspace.Name,
-				},
+				Name:        key.Name,
+				Namespace:   key.Namespace,
+				Labels:      pairingLabels(workspace),
+				Annotations: annotations,
 			},
 			Type: corev1.SecretTypeOpaque,
 			Data: map[string][]byte{pairingKeyURL: []byte(link)},
 		}
-		secret.Annotations = map[string]string{pairingRefreshedKey: refresh}
 		if err := r.Create(ctx, secret); err != nil {
 			log.FromContext(ctx).V(1).Info("pairing Secret was not created", "secret", key.Name)
 			return
@@ -413,7 +423,9 @@ func (r *WorkspaceReconciler) ensurePairingLink(ctx context.Context, workspace *
 	if existing.Annotations == nil {
 		existing.Annotations = map[string]string{}
 	}
-	existing.Annotations[pairingRefreshedKey] = refresh
+	for name, value := range annotations {
+		existing.Annotations[name] = value
+	}
 	if err := r.Update(ctx, existing); err != nil {
 		log.FromContext(ctx).V(1).Info("pairing Secret was not updated", "secret", key.Name)
 		return
@@ -421,26 +433,13 @@ func (r *WorkspaceReconciler) ensurePairingLink(ctx context.Context, workspace *
 	log.FromContext(ctx).V(1).Info("pairing link refreshed", "secret", key.Name)
 }
 
-// pairingFresh reports whether the stored link is still within its refresh
-// window. A missing or unparsable timestamp refreshes.
-func pairingFresh(secret *corev1.Secret, window time.Duration) bool {
-	stamp := secret.Annotations[pairingRefreshedKey]
-	if stamp == "" {
-		return false
+// pairingLabels are the ownership markers on the pairing Secret.
+func pairingLabels(workspace *joczboxv1alpha1.Workspace) map[string]string {
+	return map[string]string{
+		labelManagedBy: managedByOperator,
+		labelPartOf:    partOfValue,
+		labelWorkspace: workspace.Name,
 	}
-	refreshed, err := time.Parse(time.RFC3339, stamp)
-	if err != nil {
-		return false
-	}
-	return time.Since(refreshed) < window
-}
-
-// pairingRefresh is the configured refresh window.
-func (r *WorkspaceReconciler) pairingRefresh() time.Duration {
-	if r.PairingRefresh > 0 {
-		return r.PairingRefresh
-	}
-	return defaultPairingRefresh
 }
 
 // firstURL extracts the first http(s) URL from command output without logging
