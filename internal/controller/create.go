@@ -270,8 +270,7 @@ func reportBlocked(workspace *joczboxv1alpha1.Workspace, generation int64, err e
 }
 
 // reportCollision refuses to touch a sandbox that is not this workspace's.
-func (r *WorkspaceReconciler) reportCollision(workspace *joczboxv1alpha1.Workspace, generation int64, sandboxName string) ctrl.Result {
-	message := fmt.Sprintf("sandbox %q exists but is not owned by this workspace; refusing to create or adopt over it", sandboxName)
+func (r *WorkspaceReconciler) reportCollision(workspace *joczboxv1alpha1.Workspace, generation int64, message string) ctrl.Result {
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionDeployed,
 		metav1.ConditionFalse, joczboxv1alpha1.ReasonSandboxCollision, message, generation)
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionReady,
@@ -281,4 +280,10 @@ func (r *WorkspaceReconciler) reportCollision(workspace *joczboxv1alpha1.Workspa
 	workspace.Status.PolicyVersion = 0
 	observeSandboxCreate("collision")
 	return ctrl.Result{RequeueAfter: r.resync()}
+}
+
+// adoptUnmarked reports whether the workspace explicitly opts in to adopting a
+// sandbox that carries no ownership markers. Absent means false.
+func adoptUnmarked(workspace *joczboxv1alpha1.Workspace) bool {
+	return workspace.Annotations[joczboxv1alpha1.AnnotationAdoptUnmarked] == "true"
 }

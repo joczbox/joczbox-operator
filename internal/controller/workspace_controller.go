@@ -345,6 +345,7 @@ func (r *WorkspaceReconciler) writeStatus(ctx context.Context, workspace *joczbo
 // reconcile mutates only workspace.Status.
 func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv1alpha1.Workspace) (ctrl.Result, error) {
 	generation := workspace.Generation
+	previousGatewayNamespace := workspace.Status.Gateway.Namespace
 	workspace.Status.SandboxName = ResolveSandboxName(workspace)
 
 	if err := ValidateSpec(workspace); err != nil {
@@ -359,6 +360,15 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 		workspace.Status.ObservedGeneration = workspace.Status.BoundGeneration
 		logf.FromContext(ctx).Info("workspace spec rejected", "reason", reason, "message", err.Error())
 		return ctrl.Result{}, nil
+	}
+
+	// A new generation must name a readable, valid policy profile. It is read
+	// once per generation, not per resync: the profile is a create input, and a
+	// running workspace is left untouched by a bad reference.
+	if workspace.Generation != workspace.Status.BoundGeneration {
+		if err := r.validatePolicyProfile(ctx, workspace); err != nil {
+			return r.reportSpecBlocked(ctx, workspace, generation, err), nil
+		}
 	}
 
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionValid,
@@ -396,6 +406,10 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionGatewayReachable,
 		metav1.ConditionTrue, joczboxv1alpha1.ReasonGatewayReady, "gateway responded", generation)
 
+	if result, done := r.cleanupPreviousRoutes(ctx, workspace, previousGatewayNamespace, record, generation); done {
+		return result, nil
+	}
+
 	conflicts, err := r.duplicateClaims(ctx, workspace)
 	if err != nil {
 		return ctrl.Result{}, NewTransientErrorWithCause(joczboxv1alpha1.ReasonReadFailed, err,
@@ -431,10 +445,13 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	deployedReason := joczboxv1alpha1.ReasonSandboxFound
 	switch classifyOwnership(workspace, sandbox) {
 	case ownershipForeign:
-		return r.reportCollision(workspace, generation, sandboxName), nil
+		message := fmt.Sprintf("sandbox %q exists but is not owned by this workspace; refusing to create or adopt over it", sandboxName)
+		return r.reportCollision(workspace, generation, message), nil
 	case ownershipUnmarked:
-		if !pinned {
-			return r.reportCollision(workspace, generation, sandboxName), nil
+		message := fmt.Sprintf("sandbox %q has no ownership markers; annotate %s=true on the workspace to adopt it",
+			sandboxName, joczboxv1alpha1.AnnotationAdoptUnmarked)
+		if !pinned || !adoptUnmarked(workspace) {
+			return r.reportCollision(workspace, generation, message), nil
 		}
 		deployedReason = joczboxv1alpha1.ReasonSandboxAdopted
 	case ownershipOurs:
@@ -482,6 +499,32 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	}
 
 	return exposureResult, nil
+}
+
+// validatePolicyProfile reads and parses the profile a create would use.
+func (r *WorkspaceReconciler) validatePolicyProfile(ctx context.Context, workspace *joczboxv1alpha1.Workspace) error {
+	_, err := r.loadPolicyProfile(ctx, workspace)
+	return err
+}
+
+// reportSpecBlocked records a spec that cannot proceed without touching the
+// running workspace: a validation failure waits for a new generation, a
+// transient read retries on the resync.
+func (r *WorkspaceReconciler) reportSpecBlocked(ctx context.Context, workspace *joczboxv1alpha1.Workspace, generation int64, err error) ctrl.Result {
+	reason := joczboxv1alpha1.ReasonValidationFailed
+	if conditionErr, ok := AsConditionError(err); ok {
+		reason = conditionErr.ConditionReason()
+	}
+	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionValid,
+		metav1.ConditionFalse, reason, err.Error(), generation)
+	workspace.Status.ObservedGeneration = workspace.Status.BoundGeneration
+	logf.FromContext(ctx).Info("workspace spec rejected", "reason", reason, "message", err.Error())
+
+	var validation *ValidationError
+	if errors.As(err, &validation) {
+		return ctrl.Result{}
+	}
+	return ctrl.Result{RequeueAfter: r.resync()}
 }
 
 // applySandboxReadiness maps the sandbox phase onto Deployed/Ready and the

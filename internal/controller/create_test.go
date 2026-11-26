@@ -245,6 +245,35 @@ var _ = Describe("Sandbox creation (US1)", func() {
 		Expect(got.Status.Phase).To(Equal(joczboxv1alpha1.WorkspacePhaseDegraded))
 	})
 
+	It("refuses an unmarked pinned sandbox unless the workspace opts in", func() {
+		harness := newCreateHarness()
+		harness.sandboxes["unmarked-pin"] = gateway.Sandbox{Name: "unmarked-pin", Phase: "Ready"}
+
+		withoutOptim := createWorkspace("without-optin", func(workspace *joczboxv1alpha1.Workspace) {
+			workspace.Spec.Sandbox.Name = "unmarked-pin"
+		})
+		reconcileOnce(harness.reconciler(), withoutOptim)
+		got := fetchWorkspace(withoutOptim)
+		expectCondition(got, joczboxv1alpha1.ConditionDeployed, metav1.ConditionFalse, joczboxv1alpha1.ReasonSandboxCollision)
+		Expect(conditionOf(got, joczboxv1alpha1.ConditionDeployed).Message).To(ContainSubstring("adopt-unmarked"))
+
+		explicitFalse := createWorkspace("explicit-false", func(workspace *joczboxv1alpha1.Workspace) {
+			workspace.Spec.Sandbox.Name = "unmarked-pin"
+			workspace.Annotations = map[string]string{joczboxv1alpha1.AnnotationAdoptUnmarked: "false"}
+		})
+		reconcileOnce(harness.reconciler(), explicitFalse)
+		expectCondition(fetchWorkspace(explicitFalse), joczboxv1alpha1.ConditionDeployed,
+			metav1.ConditionFalse, joczboxv1alpha1.ReasonSandboxCollision)
+
+		withOptim := createWorkspace("with-optin", func(workspace *joczboxv1alpha1.Workspace) {
+			workspace.Spec.Sandbox.Name = "unmarked-pin"
+			workspace.Annotations = map[string]string{joczboxv1alpha1.AnnotationAdoptUnmarked: "true"}
+		})
+		reconcileOnce(harness.reconciler(), withOptim)
+		expectCondition(fetchWorkspace(withOptim), joczboxv1alpha1.ConditionDeployed,
+			metav1.ConditionTrue, joczboxv1alpha1.ReasonSandboxAdopted)
+	})
+
 	It("refuses an unmarked same-name sandbox when the pin is empty", func() {
 		harness := newCreateHarness()
 		harness.sandboxes["unmarked"] = gateway.Sandbox{Name: "unmarked", Phase: "Ready"}
@@ -292,6 +321,75 @@ var _ = Describe("Sandbox creation (US1)", func() {
 		got := fetchWorkspace(workspace)
 		expectCondition(got, joczboxv1alpha1.ConditionValid, metav1.ConditionTrue, joczboxv1alpha1.ReasonCredentialsIncomplete)
 		expectCondition(got, joczboxv1alpha1.ConditionDeployed, metav1.ConditionTrue, joczboxv1alpha1.ReasonSandboxCreated)
+	})
+})
+
+var _ = Describe("Policy profile validation (US1)", func() {
+	BeforeEach(func() {
+		ensurePolicyProfile()
+	})
+
+	It("rejects an invalid profile on a new generation", func() {
+		bad := &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: "bad-policy", Namespace: testNamespace},
+			Data:       map[string]string{policyKey: "version: 1\nnetwork_policies:\n  x:\n    endpoints:\n      - host: example.com\n        port: 443\n"},
+		}
+		Expect(k8sClient.Create(ctx, bad)).To(Succeed())
+		DeferCleanup(func() { cleanupObject(ctx, bad) })
+
+		harness := newCreateHarness()
+		workspace := createWorkspace("bad-policy", func(workspace *joczboxv1alpha1.Workspace) {
+			creating()(workspace)
+			workspace.Spec.PolicyProfile = "bad-policy"
+		})
+
+		reconcileOnce(harness.reconciler(), workspace)
+
+		got := fetchWorkspace(workspace)
+		expectCondition(got, joczboxv1alpha1.ConditionValid, metav1.ConditionFalse, joczboxv1alpha1.ReasonValidationFailed)
+		Expect(conditionOf(got, joczboxv1alpha1.ConditionDeployed)).To(BeNil(), "validation must stop before the gateway read")
+		created, _ := harness.writer.Snapshot()
+		Expect(created).To(BeEmpty())
+	})
+
+	It("retries a missing profile", func() {
+		harness := newCreateHarness()
+		workspace := createWorkspace("missing-policy", func(workspace *joczboxv1alpha1.Workspace) {
+			creating()(workspace)
+			workspace.Spec.PolicyProfile = "no-such-profile"
+		})
+
+		result := reconcileOnce(harness.reconciler(), workspace)
+
+		expectCondition(fetchWorkspace(workspace), joczboxv1alpha1.ConditionValid,
+			metav1.ConditionFalse, joczboxv1alpha1.ReasonReadFailed)
+		Expect(result.RequeueAfter).To(Equal(time.Minute))
+		created, _ := harness.writer.Snapshot()
+		Expect(created).To(BeEmpty())
+	})
+
+	It("leaves a running workspace untouched", func() {
+		harness := newCreateHarness()
+		workspace := createWorkspace("running-policy", creating())
+		reconciler := harness.reconciler()
+		reconcileOnce(reconciler, workspace)
+		harness.sandboxes["running-policy"] = gateway.Sandbox{
+			Name: "running-policy", Phase: "Ready",
+			Labels: map[string]string{labelWorkspace: "running-policy", labelManagedBy: managedByOperator},
+		}
+		reconcileOnce(reconciler, fetchWorkspace(workspace))
+
+		latest := fetchWorkspace(workspace)
+		latest.Spec.PolicyProfile = "no-such-profile"
+		Expect(k8sClient.Update(ctx, latest)).To(Succeed())
+		reconcileOnce(reconciler, latest)
+
+		got := fetchWorkspace(workspace)
+		expectCondition(got, joczboxv1alpha1.ConditionValid, metav1.ConditionFalse, joczboxv1alpha1.ReasonReadFailed)
+		expectCondition(got, joczboxv1alpha1.ConditionDeployed, metav1.ConditionTrue, joczboxv1alpha1.ReasonSandboxFound)
+		expectCondition(got, joczboxv1alpha1.ConditionReady, metav1.ConditionTrue, joczboxv1alpha1.ReasonReconciled)
+		created, _ := harness.writer.Snapshot()
+		Expect(created).To(HaveLen(1), "a bad policy reference must not recreate the sandbox")
 	})
 })
 

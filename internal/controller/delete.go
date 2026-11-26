@@ -26,7 +26,6 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -164,16 +163,10 @@ func (r *WorkspaceReconciler) reconcileDelete(ctx context.Context, workspace *jo
 	if applier := r.Routes; applier != nil {
 		namespace := firstNonEmpty(record.Namespace, workspace.Status.Gateway.Namespace)
 		if namespace != "" {
-			for _, object := range []struct {
-				gvk  schema.GroupVersionKind
-				name string
-			}{
-				{httpRouteGVK, sandboxName + "-services"},
-				{backendTrafficPolicyGVK, sandboxName + "-streaming"},
-			} {
-				if err := applier.Delete(ctx, object.gvk, namespace, object.name); err != nil {
+			for _, ref := range routeRefs(sandboxName) {
+				if err := applier.Delete(ctx, ref.gvk, namespace, ref.name); err != nil {
 					return r.reportDeleteFailure(ctx, workspace, generation,
-						fmt.Sprintf("delete %s %s", object.gvk.Kind, object.name), err), nil
+						fmt.Sprintf("delete %s %s", ref.gvk.Kind, ref.name), err), nil
 				}
 			}
 		}

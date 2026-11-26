@@ -414,6 +414,25 @@ var _ = Describe("Exposure (US2)", func() {
 			metav1.ConditionFalse, joczboxv1alpha1.ReasonBaseDomainMissing)
 	})
 
+	It("removes route objects from the previous gateway namespace", func() {
+		harness := newCreateHarness()
+		workspace := createWorkspace("gw-move", creating())
+		reconciler := harness.reconciler()
+		reconciler.GatewayBaseDomain = testBaseDomain
+		reconcileOnce(reconciler, workspace)
+
+		latest := fetchWorkspace(workspace)
+		latest.Status.Gateway.Namespace = "openshell-previous"
+		Expect(k8sClient.Status().Update(ctx, latest)).To(Succeed())
+
+		reconcileOnce(reconciler, latest)
+
+		Expect(harness.routes.Deleted).To(ConsistOf(
+			"HTTPRoute/openshell-previous/gw-move-services",
+			"BackendTrafficPolicy/openshell-previous/gw-move-streaming",
+		))
+	})
+
 	It("writes the pairing link to a Secret and never to status", func() {
 		const link = "https://default--paired--svc.gw.example/pair?token=secret-token"
 		harness := newCreateHarness()

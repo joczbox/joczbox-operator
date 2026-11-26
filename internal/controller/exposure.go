@@ -340,21 +340,53 @@ func (r *WorkspaceReconciler) removeExposure(ctx context.Context, workspace *joc
 		}
 	}
 	if r.Routes != nil && record.Namespace != "" {
-		for _, gvk := range []schema.GroupVersionKind{httpRouteGVK, backendTrafficPolicyGVK} {
-			name := sandboxName + "-services"
-			if gvk == backendTrafficPolicyGVK {
-				name = sandboxName + "-streaming"
-			}
-			if err := r.Routes.Delete(ctx, gvk, record.Namespace, name); err != nil {
+		for _, ref := range routeRefs(sandboxName) {
+			if err := r.Routes.Delete(ctx, ref.gvk, record.Namespace, ref.name); err != nil {
 				SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
 					metav1.ConditionFalse, joczboxv1alpha1.ReasonRouteNotApplied,
-					fmt.Sprintf("delete %s %s: %v", gvk.Kind, name, err), generation)
+					fmt.Sprintf("delete %s %s: %v", ref.gvk.Kind, ref.name, err), generation)
 				return
 			}
 		}
 	}
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
 		metav1.ConditionFalse, joczboxv1alpha1.ReasonExposureDisabled, "exposure mode is none", generation)
+}
+
+// routeRef identifies one exposure object in the gateway namespace.
+type routeRef struct {
+	gvk  schema.GroupVersionKind
+	name string
+}
+
+// routeRefs are the two objects that make up an exposure for one sandbox.
+func routeRefs(sandboxName string) []routeRef {
+	return []routeRef{
+		{httpRouteGVK, sandboxName + "-services"},
+		{backendTrafficPolicyGVK, sandboxName + "-streaming"},
+	}
+}
+
+// cleanupPreviousRoutes removes the exposure objects from the gateway namespace
+// this workspace used before the gateway was reprovisioned. The routes live
+// beside the gateway, not with the Workspace, so they cannot move themselves.
+func (r *WorkspaceReconciler) cleanupPreviousRoutes(ctx context.Context, workspace *joczboxv1alpha1.Workspace, previousNamespace string, record hypershell.Gateway, generation int64) (ctrl.Result, bool) {
+	sandboxName := workspace.Status.SandboxName
+	if previousNamespace == "" || previousNamespace == record.Namespace || sandboxName == "" || r.Routes == nil {
+		return ctrl.Result{}, false
+	}
+	for _, ref := range routeRefs(sandboxName) {
+		if err := r.Routes.Delete(ctx, ref.gvk, previousNamespace, ref.name); err != nil {
+			SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+				metav1.ConditionFalse, joczboxv1alpha1.ReasonRouteNotApplied,
+				fmt.Sprintf("delete %s %s from the previous gateway namespace %s: %v",
+					ref.gvk.Kind, ref.name, previousNamespace, err), generation)
+			return ctrl.Result{RequeueAfter: r.resync()}, true
+		}
+	}
+	log.FromContext(ctx).Info("removed exposure objects from the previous gateway namespace",
+		"namespace", previousNamespace, "sandbox", sandboxName)
+	return ctrl.Result{}, false
 }
 
 // findExposedService returns the gateway service with the given name.

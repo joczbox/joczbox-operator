@@ -81,6 +81,10 @@ const (
 	// AnnotationRequestPairing asks for a fresh one-time pairing link. Any new
 	// value triggers a mint; links are single-use and expire in five minutes.
 	AnnotationRequestPairing = "joczbox.kieley.io/pair"
+	// AnnotationAdoptUnmarked must be "true" before a pinned sandbox with no
+	// ownership markers may be adopted. Absent means false: an unmarked sandbox
+	// is a collision unless the workspace explicitly opts in.
+	AnnotationAdoptUnmarked = "joczbox.kieley.io/adopt-unmarked"
 )
 
 // SandboxRef pins an existing sandbox by name (adoption). When set, a missing

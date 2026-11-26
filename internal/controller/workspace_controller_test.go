@@ -110,6 +110,12 @@ func adopting(sandbox string) func(*joczboxv1alpha1.Workspace) {
 			Mode: joczboxv1alpha1.ExposureModeService,
 			Port: 15000,
 		}
+		// Adoption of an unmarked sandbox is opt-in; the shared helper is the
+		// documented adopted-workspace path (sandbox-1 predates the operator).
+		if workspace.Annotations == nil {
+			workspace.Annotations = map[string]string{}
+		}
+		workspace.Annotations[joczboxv1alpha1.AnnotationAdoptUnmarked] = "true"
 	}
 }
 
