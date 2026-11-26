@@ -205,10 +205,24 @@ func (r *WorkspaceReconciler) reportDeleteFailure(ctx context.Context, workspace
 }
 
 // ownerReference makes a same-namespace dependent collect with the Workspace.
+//
+// It is built by hand rather than with metav1.NewControllerRef because that sets
+// blockOwnerDeletion, and OpenShift's OwnerReferencesPermissionEnforcement
+// admission then requires update on the owner's finalizers subresource, which
+// this operator deliberately does not hold. Background garbage collection does
+// not need blockOwnerDeletion.
+//
 // Only same-namespace objects may use this; the route objects in the gateway
 // namespace deliberately do not.
 func ownerReference(workspace *joczboxv1alpha1.Workspace) metav1.OwnerReference {
-	return *metav1.NewControllerRef(workspace, joczboxv1alpha1.GroupVersion.WithKind("Workspace"))
+	controller := true
+	return metav1.OwnerReference{
+		APIVersion: joczboxv1alpha1.GroupVersion.String(),
+		Kind:       "Workspace",
+		Name:       workspace.Name,
+		UID:        workspace.UID,
+		Controller: &controller,
+	}
 }
 
 // setOwnerReference adds the owner reference when it is missing, returning

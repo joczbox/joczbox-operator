@@ -368,7 +368,7 @@ func (r *WorkspaceReconciler) ensurePairingLink(ctx context.Context, workspace *
 		// removes it, even when the stored link is still fresh.
 		if setOwnerReference(workspace, existing) {
 			if err := r.Update(ctx, existing); err != nil {
-				log.FromContext(ctx).V(1).Info("pairing Secret ownership was not recorded", "secret", key.Name)
+				log.FromContext(ctx).V(1).Info("pairing Secret ownership was not recorded", "secret", key.Name, "error", err.Error())
 				return
 			}
 		}

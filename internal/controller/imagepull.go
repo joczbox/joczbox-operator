@@ -124,7 +124,7 @@ func (r *WorkspaceReconciler) adoptPullGrant(ctx context.Context, workspace *joc
 		return
 	}
 	if err := r.Update(ctx, binding); err != nil {
-		log.FromContext(ctx).V(1).Info("pull grant ownership was not recorded", "rolebinding", name)
+		log.FromContext(ctx).V(1).Info("pull grant ownership was not recorded", "rolebinding", name, "error", err.Error())
 	}
 }
 
