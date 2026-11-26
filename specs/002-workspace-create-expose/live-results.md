@@ -208,3 +208,12 @@ the Workspace carries a new `joczbox.kieley.io/pair` value; the Secret records
 annotating `sandbox-1` minted at `11:27:44Z` with expiry `11:32:44Z`, and the link
 answered `200` with a token immediately afterwards. No second service or route is
 needed: the service serves the UI and the pairing endpoint on `svc`.
+
+## P2 follow-ups (2026-11-26)
+
+| Change | Live evidence |
+|---|---|
+| Adoption is opt-in for unmarked sandboxes | `joczbox` was annotated `joczbox.kieley.io/adopt-unmarked=true` before the rollout; after it, the workspace still reports `Deployed=True/SandboxAdopted`, `Ready` and `Exposed`. The negative cases (annotation absent or `"false"` → `SandboxCollision`) are envtest. |
+| Policy profile validated on a new generation | `sandbox-1` was patched to `policyProfile: missing-policy`: `Valid=False/ReadFailed` naming `joczbox/missing-policy`, while `Deployed`, `Ready` and `Exposed` stayed `True` and the pod creation timestamp did not change (no recreate). Reverting the field restored `Valid=True/ValidationSucceeded`; both parity checks are identical. |
+| Previous gateway namespace cleanup | envtest only: the gateway was not reprovisioned. The test seeds `status.gateway.namespace=openshell-previous`; both route objects are deleted there before the apply in the current namespace. |
+| SC-002 re-check | After the P2 deploy: no `Expose` calls over 75 s, workspace resource versions unchanged, zero status writes in the second window. |
