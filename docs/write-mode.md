@@ -161,10 +161,12 @@ same wiring the reconciler uses, then checks every workspace in the namespace
 | Pairing | the Secret's `url`/`expires-at` is broken — **expired links only warn** (they are single-use, five minutes) |
 | Host probe | `--check-host` only: the public route must answer 200/401/403 |
 
-`hack/live-build.sh --deploy` also pins the CronJob to the deployed digest, so the
-drift check never runs an older binary. The route checks reuse the bootstrap
-grant, so the CronJob's service account (the operator's) needs the
-gateway-namespace Role. A workspace that is not yet
+`make deploy-write-mode` includes `config/verify`, so the CronJob is created with
+the same credential and gateway env as the manager and its image is pinned to the
+deployed digest. `hack/live-build.sh --deploy` keeps the CronJob on the same
+digest for later builds, so the drift check never runs an older binary. The route
+checks reuse the bootstrap grant, so the CronJob's service account (the
+operator's) needs the gateway-namespace Role. A workspace that is not yet
 `Ready` warns rather than fails, so a create in flight does not trip the job.
 
 The golden fixtures remain the independent comparison:

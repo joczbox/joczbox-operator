@@ -1,0 +1,19 @@
+# The verify CronJob reuses the reconciler's wiring, so it needs the same
+# platform target as the manager args above. Change these values for another
+# installation; they mirror manager-write-args.yaml.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: verify
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: verify
+            env:
+            - name: JOCZBOX_GATEWAY
+              value: example-gateway
+            - name: JOCZBOX_HYPERSHELL_URL
+              value: http://hypershell.example.com:8000

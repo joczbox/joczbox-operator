@@ -2,8 +2,12 @@
 #
 # Deploy with:
 #   make deploy-write-mode IMG=<image>
-# or:
+#
+# The Makefile pins both the manager and the verify CronJob to IMG. If you apply
+# the raw build instead, set both images yourself:
 #   kustomize build config/overlays/write-mode | kubectl apply -f -
+#   kubectl -n joczbox set image deployment/joczbox-operator-controller-manager manager=<image>
+#   kubectl -n joczbox set image cronjob/verify verify=<image>
 #
 # The argument values are for the joczbox cluster (example.com): the platform
 # API URL, the gateway name and the public service domain. Change them for
@@ -11,7 +15,16 @@
 # docs/write-mode.md.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+
+# The verify CronJob has no prefix of its own; pin the namespace here so it
+# lands beside the manager instead of the kubectl default namespace.
+namespace: joczbox
+
 resources:
 - ../../default
+# The drift check: same binary, same credential, same reads as the reconciler.
+- ../../verify
+
 patches:
 - path: manager-write-args.yaml
+- path: verify-write-env.yaml

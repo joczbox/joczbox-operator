@@ -157,6 +157,8 @@ deploy-write-mode: manifests kustomize ## Deploy with the gateway write path ena
 	"$(KUSTOMIZE)" build config/overlays/write-mode | "$(KUBECTL)" apply -f -
 	"$(KUBECTL)" -n "$(DEPLOY_NAMESPACE)" set image \
 		deployment/joczbox-operator-controller-manager manager="$(IMG)"
+	"$(KUBECTL)" -n "$(DEPLOY_NAMESPACE)" set image \
+		cronjob/verify verify="$(IMG)"
 
 .PHONY: undeploy
 undeploy: kustomize ## Undeploy controller from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
