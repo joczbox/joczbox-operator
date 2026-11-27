@@ -197,6 +197,23 @@ var _ = Describe("Sandbox creation (US1)", func() {
 		Expect(binding.Subjects[0].Name).To(Equal("openshell-gateway-sandbox"))
 	})
 
+	It("attaches the configured providers at create", func() {
+		harness := newCreateHarness()
+		reconciler := harness.reconciler()
+		reconciler.DefaultProviders = []string{"enmaas"}
+		workspace := createWorkspace("with-providers", func(workspace *joczboxv1alpha1.Workspace) {
+			creating()(workspace)
+			workspace.Spec.Providers = []string{"github-ro"}
+		})
+
+		reconcileOnce(reconciler, workspace)
+
+		created, _ := harness.writer.Snapshot()
+		Expect(created).To(HaveLen(1))
+		Expect(created[0].Spec.Providers).To(Equal([]string{"enmaas", "github-ro"}),
+			"the deployment provider and the workspace provider are both attached")
+	})
+
 	It("adopts a pinned sandbox without creating anything", func() {
 		harness := newCreateHarness()
 		harness.sandboxes[adoptedSandbox] = gateway.Sandbox{Name: adoptedSandbox, Phase: "Ready", PolicyVersion: 3}
@@ -211,6 +228,28 @@ var _ = Describe("Sandbox creation (US1)", func() {
 		expectCondition(got, joczboxv1alpha1.ConditionReady, metav1.ConditionTrue, joczboxv1alpha1.ReasonReconciled)
 		Expect(got.Status.SandboxName).To(Equal(adoptedSandbox))
 		Expect(got.Status.ImageDigest).To(BeEmpty(), "an adopted sandbox's image was not chosen by the operator")
+	})
+
+	It("attaches a missing provider to a running adopted sandbox", func() {
+		harness := newCreateHarness()
+		harness.sandboxes[adoptedSandbox] = gateway.Sandbox{
+			Name:  adoptedSandbox,
+			Phase: "Ready",
+			Labels: map[string]string{
+				labelWorkspace: "late-provider", labelManagedBy: managedByOperator,
+			},
+		}
+		reconciler := harness.reconciler()
+		reconciler.DefaultProviders = []string{"enmaas"}
+		workspace := createWorkspace("late-provider", adopting(adoptedSandbox))
+
+		reconcileOnce(reconciler, workspace)
+
+		Expect(harness.writer.Attached).To(HaveLen(1), "the adopted sandbox had no provider")
+		Expect(harness.writer.Attached[0].Sandbox).To(Equal(adoptedSandbox))
+		Expect(harness.writer.Attached[0].Provider).To(Equal("enmaas"))
+		got := fetchWorkspace(workspace)
+		expectCondition(got, joczboxv1alpha1.ConditionReady, metav1.ConditionTrue, joczboxv1alpha1.ReasonReconciled)
 	})
 
 	It("errors on a set pin that names nothing and never creates", func() {

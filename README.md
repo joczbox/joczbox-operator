@@ -142,6 +142,7 @@ The manager needs three things to reach the platform:
 | `--gateway-base-domain` | `$JOCZBOX_BASE_DOMAIN` | Public service domain used when `spec.exposure.baseDomain` is empty |
 | `--gateway-listener` | `example-gateway-listener` | Gateway API listener the exposed routes attach to |
 | `--default-image` | `$JOCZBOX_DEFAULT_IMAGE` | Image used when the spec declares neither a digest nor a stream |
+| `--provider` | `$JOCZBOX_PROVIDERS` | Gateway credential provider attached to every sandbox, in addition to `spec.providers` (repeatable; the environment form is comma-separated). Attachment is what gives the sandbox placeholders instead of the real credential |
 | `--resync` | `60s` | Periodic requeue for remote state |
 | `--namespace` | `$POD_NAMESPACE`, else `joczbox` | The single namespace the operator is contained to; must match the Role and the Workspace location |
 
@@ -152,6 +153,13 @@ Writes are off by default. With `--enable-writes`, the operator creates a
 sandbox for a `Workspace` that has no pin, adopts one that does, and applies
 `config/bootstrap/policy-profile.yaml` as the policy it passes at create. That
 ConfigMap must exist in the operator's namespace before the first create.
+
+Every create also carries the sandbox's credential providers: the deployment's
+`--provider` set plus `spec.providers`, attached in the create request so the
+sandbox receives opaque placeholders and the provider's egress policy rather
+than the real credential. A sandbox adopted without a provider is converged on
+the next reconcile with `sandbox provider attach`; a failure reports
+`Ready=False/ProviderAttachFailed` and is retried without disturbing exposure.
 
 Adoption of a pinned sandbox requires an ownership label. A sandbox that carries
 **no** ownership markers is adopted only when the `Workspace` sets

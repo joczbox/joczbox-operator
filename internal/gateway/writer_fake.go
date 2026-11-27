@@ -26,21 +26,26 @@ import (
 type FakeWriter struct {
 	mu sync.Mutex
 
-	Created []CreateCall
-	Deleted []string
-	Stopped []string
-	Started []string
-	Exposed []ExposeCall
-	Unposed []string
-	Execs   []ExecCall
+	Created  []CreateCall
+	Deleted  []string
+	Stopped  []string
+	Started  []string
+	Exposed  []ExposeCall
+	Unposed  []string
+	Execs    []ExecCall
+	Attached []AttachCall
+	// AttachedProviders is the current attachment set per sandbox.
+	AttachedProviders map[string][]string
 
-	CreateFn   func(ctx context.Context, name string, spec CreateSpec) (Sandbox, error)
-	DeleteFn   func(ctx context.Context, name string) error
-	StopFn     func(ctx context.Context, name string) error
-	StartFn    func(ctx context.Context, name string) error
-	ExposeFn   func(ctx context.Context, sandbox, service string, port uint32) (Service, error)
-	UnexposeFn func(ctx context.Context, sandbox, service string) error
-	ExecFn     func(ctx context.Context, sandbox string, command []string) (string, error)
+	CreateFn    func(ctx context.Context, name string, spec CreateSpec) (Sandbox, error)
+	DeleteFn    func(ctx context.Context, name string) error
+	StopFn      func(ctx context.Context, name string) error
+	StartFn     func(ctx context.Context, name string) error
+	ExposeFn    func(ctx context.Context, sandbox, service string, port uint32) (Service, error)
+	UnexposeFn  func(ctx context.Context, sandbox, service string) error
+	ExecFn      func(ctx context.Context, sandbox string, command []string) (string, error)
+	AttachFn    func(ctx context.Context, sandbox, provider string) error
+	ProvidersFn func(ctx context.Context, sandbox string) ([]string, error)
 
 	// Endpoint/Retargets record re-discovery.
 	Endpoint  string
@@ -64,6 +69,12 @@ type ExposeCall struct {
 type ExecCall struct {
 	Sandbox string
 	Command []string
+}
+
+// AttachCall records one provider attachment.
+type AttachCall struct {
+	Sandbox  string
+	Provider string
 }
 
 func (f *FakeWriter) CreateSandbox(ctx context.Context, name string, spec CreateSpec) (Sandbox, error) {
@@ -134,6 +145,41 @@ func (f *FakeWriter) Exec(ctx context.Context, sandbox string, command []string)
 		return f.ExecFn(ctx, sandbox, command)
 	}
 	return "", nil
+}
+
+func (f *FakeWriter) AttachProvider(ctx context.Context, sandbox, provider string) error {
+	f.mu.Lock()
+	f.Attached = append(f.Attached, AttachCall{Sandbox: sandbox, Provider: provider})
+	if f.AttachedProviders == nil {
+		f.AttachedProviders = map[string][]string{}
+	}
+	attached := f.AttachedProviders[sandbox]
+	if !containsString(attached, provider) {
+		f.AttachedProviders[sandbox] = append(attached, provider)
+	}
+	f.mu.Unlock()
+	if f.AttachFn != nil {
+		return f.AttachFn(ctx, sandbox, provider)
+	}
+	return nil
+}
+
+func (f *FakeWriter) Providers(ctx context.Context, sandbox string) ([]string, error) {
+	if f.ProvidersFn != nil {
+		return f.ProvidersFn(ctx, sandbox)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.AttachedProviders[sandbox]...), nil
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }
 
 // Retarget implements Retargeter so re-discovery is observable.

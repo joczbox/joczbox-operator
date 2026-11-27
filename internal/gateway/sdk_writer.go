@@ -19,6 +19,7 @@ package gateway
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -104,15 +105,23 @@ func (w *SDKWriter) fail(err error) error {
 	return mapped
 }
 
+// toSDKSpec converts the operator's create intent into the SDK request. It is a
+// pure function so the mapping (including the providers that decide whether the
+// sandbox sees placeholders or raw credentials) is pinned by a test.
+func toSDKSpec(spec CreateSpec) *osdk.SandboxSpec {
+	return &osdk.SandboxSpec{
+		Template:      &osdk.SandboxTemplate{Image: spec.Image},
+		Command:       append([]string(nil), spec.Command...),
+		RestartPolicy: oserr.SandboxRestartPolicy(spec.RestartPolicy),
+		Environment:   copyStringMap(spec.Environment),
+		Policy:        toSDKPolicy(spec.Policy),
+		Providers:     append([]string(nil), spec.Providers...),
+	}
+}
+
 func (w *SDKWriter) CreateSandbox(ctx context.Context, name string, spec CreateSpec) (Sandbox, error) {
 	return observed("CreateSandbox", func() (Sandbox, error) {
-		sdkSpec := &osdk.SandboxSpec{
-			Template:      &osdk.SandboxTemplate{Image: spec.Image},
-			Command:       append([]string(nil), spec.Command...),
-			RestartPolicy: oserr.SandboxRestartPolicy(spec.RestartPolicy),
-			Environment:   copyStringMap(spec.Environment),
-			Policy:        toSDKPolicy(spec.Policy),
-		}
+		sdkSpec := toSDKSpec(spec)
 		var options []osdk.CreateOption
 		if len(spec.Labels) > 0 {
 			options = append(options, osdk.WithLabels(copyStringMap(spec.Labels)))
@@ -195,6 +204,40 @@ func (w *SDKWriter) Exec(ctx context.Context, sandbox string, command []string) 
 			return "", fmt.Errorf("%w: command exited %d: %s", ErrInvalid, result.ExitCode, stderr)
 		}
 		return strings.TrimSpace(string(result.Stdout)), nil
+	})
+}
+
+func (w *SDKWriter) AttachProvider(ctx context.Context, sandbox, provider string) error {
+	_, err := observed("AttachProvider", func() (struct{}, error) {
+		result, err := w.clientSnapshot().Sandboxes().AttachProvider(ctx, Workspace, sandbox, provider, 0)
+		if err != nil {
+			return struct{}{}, w.fail(err)
+		}
+		// Attached=false means the provider was already attached: the call is
+		// idempotent and the reconcile loop relies on that.
+		if result == nil {
+			return struct{}{}, fmt.Errorf("%w: attach provider %q returned no result", ErrInvalid, provider)
+		}
+		return struct{}{}, nil
+	})
+	return err
+}
+
+func (w *SDKWriter) Providers(ctx context.Context, sandbox string) ([]string, error) {
+	return observed("Providers", func() ([]string, error) {
+		providers, err := w.clientSnapshot().Sandboxes().ListAllProviders(ctx, Workspace, sandbox)
+		if err != nil {
+			return nil, w.fail(err)
+		}
+		names := make([]string, 0, len(providers))
+		for _, provider := range providers {
+			if provider == nil || provider.Name == "" {
+				continue
+			}
+			names = append(names, provider.Name)
+		}
+		sort.Strings(names)
+		return names, nil
 	})
 }
 

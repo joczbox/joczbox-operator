@@ -220,6 +220,10 @@ func (r *WorkspaceReconciler) createSandbox(ctx context.Context, workspace *jocz
 		Environment:   environment,
 		Labels:        ownershipLabels(workspace),
 		Policy:        &policy,
+		// Providers are part of the create request: attachment is what makes
+		// the sandbox receive placeholders and the provider's egress policy
+		// instead of a raw credential.
+		Providers: r.desiredProviders(workspace),
 	})
 	if err != nil {
 		if errors.Is(err, gateway.ErrAlreadyExists) {

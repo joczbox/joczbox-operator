@@ -22,3 +22,8 @@ spec:
         - --enable-writes=true
         - --gateway-base-domain=gw.example.com
         - --gateway-listener=example-gateway-listener
+        # Every sandbox in this installation carries the EnMaaS credential
+        # provider, so the key stays in the gateway and the sandbox only sees an
+        # opaque placeholder. A workspace may add providers but cannot remove
+        # this one.
+        - --provider=enmaas

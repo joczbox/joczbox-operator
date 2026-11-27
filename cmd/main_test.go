@@ -57,6 +57,42 @@ func TestWriteFlagDefaults(t *testing.T) {
 	if writes.Listener != "example-gateway-listener" {
 		t.Fatalf("listener = %q", writes.Listener)
 	}
+	if len(writes.Providers) != 0 {
+		t.Fatalf("providers = %v, want none by default", writes.Providers)
+	}
+}
+
+// TestProviderFlagDefaults pins the environment form of the provider list: a
+// deployment sets the platform-required providers once, without editing every
+// workspace.
+func TestProviderFlagDefaults(t *testing.T) {
+	t.Setenv("JOCZBOX_PROVIDERS", "enmaas, github-ro")
+
+	var writes writeFlags
+	fs := flag.NewFlagSet("providers-default", flag.ContinueOnError)
+	bindWriteFlags(fs, &writes)
+	if err := fs.Parse(nil); err != nil {
+		t.Fatalf("parse defaults: %v", err)
+	}
+	if got := []string(writes.Providers); len(got) != 2 || got[0] != "enmaas" || got[1] != "github-ro" {
+		t.Fatalf("providers = %v, want the environment list", got)
+	}
+}
+
+// TestProviderFlagIsRepeatable pins that --provider may be given per name and
+// that an explicit flag adds to the environment instead of replacing it.
+func TestProviderFlagIsRepeatable(t *testing.T) {
+	t.Setenv("JOCZBOX_PROVIDERS", "enmaas")
+
+	var writes writeFlags
+	fs := flag.NewFlagSet("providers-flags", flag.ContinueOnError)
+	bindWriteFlags(fs, &writes)
+	if err := fs.Parse([]string{"--provider=github-ro", "--provider=zeta"}); err != nil {
+		t.Fatalf("parse providers: %v", err)
+	}
+	if got := []string(writes.Providers); len(got) != 3 || got[0] != "enmaas" || got[2] != "zeta" {
+		t.Fatalf("providers = %v, want the environment set plus both flags", got)
+	}
 }
 
 // TestWriteFlagsOverrideDefaults asserts an explicit flag wins over the

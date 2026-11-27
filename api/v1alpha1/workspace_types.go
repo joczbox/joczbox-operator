@@ -63,6 +63,9 @@ const (
 	ReasonSandboxCollision      = "SandboxCollision"
 	ReasonCreateFailed          = "CreateFailed"
 	ReasonCredentialsIncomplete = "CredentialsIncomplete"
+	// ReasonProviderAttachFailed reports a credential provider the sandbox
+	// could not be given; the workspace stays unusable until it is attached.
+	ReasonProviderAttachFailed = "ProviderAttachFailed"
 	// ReasonDeleteFailed covers a cleanup step that is not a gateway outage.
 	ReasonDeleteFailed = "DeleteFailed"
 )
@@ -169,6 +172,17 @@ type WorkspaceSpec struct {
 	// Empty falls back to joczbox-sandbox-policy.
 	// +optional
 	PolicyProfile string `json:"policyProfile,omitempty"`
+
+	// Providers names gateway credential providers attached to the sandbox.
+	// A provider supplies opaque placeholder environment variables and its own
+	// egress policy, so the sandbox process never receives the real credential.
+	// The deployment's --provider set is always attached as well; a workspace
+	// can add a provider but cannot remove a platform-required one.
+	// +optional
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:items:MaxLength=63
+	// +kubebuilder:validation:items:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Providers []string `json:"providers,omitempty"`
 
 	// +optional
 	EgressPolicyRefs []string `json:"egressPolicyRefs,omitempty"`

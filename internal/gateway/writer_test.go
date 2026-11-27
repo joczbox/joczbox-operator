@@ -214,3 +214,26 @@ func TestFakeWriterPropagatesClassification(t *testing.T) {
 		t.Fatalf("exec failure = %v, want ErrUnauthenticated", err)
 	}
 }
+
+// TestToSDKSpecCarriesProviders pins that the create request carries the
+// attached providers: they are what makes the sandbox see placeholders and the
+// provider's egress policy instead of a raw credential.
+func TestToSDKSpecCarriesProviders(t *testing.T) {
+	spec := CreateSpec{
+		Image:     "img",
+		Providers: []string{"enmaas", "github-ro"},
+	}
+	sdkSpec := toSDKSpec(spec)
+	if got := sdkSpec.Providers; len(got) != 2 || got[0] != "enmaas" || got[1] != "github-ro" {
+		t.Fatalf("providers = %v, want the declared set", got)
+	}
+
+	spec.Providers[0] = "mutated"
+	if sdkSpec.Providers[0] != "enmaas" {
+		t.Fatal("providers were not copied into the request")
+	}
+
+	if empty := toSDKSpec(CreateSpec{Image: "img"}); len(empty.Providers) != 0 {
+		t.Fatalf("providers = %v, want none", empty.Providers)
+	}
+}

@@ -95,6 +95,10 @@ type WorkspaceReconciler struct {
 	GatewayListener string
 	// DefaultImage is used when the spec declares neither a digest nor a stream.
 	DefaultImage string
+	// DefaultProviders are gateway credential providers attached to every
+	// sandbox in addition to the workspace's own. They are the platform's
+	// credential boundary: a workspace cannot remove one.
+	DefaultProviders []string
 	// APIReader reads objects uncached (ImageStreams and the policy profile).
 	APIReader client.Reader
 	// Routes applies the exposure objects in the gateway namespace. Nil
@@ -485,6 +489,11 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 
 	applySandboxReadiness(workspace, generation, sandbox.Phase)
 
+	// Credential providers are a prerequisite for a usable sandbox. A failure
+	// is reported on Ready and retried; exposure is evaluated regardless so a
+	// credential gap never takes a published route away.
+	providersResult, providersOK := r.reconcileProviders(ctx, workspace, sandbox, generation)
+
 	// Exposure is a separate decision from readiness: a route can be published
 	// before the sandbox is usable, and a route failure must never disturb the
 	// sandbox or its status.
@@ -498,6 +507,9 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 		workspace.Status.Phase = joczboxv1alpha1.WorkspacePhaseDegraded
 	}
 
+	if !providersOK {
+		return providersResult, nil
+	}
 	return exposureResult, nil
 }
 

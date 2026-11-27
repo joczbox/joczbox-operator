@@ -17,6 +17,7 @@ resource per organization workspace; the sandbox is an instance it references.
 | `exposure.baseDomain` | string | no | Public domain, e.g. `gw.example.com`. Empty falls back to `--gateway-base-domain`; a `service` exposure without either reports `BaseDomainMissing`. |
 | `exposure.serviceName` | string | no | Gateway service name, default `svc`. Changing it exposes the new name; the previous gateway service is not withdrawn automatically. |
 | `policyProfile` | string | no | ConfigMap holding the sandbox policy, default `joczbox-sandbox-policy`. Read once per new generation and passed at create; a missing or invalid profile sets `Valid=False` and leaves a running sandbox untouched. A change does not re-apply policy to a running sandbox (plan 0003). |
+| `providers` | []string | no | Gateway credential providers attached to the sandbox, in addition to the deployment's `--provider` set. Each name is a DNS label; at most 16. Attach happens in the create request, so the sandbox receives placeholders and the provider's egress policy rather than the real credential. A workspace can add a provider but cannot remove one the deployment declares. |
 | `egressPolicyRefs` | []string | no | Reserved for the policy increment; reported only. |
 | `secrets.runtime` / `secrets.github` | string | no | Secret **names**, default `joczbox-runtime` / `joczbox-gh`. Values reach the sandbox as environment entries and never appear in the resource or status. |
 

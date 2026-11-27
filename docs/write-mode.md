@@ -21,6 +21,7 @@ evidence is in
 | Finalizer | never | added before the first create |
 | Sandbox create / delete / stop / start | no | yes |
 | Service expose / withdraw | no | yes |
+| Provider attach | no | yes, at create and for a drifted sandbox |
 | Route / streaming objects | no | yes, in the gateway namespace |
 | Pairing link | no | minted on request |
 | Sandbox, PVC, Service via Kubernetes | never | never |
@@ -86,6 +87,42 @@ metadata:
 
 Absent or any other value is a collision; the message names the annotation. A
 sandbox labeled for another workspace or operator is always refused.
+
+## Credential providers
+
+A gateway credential provider is what keeps a real API key out of the sandbox.
+Attaching one makes the gateway inject an opaque placeholder
+(`openshell:resolve:env:…`) plus a `_provider_<name>` egress policy, and swap
+the placeholder for the real credential in flight. Without attachment the
+sandbox either has no credential or carries the raw value in its environment.
+
+Two sources decide the attachment set:
+
+| Source | Scope |
+|---|---|
+| `--provider` (repeatable, or `JOCZBOX_PROVIDERS` comma-separated) | Every sandbox the operator manages |
+| `spec.providers` | One workspace |
+
+The set is the **union**: a workspace can add a provider, but a provider the
+deployment declares cannot be removed by editing the spec. Attach happens in
+the create request, so a new sandbox is never briefly without it.
+
+A sandbox that already exists (adopted, or created before the providers were
+configured) is converged on the next reconcile: the operator lists the attached
+providers and attaches only the missing ones. Attach applies to processes
+started afterwards; restart the sandbox's main process (gateway stop/start) or
+recreate it for a running OpenCode server to see the change. A failed list or
+attach reports `Ready=False` with `ProviderAttachFailed` and retries on the
+resync; exposure is evaluated regardless.
+
+Verify from outside the sandbox:
+
+```sh
+openshell sandbox provider list <sandbox>            # the attached set
+kubectl -n <sandbox-ns> exec <sandbox> -- sh -c \
+  'for p in $(pgrep -x opencode); do tr "\0" "\n" < /proc/$p/environ |
+     grep "^ENMAAS_API_KEY="; done'                  # a placeholder, not the key
+```
 
 ## Exposure and pairing
 

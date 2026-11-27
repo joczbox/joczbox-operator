@@ -38,6 +38,10 @@ type CreateSpec struct {
 	Labels        map[string]string
 	// Policy is the structured policy document from the profile.
 	Policy *Policy
+	// Providers are the credential providers attached at creation. A provider
+	// contributes placeholder environment variables and egress policy, so the
+	// sandbox never holds the real credential.
+	Providers []string
 }
 
 // Writer is the operator's only path to gateway mutations. It is separate from
@@ -51,4 +55,9 @@ type Writer interface {
 	Expose(ctx context.Context, sandbox, service string, targetPort uint32) (Service, error)
 	Unexpose(ctx context.Context, sandbox, service string) error
 	Exec(ctx context.Context, sandbox string, command []string) (string, error)
+	// AttachProvider attaches a configured provider to an existing sandbox.
+	// Attaching an already-attached provider is a no-op.
+	AttachProvider(ctx context.Context, sandbox, provider string) error
+	// Providers lists the providers currently attached to a sandbox.
+	Providers(ctx context.Context, sandbox string) ([]string, error)
 }

@@ -180,6 +180,11 @@ func (in *WorkspaceSpec) DeepCopyInto(out *WorkspaceSpec) {
 	out.Sandbox = in.Sandbox
 	out.Image = in.Image
 	out.Exposure = in.Exposure
+	if in.Providers != nil {
+		in, out := &in.Providers, &out.Providers
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.EgressPolicyRefs != nil {
 		in, out := &in.EgressPolicyRefs, &out.EgressPolicyRefs
 		*out = make([]string, len(*in))

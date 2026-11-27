@@ -226,6 +226,7 @@ func main() {
 	reconciler.GatewayBaseDomain = writes.BaseDomain
 	reconciler.GatewayListener = writes.Listener
 	reconciler.DefaultImage = writes.DefaultImage
+	reconciler.DefaultProviders = append([]string(nil), writes.Providers...)
 	reconciler.APIReader = mgr.GetAPIReader()
 	reconciler.Routes = controller.NewClientRouteApplier(mgr.GetClient())
 
@@ -314,6 +315,9 @@ type writeFlags struct {
 	Listener string
 	// DefaultImage is used when a spec declares neither a digest nor a stream.
 	DefaultImage string
+	// Providers are the gateway credential providers attached to every sandbox
+	// in addition to the workspace's own.
+	Providers stringList
 }
 
 func bindWriteFlags(fs *flag.FlagSet, writes *writeFlags) {
@@ -325,4 +329,33 @@ func bindWriteFlags(fs *flag.FlagSet, writes *writeFlags) {
 		"Gateway API listener parent name used by exposed route objects.")
 	fs.StringVar(&writes.DefaultImage, "default-image", os.Getenv("JOCZBOX_DEFAULT_IMAGE"),
 		"Image used when the spec declares neither a digest nor a stream.")
+	writes.Providers = newStringList(os.Getenv("JOCZBOX_PROVIDERS"))
+	fs.Var(&writes.Providers, "provider",
+		"Gateway credential provider attached to every sandbox, in addition to spec.providers (repeatable; JOCZBOX_PROVIDERS is comma-separated).")
+}
+
+// stringList is a repeatable, comma-tolerant flag value. Each --provider adds
+// one name; the environment form accepts a comma-separated list.
+type stringList []string
+
+// newStringList parses a comma-separated environment value.
+func newStringList(value string) stringList {
+	list := stringList{}
+	for _, item := range strings.Split(value, ",") {
+		if trimmed := strings.TrimSpace(item); trimmed != "" {
+			list = append(list, trimmed)
+		}
+	}
+	return list
+}
+
+func (l *stringList) String() string { return strings.Join(*l, ",") }
+
+func (l *stringList) Set(value string) error {
+	for _, item := range strings.Split(value, ",") {
+		if trimmed := strings.TrimSpace(item); trimmed != "" {
+			*l = append(*l, trimmed)
+		}
+	}
+	return nil
 }

@@ -60,6 +60,10 @@ func ValidateSpec(ws *joczboxv1alpha1.Workspace) error {
 			"spec.exposure.port %d is not a TCP port", port)
 	}
 
+	if err := validateProviders(ws.Spec.Providers); err != nil {
+		return err
+	}
+
 	if previous := boundSandboxName(ws); previous != "" && pinned != previous {
 		if ws.Annotations[joczboxv1alpha1.AnnotationConfirmMove] != pinned {
 			return NewValidationError(joczboxv1alpha1.ReasonSandboxMoveUnconfirmed,
@@ -77,4 +81,25 @@ func boundSandboxName(ws *joczboxv1alpha1.Workspace) string {
 		return ""
 	}
 	return strings.TrimSpace(ws.Status.BoundSpec.Sandbox.Name)
+}
+
+// validateProviders checks the declared provider names. The CRD enforces the
+// same shape, but a create must never carry a name the gateway would reject,
+// and the check also runs for an object admitted before the field existed.
+func validateProviders(providers []string) error {
+	if len(providers) > maxProviders {
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"spec.providers has %d entries; at most %d may be attached", len(providers), maxProviders)
+	}
+	for _, name := range providers {
+		if name == "" {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.providers contains an empty provider name")
+		}
+		if len(name) > maxDNSLabel || !dnsLabelRE.MatchString(name) {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.providers entry %q is not a DNS label", name)
+		}
+	}
+	return nil
 }

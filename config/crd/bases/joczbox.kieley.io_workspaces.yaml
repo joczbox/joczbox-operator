@@ -111,6 +111,19 @@ spec:
                   PolicyProfile names the ConfigMap holding the sandbox policy profile.
                   Empty falls back to joczbox-sandbox-policy.
                 type: string
+              providers:
+                description: |-
+                  Providers names gateway credential providers attached to the sandbox.
+                  A provider supplies opaque placeholder environment variables and its own
+                  egress policy, so the sandbox process never receives the real credential.
+                  The deployment's --provider set is always attached as well; a workspace
+                  can add a provider but cannot remove a platform-required one.
+                items:
+                  maxLength: 63
+                  pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                  type: string
+                maxItems: 16
+                type: array
               sandbox:
                 description: Sandbox pins an existing sandbox (adoption).
                 properties:
@@ -201,6 +214,19 @@ spec:
                       PolicyProfile names the ConfigMap holding the sandbox policy profile.
                       Empty falls back to joczbox-sandbox-policy.
                     type: string
+                  providers:
+                    description: |-
+                      Providers names gateway credential providers attached to the sandbox.
+                      A provider supplies opaque placeholder environment variables and its own
+                      egress policy, so the sandbox process never receives the real credential.
+                      The deployment's --provider set is always attached as well; a workspace
+                      can add a provider but cannot remove a platform-required one.
+                    items:
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    maxItems: 16
+                    type: array
                   sandbox:
                     description: Sandbox pins an existing sandbox (adoption).
                     properties:
