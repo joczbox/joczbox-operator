@@ -237,8 +237,11 @@ Carried forward and documented, not defects of this increment:
 - `GH_TOKEN` is applied at create; the two pre-existing sandboxes stay without it
   until a legitimate recreate (explicit decision, 2026-11-26).
 
-The next increment is terminal exposure (Zellij web on 8082) as a second,
-opt-in service and route.
+The attempted next increment, terminal exposure (Zellij web on 8082), is
+blocked: the gateway pins HTTP/2 and cannot carry the WebSocket upgrade
+(OpenSpec `add-terminal-exposure`, design D23). The verified fallback is a pod
+port-forward to `127.0.0.1:8082`, documented in `docs/write-mode.md` (design
+D24).
 
 Two design corrections were made during delivery and are recorded in
 `research.md` (D11): the route objects carry labels rather than a cross-namespace
