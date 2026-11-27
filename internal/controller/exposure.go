@@ -47,9 +47,15 @@ const (
 	// attaches to.
 	routeParentNamespace = "openshift-ingress"
 	routeParentSection   = "grpc"
-	// routeBackendName/-Port are the gateway's own Service.
+	// routeBackendName/-Port are the gateway's own Service. The port is the
+	// Service's `http` port (chart service.httpPort, appProtocol http), not its
+	// `grpc` port (8080). Sandbox-service traffic carries plain HTTP and
+	// WebSocket, and Envoy speaks HTTP/2 to an `appProtocol: grpc` backend where
+	// `Connection: Upgrade` is forbidden, so the upgrade is reset. The `http`
+	// port fronts the same pod port but makes Envoy dial HTTP/1.1, which carries
+	// the upgrade (routing spec OSG-ROUT-13).
 	routeBackendName = "openshell-gateway"
-	routeBackendPort = 8080
+	routeBackendPort = 8090
 	// defaultExposurePort is the OpenCode server port.
 	defaultExposurePort = 15000
 	// PairingSecretPrefix names the Secret that holds the one-time link.

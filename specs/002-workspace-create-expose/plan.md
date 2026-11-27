@@ -238,10 +238,32 @@ Carried forward and documented, not defects of this increment:
   until a legitimate recreate (explicit decision, 2026-11-26).
 
 The attempted next increment, terminal exposure (Zellij web on 8082), is
-blocked: the gateway pins HTTP/2 and cannot carry the WebSocket upgrade
-(OpenSpec `add-terminal-exposure`, design D23). The verified fallback is a pod
-port-forward to `127.0.0.1:8082`, documented in `docs/write-mode.md` (design
-D24).
+blocked at the edge proxy. The sandbox `HTTPRoute` originally targeted the
+gateway Service's `grpc` port (8080, `appProtocol: grpc`), where Envoy speaks
+HTTP/2 and `Connection: Upgrade` is forbidden; it now targets the gateway's
+`http` port (8090, `appProtocol: http`) per routing spec OSG-ROUT-13. That is
+necessary but not sufficient here. Live probes on 2026-11-27:
+
+- the gateway itself carries the upgrade over HTTP/1.1 + TLS: a handshake sent
+  straight at the pod for a registered sandbox-service host returns `101`, with
+  `enable_websocket_tunnel` left `false`;
+- through Envoy the same handshake returns
+  `upstream_reset_before_response_started{protocol_error}` (response flag `UPE`)
+  and the gateway never logs an HTTP request for it;
+- plain HTTP through the same route reaches the sandbox responder (its 404), so
+  the route, TLS policy and cluster are otherwise healthy;
+- an `EnvoyPatchPolicy` that successfully removed
+  `typed_extension_protocol_options` from that route's cluster was accepted and
+  programmed and did not change the result, so this is not only a missing
+  `upgrade_configs`.
+
+Remaining options, in order of cost: an Envoy Gateway fix or knob that makes
+the sandbox-service cluster dial HTTP/1.1 with matching ALPN end to end;
+OpenShell accepting the upgrade over HTTP/2 (RFC 8441 extended CONNECT); or the
+per-sandbox Service + OpenShift Route placement of design D22. A second,
+independent gap was the gateway's service domain: `server_sans` declared no
+wildcard for `*.gw.example.com`, so every sandbox service host got a gateway
+404 until the wildcard was added (fixed live; the Helm values still need it).
 
 Two design corrections were made during delivery and are recorded in
 `research.md` (D11): the route objects carry labels rather than a cross-namespace

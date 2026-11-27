@@ -76,6 +76,37 @@ func (f *fakeRouteApplier) appliedNames() []string {
 	return names
 }
 
+// TestRouteBackendIsTheGatewayHTTPPort pins the route's backend to the gateway
+// Service's `http` port, never its `grpc` port. Sandbox-service traffic carries
+// plain HTTP and WebSocket, and Envoy speaks HTTP/2 to an `appProtocol: grpc`
+// backend where `Connection: Upgrade` is forbidden: the upgrade is reset and the
+// terminal WebSocket fails. The `http` port fronts the same pod port but
+// declares appProtocol http, so Envoy dials HTTP/1.1 and the upgrade works
+// (openshell-gateway-routing.spec.md OSG-ROUT-13, chart service.httpPort).
+func TestRouteBackendIsTheGatewayHTTPPort(t *testing.T) {
+	const gatewayHTTPPort int64 = 8090
+	if int64(routeBackendPort) != gatewayHTTPPort {
+		t.Fatalf("routeBackendPort = %d, want the gateway Service http port %d", routeBackendPort, gatewayHTTPPort)
+	}
+
+	reconciler := NewWorkspaceReconciler(nil, nil)
+	workspace := testWorkspace()
+	workspace.Spec.Exposure = joczboxv1alpha1.Exposure{
+		Mode: joczboxv1alpha1.ExposureModeService, Port: 15000, BaseDomain: "gw.example",
+	}
+	target, err := reconciler.exposureTarget(workspace, "acme")
+	if err != nil {
+		t.Fatalf("exposureTarget: %v", err)
+	}
+
+	route := reconciler.routeObjects(workspace, "acme", "openshell-abc", target)[0]
+	rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
+	backend := rules[0].(map[string]any)["backendRefs"].([]any)[0].(map[string]any)
+	if backend["port"] != gatewayHTTPPort {
+		t.Fatalf("route backend port = %v, want %d", backend["port"], gatewayHTTPPort)
+	}
+}
+
 func TestRouteObjectsShape(t *testing.T) {
 	reconciler := NewWorkspaceReconciler(nil, nil)
 	reconciler.GatewayListener = "gw-listener"
