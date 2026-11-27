@@ -1,0 +1,148 @@
+# Contracts: Workspace Seed and Publish
+
+**Feature**: `003-workspace-seed-and-publish` | **Date**: 2026-11-27
+
+## 1. Workspace CRD contract (additions)
+
+```yaml
+spec:
+  mode:
+    type: string
+    enum: [interactive, task]
+    default: interactive
+  seed:
+    type: object
+    properties:
+      repos:
+        type: array
+        maxItems: 10
+        items:
+          type: object
+          required: [name]
+          properties:
+            name:     {type: string, pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'}
+            revision: {type: string, maxLength: 128}
+      context:
+        type: object
+        properties:
+          ref:   {type: string, maxLength: 256}
+          paths:
+            type: array
+            maxItems: 50
+            items: {type: string, maxLength: 256}
+  task: {type: object, x-kubernetes-preserve-unknown-fields: false}
+status:
+  seed:
+    type: object
+    properties:
+      observedGeneration: {type: integer, format: int64}
+      layoutHash: {type: string}
+      repos:
+        type: array
+        items:
+          type: object
+          properties:
+            name: {type: string}
+            requestedRevision: {type: string}
+            revision: {type: string}
+            result: {type: string, enum: [Seeded, Skipped, Failed]}
+            message: {type: string}
+      finishedAt: {type: string, format: date-time}
+  publish:
+    type: object
+    properties:
+      request: {type: string}
+      repo: {type: string}
+      branch: {type: string}
+      base: {type: string}
+      phase: {type: string, enum: [Pending, Running, Succeeded, Refused, Failed]}
+      jobName: {type: string}
+      prURL: {type: string}
+      startedAt: {type: string, format: date-time}
+      finishedAt: {type: string, format: date-time}
+      message: {type: string}
+```
+
+Conditions `Seeded` and `Published` follow the existing `metav1.Condition`
+shape with `observedGeneration`.
+
+## 2. Publish annotation contract
+
+```
+joczbox.kieley.io/publish: <repo>:<branch>
+```
+
+- Exactly one `:`. `repo` is a DNS label; `branch` is a valid git ref.
+- `branch` MUST NOT be the repository's default branch.
+- The operator records the value in `status.publish.request` before starting a
+  Job. A reconcile starts a Job only when the value differs from the recorded
+  request and no Job for the previous request is active.
+- Invalid values set `Published=False`, reason `PublishRefused`, with a message
+  naming the problem; no Job is created.
+
+## 3. Publish Job interface
+
+Created by the operator in the project namespace, labelled
+`joczbox.kieley.io/workspace=<name>` and `joczbox.kieley.io/publish-request=<hash>`.
+
+| Property | Contract |
+|---|---|
+| Image | A publish image carrying `openshell`, `git`, `gh`, `gitleaks`, `pre-commit` (pinned by digest in the overlay) |
+| Service account | `joczbox-publish`, minimal: read the `joczbox-gh` Secret, read the operator OIDC Secret, no other permissions |
+| Environment | `REPO`, `BRANCH`, `BASE`, `ORG`, `SANDBOX`, `WORKSPACE`, `GATEWAY_ENDPOINT`, `RESULT_PATH`; `PUSH_TOKEN` from the `joczbox-gh` Secret |
+| Network | Egress to the forge and to the gateway; no ingress |
+| Deadline | `activeDeadlineSeconds` 600; `backoffLimit: 0` (a failed publish is reported, not retried invisibly) |
+| Result | `RESULT_PATH` JSON conforming to §4; exit 0 only for `outcome: succeeded` |
+| Cleanup | Owner reference to the Workspace; `ttlSecondsAfterFinished` 3600 |
+
+The Job MUST NOT receive the workspace PVC, MUST NOT run in the sandbox, and
+MUST NOT write the credential anywhere except its own process environment.
+
+## 4. Publish result schema (`joczbox.publish/v1`)
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "joczbox.publish/v1",
+  "type": "object",
+  "required": ["schema", "repo", "branch", "base", "outcome", "reason", "finishedAt"],
+  "properties": {
+    "schema": {"const": "joczbox.publish/v1"},
+    "repo": {"type": "string"},
+    "branch": {"type": "string"},
+    "base": {"type": "string"},
+    "outcome": {"enum": ["succeeded", "refused", "failed"]},
+    "reason": {
+      "enum": [
+        "none", "default-branch", "not-ahead", "secret-detected",
+        "pre-commit-failed", "path-denied", "download-failed",
+        "sanitise-failed", "push-rejected", "pr-create-failed"
+      ]
+    },
+    "prURL": {"type": "string"},
+    "commit": {"type": "string"},
+    "filesChanged": {"type": "integer", "minimum": 0},
+    "finishedAt": {"type": "string", "format": "date-time"}
+  }
+}
+```
+
+An `outcome: succeeded` without a non-empty `prURL` is treated as
+`failed`/`pr-create-failed` by the reconciler.
+
+## 5. Seed Job interface
+
+Created by the operator when `spec.seed.repos` differs from the recorded
+`status.seed.repos[].revision`.
+
+| Property | Contract |
+|---|---|
+| Image | The publish image (same toolchain) |
+| Service account | `joczbox-seed`: read the read-only forge credential, read the operator OIDC Secret |
+| Environment | `ORG`, `SANDBOX`, `WORKSPACE`, `REPOS` (JSON array of `{name, revision, dest}`), `RESULT_PATH`; `GH_TOKEN` read-only usage |
+| Behaviour | For each repo: fetch at the revision, produce a bundle, upload to `/sandbox/src/<host>/<org>/<repo>`; write the layout (AGENTS.md, `opencode.json`, worktrees) once; write a result per repo |
+| Result | `joczbox.seed/v1`: `{schema, layoutHash, repos: [{name, revision, result, message}], finishedAt}` |
+| Deadline | `activeDeadlineSeconds` 600; `backoffLimit: 1` (a transient registry/forge error may retry once) |
+
+A partial result (some repos failed) sets `Seeded=False`, reason
+`SeedPartial`, and lists the failures; the successful repos are still present.
