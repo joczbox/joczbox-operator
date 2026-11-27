@@ -1,8 +1,11 @@
 name: E2E Tests
 
+# No e2e suite exists yet: there is no `test-e2e` Make target and no
+# `test/e2e/` directory, so running this on every push/PR fails regardless of
+# the change. Re-enable the push/pull_request triggers when a real kind-based
+# suite lands.
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 
 permissions: {}
 
