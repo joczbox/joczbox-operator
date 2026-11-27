@@ -31,9 +31,9 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 
 ## Phase 1: Setup (shared types and schema)
 
-- [ ] T001 Add `Spec.Mode` (`interactive|task`, default `interactive`), `Spec.Seed` (`repos[]`, `context`), and a reserved `Spec.Task` to `api/v1alpha1/workspace_types.go`, with kubebuilder validation markers per `contracts/workspace-seed-publish.md` §1.
+- [ ] T001 Add `Spec.Mode` (`interactive|task`, default `interactive`), `Spec.Seed` (`repos[]`, `context`), and a reserved `Spec.Task` to `api/v1alpha1/workspace_types.go`, with kubebuilder validation markers per `contracts/workspace-seed-publish.md` §1 (constraints: `WorkspaceSpec.mode`, `WorkspaceSpec.seed` — data-model.md L23-31).
 - [ ] T002 Add `Status.Seed` and `Status.Publish` structs (`SeedStatus`, `SeedRepoStatus`, `PublishStatus`) to `api/v1alpha1/workspace_types.go`, matching data-model.md.
-- [ ] T003 [P] Add `ConditionSeeded`, `ConditionPublished` and their reason constants to `api/v1alpha1/workspace_types.go`.
+- [ ] T003 [P] Add `ConditionSeeded`, `ConditionPublished` and their reason constants to `api/v1alpha1/workspace_types.go` (condition types and reasons per data-model.md L49-52).
 - [ ] T004 [P] Add CRD print columns for `Seeded`/`Published` reason (optional) to the workspace kubebuilder markers.
 - [ ] T005 Run `make generate manifests` and commit `api/v1alpha1/zz_generated.deepcopy.go` and `config/crd/bases/joczbox.kieley.io_workspaces.yaml`.
 
@@ -42,17 +42,17 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 ## Phase 2: Foundational (blocks all stories)
 
 - [ ] T006 Add mode validation to `ValidateSpec` (`internal/controller/validation.go`): enum check, `task` rejected until implemented, `interactive` rejects `Spec.Task`.
-- [ ] T007 Add seed validation (`validateSeed`): repo name pattern, max 10, duplicates, revision format, context paths relative/clean.
-- [ ] T008 Add publish request validation (`validatePublishRequest`): one `:`, repo in the seeded set, valid ref, branch is not the default branch.
+- [ ] T007 Add seed validation (`validateSeed`): repo name pattern, max 10, duplicates, revision format, context paths relative/clean (`WorkspaceSpec.seed.repos[].name` DNS label/≤10/unique; `.revision` ref-or-hex/default branch; `WorkspaceSpec.seed.context.paths` relative/no-`..`/≤50 — data-model.md L25-29).
+- [ ] T008 Add publish request validation (`validatePublishRequest`): one `:`, repo in the seeded set, valid ref, branch is not the default branch (`Metadata.annotations["joczbox.kieley.io/publish"]` — exactly one `:`, valid ref, not `WorkspaceSpec.seed.repos[].defaultBranch` — data-model.md L41-43).
 - [ ] T009 [P] Unit tests for T006–T008 in `internal/controller/validation_test.go` (table-driven, every branch).
 - [ ] T010 Define the Job-runner abstraction (`internal/publish/runner.go`: `Runner` interface with `Create(ctx, spec) (name, error)`, `Status(ctx, name)`, `Delete`, `Result(ctx, name)`), and a fake for tests.
 - [ ] T011 [P] Define the seed Job-runner abstraction (`internal/seed/runner.go`) with the same shape and a fake.
-- [ ] T012 Render the seed and publish Job manifests (`internal/publish/job.go`, `internal/seed/job.go`) with owner reference, labels, service accounts, deadlines and TTL per `contracts/workspace-seed-publish.md` §3 and §5.
-- [ ] T013 Add `ServiceAccount`, `Role` and `RoleBinding` for `joczbox-seed` and `joczbox-publish` to `config/bootstrap/` (read `joczbox-gh`, read the operator OIDC Secret; nothing else).
+- [ ] T012 Add `ServiceAccount`, `Role` and `RoleBinding` for `joczbox-seed` and `joczbox-publish` to `config/bootstrap/` (read `joczbox-gh` — read-only use, no push path in the seed Job — and the operator OIDC Secret; nothing else).
+- [ ] T013 Render the seed and publish Job manifests (`internal/publish/job.go`, `internal/seed/job.go`) with owner reference, labels, service accounts, deadlines and TTL per `contracts/workspace-seed-publish.md` §3 and §5 (requires T012).
 - [ ] T014 Add the Job create/delete permissions the operator needs to its namespaced Role (`config/rbac/role.yaml` via `hack/namespaced-rbac.sh` or the kustomize source).
-- [ ] T015 Wire condition/status writing for `Seeded`/`Published` into `internal/controller/workspace_controller.go` (status only changes when the record changes).
+- [ ] T015 Wire condition/status writing for `Seeded`/`Published` into `internal/controller/workspace_controller.go` (status only changes when the record changes; condition types and reasons per data-model.md L49-52).
 - [ ] T016 [P] Add `joczbox_workspace_seed_total`, `joczbox_workspace_publish_total`, `joczbox_workspace_publish_duration_seconds` to `internal/controller/metrics.go`.
-- [ ] T017 [P] Contract tests for the Job input/result schemas in `internal/publish/contract_test.go` and `internal/seed/contract_test.go` (golden JSON, schema version check).
+- [ ] T017 [P] Contract tests for the shared Job runner interface and manifest schema in `internal/publish/runner_contract_test.go` (the seed and publish result schemas are covered by T021 and T033).
 
 **Checkpoint**: types, validation, runners, RBAC and status plumbing exist; both stories can start.
 
@@ -73,11 +73,14 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 
 ### Implementation
 
-- [ ] T022 [US1] Implement the seed planner in `internal/seed/plan.go` (declared vs recorded revision; per-repo plan).
+- [ ] T022 [US1] Implement the seed planner in `internal/seed/plan.go` (declared vs recorded revision; per-repo plan; record the observed default branch as `WorkspaceStatus.seed.repos[].defaultBranch`).
 - [ ] T023 [US1] Implement layout generation in `internal/seed/layout.go` (AGENTS.md, `opencode.json`, worktrees; hash for idempotence).
+- [ ] T023a [US1] Implement context staging: in `images/publish/seed.sh` copy `WorkspaceSpec.seed.context.paths` from the checked-out repo into `/sandbox/context/<task>/` and write `task.json` (objective, branch, allowed paths, output schema).
+- [ ] T023b [P] [US1] Unit/contract test: declared context paths are present under `/sandbox/context/<task>/` with a valid `task.json`.
 - [ ] T024 [US1] Implement the seed Job builder in `internal/seed/job.go` (env, volumes, service account, deadlines) per contract §5.
 - [ ] T025 [US1] Implement seed orchestration in `internal/controller/seed.go`: plan → create Job → observe → parse result → conditions/metrics.
 - [ ] T026 [US1] Call seed from the reconcile path after ownership/readiness checks, before exposure, so a `Ready` workspace seeds once and a failing seed does not disturb a running sandbox.
+- [ ] T026a [US1] Register the org root as an OpenCode project after seed: use the documented in-directory registration step against the running service and verify the project is listed; if the service exposes no registration path, record the documented one-time selection as the fallback and note it in status.
 - [ ] T027 [IMG] Add `Containerfile.publish` and `images/publish/{seed.sh,publish.sh}` to `joczbox-image` (openshell, git, gh, gitleaks, pre-commit, pinned by digest), and pin the digest in `config/overlays/write-mode`.
 - [ ] T028 [US1] Add a seeded-workspace sample to `config/samples/` and document the fields in `docs/crd-reference.md`.
 - [ ] T029 [US1] Live seed on `legacy-workspace` per quickstart §1; record evidence in `specs/003-workspace-seed-and-publish/` (no secrets).
@@ -95,7 +98,8 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 ### Tests
 
 - [ ] T030 [P] [US2] Unit tests for sanitisation in `internal/publish/sanitise_test.go`: hooks removed, absolute/escaping symlinks rejected, replace refs disabled, grafts removed, commit graph disabled, trailers stripped.
-- [ ] T031 [P] [US2] Unit tests for the gates in `internal/publish/gates_test.go`: default branch, not ahead, disallowed path, secret detected, pre-commit failure.
+- [ ] T031 [P] [US2] Unit tests for the gates in `internal/publish/gates_test.go`: default branch, not ahead, disallowed path, secret detected (tree and `base..branch` history), pre-commit failure.
+- [ ] T031a [P] [US2] Unit test: a secret committed then removed on the branch is refused with `secret-in-history`.
 - [ ] T032 [P] [US2] envtest for annotation handling and single-flight in `internal/controller/publish_test.go`: new value starts a Job, same value does not, invalid value refuses, in-flight refuses.
 - [ ] T033 [P] [US2] Contract test for `joczbox.publish/v1` in `internal/publish/contract_test.go`, including "succeeded without PR URL is a failure".
 
@@ -104,8 +108,8 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 - [ ] T034 [US2] Implement sanitisation in `internal/publish/sanitise.go`.
 - [ ] T035 [US2] Implement the gates in `internal/publish/gates.go` (branch, ahead, paths, secret, commit checks), each returning a `reason`.
 - [ ] T036 [US2] Implement the publish Job builder in `internal/publish/job.go` per contract §3.
-- [ ] T037 [US2] Implement publish orchestration in `internal/controller/publish.go`: annotation → validation → single-flight → Job → result → status/metrics; invalid values refuse without a Job.
-- [ ] T038 [IMG] Implement `images/publish/publish.sh`: `openshell sandbox download`, sanitise, gates, push with `PUSH_TOKEN`, `gh pr create`, write `RESULT_PATH`; exit non-zero on any refusal.
+- [ ] T037 [US2] Implement publish orchestration in `internal/controller/publish.go`: annotation → validation → single-flight → Job → result → status/metrics; invalid values refuse without a Job; record `WorkspaceStatus.publish.base` from the seeded default branch (single-flight key `WorkspaceStatus.publish.request` — data-model.md L81).
+- [ ] T038 [IMG] Implement `images/publish/publish.sh`: `openshell sandbox download`, sanitise, gates, push with `PUSH_TOKEN`, `gh pr create`, write `RESULT_PATH`; exit non-zero on any refusal. Secret scan covers the `base..branch` history (`gitleaks --log-opts`) and the final tree.
 - [ ] T039 [US2] Wire the reconcile path: publish only when the workspace is `Ready` and seeded; a publish never blocks exposure.
 - [ ] T040 [US2] Add the publish annotation and refusal reasons to `docs/write-mode.md` and `docs/crd-reference.md`.
 - [ ] T041 [US2] **Security flip**: stop injecting `GH_TOKEN` at create (`internal/controller/credentials.go`) and attach `github-ro` instead; update `internal/controller/create_test.go` expectations.
@@ -154,11 +158,13 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 - T041 (security flip) MUST follow T037–T038 (publish working); otherwise the workspace loses its only delivery path.
 - T045–T047 (US3) MUST follow T041 and a successful live publish.
 - T027/T038 (image scripts) are prerequisites for the live tasks T029/T042/T048.
+- T023a/T023b and T026a are prerequisites for the US1 live check T029 (context staged, project registered).
+- T031a runs with T031; T037 records the base from `status.seed.repos[].defaultBranch` (T022).
 
 ## Parallel Opportunities
 
 - T003/T004, T009–T011, T016/T017.
-- US1 tests T018–T021; US2 tests T030–T033.
+- US1 tests T018–T021 and T023b; US2 tests T030–T033 and T031a.
 - US1 T022/T023 and US2 T034/T035 are independent until their orchestration tasks.
 
 ## Implementation Strategy

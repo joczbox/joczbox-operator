@@ -62,6 +62,7 @@ status:
       - name: joczbox-operator
         requestedRevision: main
         revision: "a982bf9…"      # commit the bundle was produced from
+        defaultBranch: main       # observed at seed; the publish base default
         result: Seeded            # Seeded | Skipped | Failed
         message: ""
     finishedAt: "2026-11-27T20:10:00Z"
@@ -79,7 +80,31 @@ status:
 ```
 
 `status.publish.request` is the single-flight key. `status.seed.repos[].revision`
-is the idempotence key.
+is the idempotence key. `status.publish.base` is derived from
+`status.seed.repos[].defaultBranch`; there is no user-declared base in v1.
+
+State vocabulary: the `Published` condition reports the request outcome, the
+`status.publish.phase` records the lifecycle (`Pending | Running | Succeeded |
+Refused | Failed`), and the Job result uses `outcome: succeeded | refused |
+failed`. `Published=True` corresponds to phase `Succeeded` and outcome
+`succeeded`; a refusal is `Published=False` with phase `Refused`.
+
+## Canonical field identifiers
+
+Tasks cite constraints by these identities (all defined above):
+
+```text
+WorkspaceSpec.mode
+WorkspaceSpec.seed.repos[].name
+WorkspaceSpec.seed.repos[].revision
+WorkspaceSpec.seed.repos[].defaultBranch
+WorkspaceSpec.seed.context.paths
+Metadata.annotations["joczbox.kieley.io/publish"]
+WorkspaceStatus.publish.request
+WorkspaceStatus.publish.base
+WorkspaceStatus.seed.repos[].revision
+Conditions Seeded/Published (reasons as listed in the Conditions table)
+```
 
 ## Publish Job contract
 
@@ -95,7 +120,7 @@ Outputs: exit code and `RESULT_PATH` containing:
   "branch": "task/003-seed",
   "base": "main",
   "outcome": "succeeded|refused|failed",
-  "reason": "secret-detected|pre-commit-failed|default-branch|not-ahead|path-denied|push-rejected|download-failed|sanitise-failed",
+  "reason": "secret-detected|secret-in-history|pre-commit-failed|default-branch|not-ahead|path-denied|push-rejected|download-failed|sanitise-failed",
   "prURL": "https://…",
   "commit": "…",
   "filesChanged": 3,

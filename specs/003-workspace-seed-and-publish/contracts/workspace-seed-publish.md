@@ -45,6 +45,7 @@ status:
             name: {type: string}
             requestedRevision: {type: string}
             revision: {type: string}
+            defaultBranch: {type: string}
             result: {type: string, enum: [Seeded, Skipped, Failed]}
             message: {type: string}
       finishedAt: {type: string, format: date-time}
@@ -73,7 +74,10 @@ joczbox.kieley.io/publish: <repo>:<branch>
 ```
 
 - Exactly one `:`. `repo` is a DNS label; `branch` is a valid git ref.
-- `branch` MUST NOT be the repository's default branch.
+- `branch` MUST NOT be the repository's default branch. The default branch is
+  observed at seed time and recorded in `status.seed.repos[].defaultBranch`;
+  the publish Job receives it as `BASE` and its value is recorded in
+  `status.publish.base`.
 - The operator records the value in `status.publish.request` before starting a
   Job. A reconcile starts a Job only when the value differs from the recorded
   request and no Job for the previous request is active.
@@ -115,8 +119,9 @@ MUST NOT write the credential anywhere except its own process environment.
     "reason": {
       "enum": [
         "none", "default-branch", "not-ahead", "secret-detected",
-        "pre-commit-failed", "path-denied", "download-failed",
-        "sanitise-failed", "push-rejected", "pr-create-failed"
+        "secret-in-history", "pre-commit-failed", "path-denied",
+        "download-failed", "sanitise-failed", "push-rejected",
+        "pr-create-failed"
       ]
     },
     "prURL": {"type": "string"},
@@ -130,6 +135,10 @@ MUST NOT write the credential anywhere except its own process environment.
 An `outcome: succeeded` without a non-empty `prURL` is treated as
 `failed`/`pr-create-failed` by the reconciler.
 
+Secret scanning covers every commit in `base..branch` and the final tree; a
+secret present in an earlier commit and removed later is reported as
+`secret-in-history` and refuses the publication.
+
 ## 5. Seed Job interface
 
 Created by the operator when `spec.seed.repos` differs from the recorded
@@ -138,7 +147,7 @@ Created by the operator when `spec.seed.repos` differs from the recorded
 | Property | Contract |
 |---|---|
 | Image | The publish image (same toolchain) |
-| Service account | `joczbox-seed`: read the read-only forge credential, read the operator OIDC Secret |
+| Service account | `joczbox-seed`: read `joczbox-gh` (host-side, read-only use; see FR-007) and the operator OIDC Secret |
 | Environment | `ORG`, `SANDBOX`, `WORKSPACE`, `REPOS` (JSON array of `{name, revision, dest}`), `RESULT_PATH`; `GH_TOKEN` read-only usage |
 | Behaviour | For each repo: fetch at the revision, produce a bundle, upload to `/sandbox/src/<host>/<org>/<repo>`; write the layout (AGENTS.md, `opencode.json`, worktrees) once; write a result per repo |
 | Result | `joczbox.seed/v1`: `{schema, layoutHash, repos: [{name, revision, result, message}], finishedAt}` |

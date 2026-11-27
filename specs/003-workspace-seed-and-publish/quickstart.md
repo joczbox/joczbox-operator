@@ -31,8 +31,11 @@ kubectl -n openshell-example-default exec legacy-workspace -- sh -c '
 '
 ```
 
-Then open `/sandbox/src/<host>/<org>` in the OpenCode web UI once so it becomes
-the active project (the org `AGENTS.md` then applies).
+Verify the org project is registered: the project picker (or the service's
+project listing) contains `/sandbox/src/<host>/<org>`. Selecting it is a UI
+choice, not setup; the org `AGENTS.md` applies once selected. If registration
+is not available from the service, selecting the directory once is the
+documented fallback (T026a).
 
 ## 2. Publish a task branch
 
@@ -49,7 +52,8 @@ kubectl -n joczbox get jbws legacy-workspace \
 
 Expected: a publish Job runs; `status.publish.phase` goes
 `Pending → Running → Succeeded`; `prURL` is set; the PR exists against the
-declared base.
+repository's base branch, which is the default branch observed at seed time and
+recorded in `status.publish.base`.
 
 ## 3. Refusal cases (each must deliver nothing)
 
@@ -70,6 +74,14 @@ printf 'token = "ghp_%s"\n' "$(head -c 20 /dev/urandom | base64 | tr -d '/+=')" 
 kubectl -n joczbox annotate jbws legacy-workspace \
   "joczbox.kieley.io/publish=joczbox-operator:task/leak" --overwrite
 # expect: phase Refused, reason secret-detected
+
+# secret added then removed on the same branch (history scope)
+printf 'token = "ghp_%s"\n' "$(head -c 20 /dev/urandom | base64 | tr -d '/+=')" \
+  > /sandbox/src/…/leak2.txt   # commit on task/leak-history
+git -C /sandbox/src/… rm leak2.txt && git -C /sandbox/src/… commit -m "remove"
+kubectl -n joczbox annotate jbws legacy-workspace \
+  "joczbox.kieley.io/publish=joczbox-operator:task/leak-history" --overwrite
+# expect: phase Refused, reason secret-in-history
 ```
 
 ## 4. Least privilege check

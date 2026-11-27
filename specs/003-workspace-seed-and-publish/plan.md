@@ -142,6 +142,8 @@ avoids a window without push.
   interface.
 - [quickstart.md](./quickstart.md): live seed and publish runbook with the
   refusal cases.
+- Base branch: derived from the repository default observed at seed time and
+  recorded in `status.publish.base`; there is no user-declared base in v1.
 
 ## Re-evaluated Constitution Check (post-design)
 
