@@ -79,6 +79,32 @@ func TestProviderFlagDefaults(t *testing.T) {
 	}
 }
 
+// TestJobImageFlag pins the seed/publish Job image: the environment supplies a
+// default and an explicit flag wins.
+func TestJobImageFlag(t *testing.T) {
+	t.Setenv("JOCZBOX_JOB_IMAGE", "env@sha256:abc")
+
+	var writes writeFlags
+	fs := flag.NewFlagSet("job-image", flag.ContinueOnError)
+	bindWriteFlags(fs, &writes)
+	if err := fs.Parse(nil); err != nil {
+		t.Fatalf("parse defaults: %v", err)
+	}
+	if writes.JobImage != "env@sha256:abc" {
+		t.Fatalf("job image = %q, want the environment value", writes.JobImage)
+	}
+
+	var overridden writeFlags
+	fs = flag.NewFlagSet("job-image-flag", flag.ContinueOnError)
+	bindWriteFlags(fs, &overridden)
+	if err := fs.Parse([]string{"--job-image=flag@sha256:def"}); err != nil {
+		t.Fatalf("parse override: %v", err)
+	}
+	if overridden.JobImage != "flag@sha256:def" {
+		t.Fatalf("job image = %q, want the flag value", overridden.JobImage)
+	}
+}
+
 // TestProviderFlagIsRepeatable pins that --provider may be given per name and
 // that an explicit flag adds to the environment instead of replacing it.
 func TestProviderFlagIsRepeatable(t *testing.T) {

@@ -227,6 +227,7 @@ func main() {
 	reconciler.GatewayListener = writes.Listener
 	reconciler.DefaultImage = writes.DefaultImage
 	reconciler.DefaultProviders = append([]string(nil), writes.Providers...)
+	reconciler.JobImage = writes.JobImage
 	reconciler.APIReader = mgr.GetAPIReader()
 	reconciler.Routes = controller.NewClientRouteApplier(mgr.GetClient())
 
@@ -318,6 +319,8 @@ type writeFlags struct {
 	// Providers are the gateway credential providers attached to every sandbox
 	// in addition to the workspace's own.
 	Providers stringList
+	// JobImage is the seed/publish toolchain image (pinned by digest).
+	JobImage string
 }
 
 func bindWriteFlags(fs *flag.FlagSet, writes *writeFlags) {
@@ -329,6 +332,8 @@ func bindWriteFlags(fs *flag.FlagSet, writes *writeFlags) {
 		"Gateway API listener parent name used by exposed route objects.")
 	fs.StringVar(&writes.DefaultImage, "default-image", os.Getenv("JOCZBOX_DEFAULT_IMAGE"),
 		"Image used when the spec declares neither a digest nor a stream.")
+	fs.StringVar(&writes.JobImage, "job-image", os.Getenv("JOCZBOX_JOB_IMAGE"),
+		"Image for the seed and publish Jobs (pin it by digest).")
 	writes.Providers = newStringList(os.Getenv("JOCZBOX_PROVIDERS"))
 	fs.Var(&writes.Providers, "provider",
 		"Gateway credential provider attached to every sandbox, in addition to spec.providers (repeatable; JOCZBOX_PROVIDERS is comma-separated).")

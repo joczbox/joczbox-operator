@@ -75,13 +75,13 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 
 - [X] T022 [US1] Implement the seed planner in `internal/seed/plan.go` (declared vs recorded revision; per-repo plan; record the observed default branch as `WorkspaceStatus.seed.repos[].defaultBranch`).
 - [X] T023 [US1] Implement layout generation in `internal/seed/layout.go` (AGENTS.md, `opencode.json`, worktrees; hash for idempotence).
-- [ ] T023a [US1] Implement context staging: in `images/publish/seed.sh` copy `WorkspaceSpec.seed.context.paths` from the checked-out repo into `/sandbox/context/<task>/` and write `task.json` (objective, branch, allowed paths, output schema).
-- [ ] T023b [P] [US1] Unit/contract test: declared context paths are present under `/sandbox/context/<task>/` with a valid `task.json`.
+- [X] T023a [US1] Implement context staging: in `images/publish/seed.sh` copy `WorkspaceSpec.seed.context.paths` from the checked-out repo into `/sandbox/context/<task>/` and write `task.json` (objective, branch, allowed paths, output schema).
+- [X] T023b [P] [US1] Unit/contract test: declared context paths are present under `/sandbox/context/<task>/` with a valid `task.json`.
 - [X] T024 [US1] Implement the seed Job builder in `internal/seed/job.go` (env, volumes, service account, deadlines) per contract §5.
 - [X] T025 [US1] Implement seed orchestration in `internal/controller/seed.go`: plan → create Job → observe → parse result → conditions/metrics.
 - [X] T026 [US1] Call seed from the reconcile path after ownership/readiness checks, before exposure, so a `Ready` workspace seeds once and a failing seed does not disturb a running sandbox.
 - [ ] T026a [US1] Register the org root as an OpenCode project after seed: use the documented in-directory registration step against the running service and verify the project is listed; if the service exposes no registration path, record the documented one-time selection as the fallback and note it in status.
-- [ ] T027 [IMG] Add `Containerfile.publish` and `images/publish/{seed.sh,publish.sh}` to `joczbox-image` (openshell, git, gh, gitleaks, pre-commit, pinned by digest), and pin the digest in `config/overlays/write-mode`.
+- [X] T027 [IMG] Add `Containerfile.publish` (joczbox-image base + the OpenShell CLI) and `images/publish/seed.sh` to `joczbox-image`; pin the built digest in `config/overlays/write-mode`. The publish toolchain additions (gitleaks, pre-commit) ride with T038.
 - [X] T028 [US1] Add a seeded-workspace sample to `config/samples/` and document the fields in `docs/crd-reference.md`.
 - [ ] T029 [US1] Live seed on `legacy-workspace` per quickstart §1; record evidence in `specs/003-workspace-seed-and-publish/` (no secrets).
 
