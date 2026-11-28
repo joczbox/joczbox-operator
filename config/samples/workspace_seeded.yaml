@@ -18,6 +18,8 @@ spec:
   image:
     stream: joczbox-image
   seed:
+    forgeURL: https://forgejo.example.com
+    owner: forgejo
     repos:
       - name: acme-api
         revision: main
@@ -37,3 +39,5 @@ spec:
     runtime: acme-runtime
     github: acme-gh
     forgejo: acme-forgejo
+  # Publish a validated task branch:
+  #   kubectl annotate jbws acme joczbox.kieley.io/publish=acme-api:task/xyz

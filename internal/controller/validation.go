@@ -39,6 +39,9 @@ const (
 
 var dnsLabelRE = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 
+// ownerRE matches a forge owner path segment (Forgejo/GitHub user or org).
+var ownerRE = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
 // ResolveSandboxName returns the sandbox this workspace reports: the pinned
 // name when set, otherwise the resource name. The result is never empty for a
 // persisted resource.
@@ -151,6 +154,19 @@ func taskSpecEmpty(task joczboxv1alpha1.TaskSpec) bool {
 // the same shape; this runs so a create never carries a value the seed Job
 // would have to guess about.
 func validateSeed(seed joczboxv1alpha1.SeedSpec) error {
+	if forge := strings.TrimSpace(seed.ForgeURL); forge != "" {
+		if !strings.HasPrefix(forge, "https://") || strings.HasSuffix(forge, "/") ||
+			strings.ContainsAny(forge, " \t\r\n") {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.seed.forgeURL %q must be an https URL without a trailing slash", forge)
+		}
+	}
+	if owner := strings.TrimSpace(seed.Owner); owner != "" {
+		if len(owner) > maxRevisionLength || !ownerRE.MatchString(owner) {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.seed.owner %q is not a valid repository owner", owner)
+		}
+	}
 	if len(seed.Repos) > maxSeedRepos {
 		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
 			"spec.seed.repos has %d entries; at most %d may be seeded", len(seed.Repos), maxSeedRepos)

@@ -55,10 +55,10 @@ func TestBuildJobCarriesTheContract(t *testing.T) {
 
 	container := job.Spec.Template.Spec.Containers[0]
 	env := map[string]string{}
-	var tokenSecret, tokenKey string
+	oidc := map[string]string{}
 	for _, e := range container.Env {
 		if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil {
-			tokenSecret, tokenKey = e.ValueFrom.SecretKeyRef.Name, e.ValueFrom.SecretKeyRef.Key
+			oidc[e.Name] = e.ValueFrom.SecretKeyRef.Name + "/" + e.ValueFrom.SecretKeyRef.Key
 			continue
 		}
 		env[e.Name] = e.Value
@@ -66,8 +66,19 @@ func TestBuildJobCarriesTheContract(t *testing.T) {
 	if env["ORG"] != "github.com/acme" || env["SANDBOX"] != "acme" {
 		t.Fatalf("env = %v", env)
 	}
-	if tokenSecret != DefaultCredentialSecret || tokenKey != "GH_TOKEN" {
-		t.Fatalf("credential source = %s/%s", tokenSecret, tokenKey)
+	if env["GATEWAY_NAME"] != DefaultGatewayName {
+		t.Fatalf("GATEWAY_NAME = %q", env["GATEWAY_NAME"])
+	}
+	for envName, key := range map[string]string{
+		"OIDC_ISSUER": "issuer", "OIDC_CLIENT_ID": "client-id",
+		"OIDC_CLIENT_SECRET": "client-secret", "OIDC_AUDIENCE": "audience",
+	} {
+		if oidc[envName] != DefaultOIDCSecret+"/"+key {
+			t.Fatalf("%s source = %q, want %s/%s", envName, oidc[envName], DefaultOIDCSecret, key)
+		}
+	}
+	if _, ok := oidc["GH_TOKEN"]; ok {
+		t.Fatal("the seed Job must not receive a forge write credential")
 	}
 
 	var repos []RepoSpec

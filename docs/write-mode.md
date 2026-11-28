@@ -124,6 +124,85 @@ kubectl -n <sandbox-ns> exec <sandbox> -- sh -c \
      grep "^ENMAAS_API_KEY="; done'                  # a placeholder, not the key
 ```
 
+## Seed and publish
+
+### Seed
+
+A workspace with `spec.seed.repos` materialises the repositories, the oczjflow
+layout and the task context once the sandbox is `Ready`. The forge source is
+declared, not inferred:
+
+```yaml
+spec:
+  seed:
+    forgeURL: https://forgejo.example.com
+    owner: forgejo
+    repos:
+      - name: joczbox-operator
+        revision: main
+```
+
+The clone URL is `<forgeURL>/<owner>/<repo>.git`; the local layout is always
+`/sandbox/src/<org>/<repo>`, so the forge can change without changing the
+workspace shape. The Job uploads through the gateway using a CLI token minted
+from `joczbox-operator-oidc`; it needs no interactive login. `Seeded=True` with
+`SeedSkipped` means there was nothing to do (no repos, or every requested
+revision already recorded).
+**OpenCode project registration (T026a).** The OpenCode project API requires a
+browser session (`401` for password auth), and the in-directory CLI registration
+needs a bootstrap model. The supported fallback is a one-time UI selection: open
+the org root (`/sandbox/src/<org>`) once and select it as the project. The
+operator reports `Seeded=True` for the content and does not claim to have
+registered the project.
+
+### Publish
+
+Annotate the workspace with a repository and task branch:
+
+```sh
+kubectl -n joczbox annotate jbws legacy-workspace \
+  joczbox.kieley.io/publish=joczbox-operator:task/xyz --overwrite
+```
+
+The operator validates the request, records it in `status.publish` and starts one
+publish Job per annotation value. The Job:
+
+1. mints a gateway CLI token from the operator OIDC Secret and downloads the
+   repository from the workspace (`openshell sandbox download`);
+2. removes hooks, grafts, replace refs and alternates, and rejects escaping
+   symlinks;
+3. refuses a default branch, a branch with no commits ahead of the base, a
+   protected or out-of-allow-list path, a credential shape in `base..branch`
+   history or the final tree, and a failing pre-commit hook;
+4. pushes the branch to `<forgeURL>/<owner>/<repo>.git` with the
+   `joczbox-forgejo` token and opens the PR through `POST /api/v1/repos/.../pulls`.
+
+The sandbox never receives the write token. `Published=True` carries the PR URL;
+a refusal sets `Published=False/PublishRefused` and pushes nothing. A terminal
+result is final for that annotation value: change the value to retry.
+
+The publish Job service accounts read exactly `joczbox-forgejo` and
+`joczbox-operator-oidc` (`config/bootstrap/publish-rbac.yaml`). Apply it once.
+
+### Credential relief (stage 3)
+
+`config/bootstrap/forgejo-push-profile.yaml` defines `joczbox-forgejo-push`, a
+custom provider that allows git remote helpers and curl to the Forgejo host. A
+workspace admin must import it and create the provider:
+
+```sh
+openshell profile import --file config/bootstrap/forgejo-push-profile.yaml
+kubectl -n joczbox get secret joczbox-forgejo -o jsonpath='{.data.FORGEJO_TOKEN}' \
+  | base64 -d \
+  | openshell provider create --name joczbox-forgejo-push \
+      --type joczbox-forgejo-push --credential FORGEJO_TOKEN
+openshell provider update joczbox-forgejo-push --credential FORGEJO_TOKEN
+```
+
+`openshell profile import` requires workspace admin; the operator credential is
+denied (`insufficient_workspace_role`). Until the hand-off, the publish Job
+remains the credential holder.
+
 ## Exposure and pairing
 
 `exposure.mode: service` makes the operator expose `svc` through the gateway and
@@ -254,7 +333,11 @@ inputs, a confirmed pin change leaves the previous sandbox running, and changing
   `GH_TOKEN` is delivered correctly (verified byte-for-byte); `gh`/`git` still
   fail to connect. Tracked as upstream ask #4 in
   [`upstream-asks.md`](upstream-asks.md). The operator does not set the pod's DNS.
-- **`GH_TOKEN` is applied at create only.** `sandbox-1` and `sandbox-1` were created
-  before the Secret existed and keep running without it. They will pick it up at
-  the next legitimate recreate; no forced recreate was done (that destroys the
-  PVC). New workspaces get the token immediately.
+- **Credentials are applied at create only.** A workspace's environment is fixed
+  when its sandbox is created; a new Secret value reaches a new sandbox, not a
+  running one. `FORGEJO_TOKEN` is no longer injected into a workspace at all
+  after the stage-2 flip; the publish Job reads it host-side.
+- **Forgejo is reachable, gogs is not.** The source repositories' canonical
+  remote is gogs on the workstation LAN, which the cluster cannot route to. The
+  in-cluster Forgejo is the supported publish target and is allowed by the
+  sandbox policy's `forgejo` rule.

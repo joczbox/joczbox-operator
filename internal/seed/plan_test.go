@@ -72,7 +72,7 @@ func TestPlanSeed(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			plan := PlanSeed("github.com/acme", declared, tc.recorded, "/sandbox/src")
+			plan := PlanSeed("github.com/acme", "", "", declared, tc.recorded, "/sandbox/src")
 			if len(plan.Repos) != len(tc.want) {
 				t.Fatalf("plan = %+v", plan.Repos)
 			}
@@ -105,8 +105,8 @@ func TestPlanSeedIsDeterministic(t *testing.T) {
 		{Name: "zeta", Revision: "main"},
 		{Name: "alpha", Revision: "main"},
 	}
-	first := PlanSeed("github.com/acme", declared, nil, "")
-	second := PlanSeed("github.com/acme", []joczboxv1alpha1.SeedRepo{
+	first := PlanSeed("github.com/acme", "", "", declared, nil, "")
+	second := PlanSeed("github.com/acme", "", "", []joczboxv1alpha1.SeedRepo{
 		{Name: "alpha", Revision: "main"},
 		{Name: "zeta", Revision: "main"},
 	}, nil, "")
@@ -124,14 +124,14 @@ func TestPlanSeedIgnoresDuplicatesAndBlanks(t *testing.T) {
 		{Name: "repo-a", Revision: "other"},
 		{Name: "", Revision: "main"},
 	}
-	plan := PlanSeed("github.com/acme", declared, nil, "")
+	plan := PlanSeed("github.com/acme", "", "", declared, nil, "")
 	if len(plan.Repos) != 1 || plan.Repos[0].Name != "repo-a" {
 		t.Fatalf("plan = %+v", plan.Repos)
 	}
 }
 
 func TestRepoSpecsOnlyPending(t *testing.T) {
-	plan := PlanSeed("github.com/acme", []joczboxv1alpha1.SeedRepo{
+	plan := PlanSeed("github.com/acme", "", "", []joczboxv1alpha1.SeedRepo{
 		{Name: "repo-a", Revision: "main"},
 		{Name: "repo-b", Revision: "main"},
 	}, []joczboxv1alpha1.SeedRepoStatus{
@@ -140,5 +140,44 @@ func TestRepoSpecsOnlyPending(t *testing.T) {
 	specs := plan.RepoSpecs()
 	if len(specs) != 1 || specs[0].Name != "repo-b" {
 		t.Fatalf("specs = %+v", specs)
+	}
+}
+
+func TestDefaultOwner(t *testing.T) {
+	cases := map[string]string{
+		"github.com/acme":            "acme",
+		"github.com/joczbox/":        "joczbox",
+		"forgejo.example.com": "forgejo.example.com",
+		"":                           "",
+	}
+	for org, want := range cases {
+		if got := DefaultOwner(org); got != want {
+			t.Fatalf("DefaultOwner(%q) = %q, want %q", org, got, want)
+		}
+	}
+}
+
+func TestRepoURL(t *testing.T) {
+	cases := []struct {
+		name  string
+		forge string
+		owner string
+		org   string
+		repo  string
+		want  string
+	}{
+		{"forgejo base and explicit owner", "https://forgejo.example.com", "forgejo", "github.com/joczbox", "repo-a",
+			"https://forgejo.example.com/forgejo/repo-a.git"},
+		{"forgejo base and default owner", "https://forgejo.example.com", "", "github.com/joczbox", "repo-a",
+			"https://forgejo.example.com/joczbox/repo-a.git"},
+		{"github default", "", "", "github.com/joczbox", "repo-a",
+			"https://github.com/joczbox/repo-a.git"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := RepoURL(tc.forge, tc.owner, tc.org, tc.repo); got != tc.want {
+				t.Fatalf("RepoURL = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

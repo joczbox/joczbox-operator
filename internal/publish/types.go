@@ -48,18 +48,28 @@ type JobSpec struct {
 	Repo   string
 	Branch string
 	Base   string
-	// Org, Sandbox and Workspace identify the workspace the content comes from.
+	// Org, Owner, Sandbox and Workspace identify the source and the forge
+	// namespace the push targets.
 	Org       string
+	Owner     string
 	Sandbox   string
 	Workspace string
 	// Image is the publish toolchain image (pinned by digest in the overlay).
 	Image string
 	// ServiceAccount runs the Job; it may read PushSecret and the OIDC Secret.
 	ServiceAccount string
-	// PushSecret is the Secret holding the write credential (key GH_TOKEN).
+	// PushSecret is the Secret holding the write credential (key FORGEJO_TOKEN).
 	PushSecret string
-	// GatewayEndpoint is the gateway the Job calls to download the repository.
+	// OIDCSecret holds the operator client credentials the Job uses to mint a
+	// gateway CLI token for `openshell sandbox download`.
+	OIDCSecret string
+	// GatewayName and GatewayEndpoint identify the gateway the Job calls.
+	GatewayName     string
 	GatewayEndpoint string
+	// ForgeURL is the clone base, e.g. https://forgejo.example.com/forgejo.
+	ForgeURL string
+	// ForgeAPIURL is the REST base, e.g. https://forgejo.example.com/api/v1.
+	ForgeAPIURL string
 	// ResultPath is where the Job writes the result JSON.
 	ResultPath string
 	// ActiveDeadlineSeconds bounds a publish; the default is 600.
@@ -83,6 +93,7 @@ type Result struct {
 	PRURL        string    `json:"prURL,omitempty"`
 	Commit       string    `json:"commit,omitempty"`
 	FilesChanged int       `json:"filesChanged,omitempty"`
+	Message      string    `json:"message,omitempty"`
 	FinishedAt   time.Time `json:"finishedAt"`
 }
 

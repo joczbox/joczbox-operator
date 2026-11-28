@@ -1,0 +1,44 @@
+# Custom gateway provider profile for the joczbox publish sandbox.
+#
+# The built-in `fullsend-forgejo` profile is REST-only for curl/node/opencode.
+# Publishing a validated task branch needs git over smart HTTP as well, so this
+# profile declares the same Forgejo endpoint read-write for git and curl. The
+# gateway holds the token; the sandbox sees only a placeholder in
+# FORGEJO_TOKEN and the supervisor substitutes the real value at egress.
+#
+# Import and create the provider once per workspace scope (the token is read
+# from the existing Secret, never from a command argument):
+#
+#   openshell profile import --file config/bootstrap/forgejo-push-profile.yaml
+#   kubectl -n joczbox get secret joczbox-forgejo -o jsonpath='{.data.FORGEJO_TOKEN}' \
+#     | base64 -d \
+#     | openshell provider create --name joczbox-forgejo-push \
+#         --type joczbox-forgejo-push --credential FORGEJO_TOKEN
+#
+# Rotate with `openshell provider update`. The operator attaches the provider by
+# name (--publish-provider); it never reads the token.
+id: joczbox-forgejo-push
+display_name: Joczbox Forgejo push
+description: Forgejo git push and REST API for the joczbox publish sandbox
+category: source_control
+credentials:
+  - name: api_token
+    description: Forgejo token used by git and curl
+    env_vars:
+      - FORGEJO_TOKEN
+    required: true
+    auth_style: ""
+    header_name: ""
+    query_param: ""
+endpoints:
+  - host: forgejo.example.com
+    port: 443
+    protocol: rest
+    access: read-write
+    enforcement: enforce
+binaries:
+  - "**/git"
+  - "**/git-remote-http"
+  - "**/git-remote-https"
+  - "**/curl"
+inference_capable: false

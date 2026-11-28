@@ -218,6 +218,22 @@ type SeedSpec struct {
 	Repos []SeedRepo `json:"repos,omitempty"`
 	// +optional
 	Context SeedContext `json:"context,omitempty"`
+
+	// ForgeURL is the base URL repositories are cloned from, e.g.
+	// https://forgejo.example.com/forgejo. It is independent of the
+	// /sandbox/src/<host>/<org> layout, so the same workspace shape works for
+	// Forgejo and GitHub. Empty derives https://github.com from spec.org.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	// +kubebuilder:validation:Pattern=`^https://[^/]+(/[^/]+)*$`
+	ForgeURL string `json:"forgeURL,omitempty"`
+
+	// Owner overrides the repository owner in the clone URL. Empty uses the
+	// last path segment of spec.org (for github.com/joczbox that is joczbox).
+	// +optional
+	// +kubebuilder:validation:MaxLength=128
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9._-]+$`
+	Owner string `json:"owner,omitempty"`
 }
 
 // TaskSpec is reserved for mode: task and rejected until implemented.

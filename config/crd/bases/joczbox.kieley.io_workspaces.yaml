@@ -184,6 +184,22 @@ spec:
                         maxLength: 256
                         type: string
                     type: object
+                  forgeURL:
+                    description: |-
+                      ForgeURL is the base URL repositories are cloned from, e.g.
+                      https://forgejo.example.com/forgejo. It is independent of the
+                      /sandbox/src/<host>/<org> layout, so the same workspace shape works for
+                      Forgejo and GitHub. Empty derives https://github.com from spec.org.
+                    maxLength: 256
+                    pattern: ^https://[^/]+(/[^/]+)*$
+                    type: string
+                  owner:
+                    description: |-
+                      Owner overrides the repository owner in the clone URL. Empty uses the
+                      last path segment of spec.org (for github.com/joczbox that is joczbox).
+                    maxLength: 128
+                    pattern: ^[A-Za-z0-9._-]+$
+                    type: string
                   repos:
                     items:
                       description: SeedRepo is one repository to materialise in the
@@ -360,6 +376,22 @@ spec:
                             maxLength: 256
                             type: string
                         type: object
+                      forgeURL:
+                        description: |-
+                          ForgeURL is the base URL repositories are cloned from, e.g.
+                          https://forgejo.example.com/forgejo. It is independent of the
+                          /sandbox/src/<host>/<org> layout, so the same workspace shape works for
+                          Forgejo and GitHub. Empty derives https://github.com from spec.org.
+                        maxLength: 256
+                        pattern: ^https://[^/]+(/[^/]+)*$
+                        type: string
+                      owner:
+                        description: |-
+                          Owner overrides the repository owner in the clone URL. Empty uses the
+                          last path segment of spec.org (for github.com/joczbox that is joczbox).
+                        maxLength: 128
+                        pattern: ^[A-Za-z0-9._-]+$
+                        type: string
                       repos:
                         items:
                           description: SeedRepo is one repository to materialise in

@@ -19,8 +19,10 @@ resource per organization workspace; the sandbox is an instance it references.
 | `policyProfile` | string | no | ConfigMap holding the sandbox policy, default `joczbox-sandbox-policy`. Read once per new generation and passed at create; a missing or invalid profile sets `Valid=False` and leaves a running sandbox untouched. A change does not re-apply policy to a running sandbox (plan 0003). |
 | `mode` | string | no | Workspace purpose: `interactive` (default) or `task`. Only `interactive` is implemented; `task` is rejected. The mode selects the behaviour bundle (image default, entrypoint, policy, providers, exposure, lifecycle, stages). |
 | `seed.repos[]` | list | no | Repositories to materialise: `name` (DNS label, at most 10, unique) and `revision` (branch, tag or commit; empty means the default branch). |
+| `seed.forgeURL` | string | no | Clone base for the declared repositories, e.g. `https://forgejo.example.com`. It is independent of the `/sandbox/src/<host>/<org>` layout, so the same workspace works for Forgejo and GitHub. Empty derives `https://github.com`. The publish target uses the same base. |
+| `seed.owner` | string | no | Repository owner in the clone URL. Empty uses the last segment of `spec.org` (`github.com/joczbox` → `joczbox`). For the in-cluster Forgejo the owner is usually `forgejo`. |
 | `seed.context` | object | no | Task context staged for the agent: `ref` (e.g. `issue:42`) and `paths` (repository-relative, at most 50). |
-| `secrets.forgejo` | string | no | Secret holding `FORGEJO_TOKEN` (key `FORGEJO_TOKEN`) for the in-cluster Forgejo forge. Empty means no forge credential; the value is injected at create and never written to status. |
+| `secrets.forgejo` | string | no | Names the Secret holding `FORGEJO_TOKEN`. The publish Job reads it for the push; it is **not** injected into the workspace after the stage-2 security flip. The value never reaches status. |
 | `providers` | []string | no | Gateway credential providers attached to the sandbox, in addition to the deployment's `--provider` set. Each name is a DNS label; at most 16. Attach happens in the create request, so the sandbox receives placeholders and the provider's egress policy rather than the real credential. A workspace can add a provider but cannot remove one the deployment declares. |
 | `egressPolicyRefs` | []string | no | Reserved for the policy increment; reported only. |
 | `secrets.runtime` / `secrets.github` | string | no | Secret **names**, default `joczbox-runtime` / `joczbox-gh`. Values reach the sandbox as environment entries and never appear in the resource or status. |
@@ -40,6 +42,8 @@ resource. With a pin it only adopts; a set-but-missing sandbox is an error.
 | `imageDigest` | The image reference resolved and used at create. Empty for an adopted sandbox. |
 | `boundSpec` / `boundGeneration` | The last spec that passed validation, and its generation. Never overwritten by a rejected spec. |
 | `observedGeneration` | The generation `phase` describes. |
+| `seed` | `{observedGeneration, layoutHash, repos:[{name, requestedRevision, revision, defaultBranch, result, message}], finishedAt}`. `defaultBranch` is the publish base observed at seed time. |
+| `publish` | `{request, repo, branch, base, phase, jobName, prURL, startedAt, finishedAt, message}`. `request` is the single-flight key. |
 | `conditions` | See below. |
 
 ## Conditions
@@ -51,6 +55,8 @@ resource. With a pin it only adopts; a set-but-missing sandbox is an error.
 | `Ready` | Is the workspace usable? | Sandbox not ready, stopped, terminating or claimed twice; a blocked create; or `DeleteConfirmationRequired` while deletion waits for its annotation. |
 | `GatewayReachable` | Can the platform and gateway be read? | `GatewayUnreachable` (retry on resync) or `GatewayUnauthenticated` (retry in 30 s with a new token). |
 | `Exposed` | Is the declared service published and its route applied? | `ExposureDisabled` (mode `none` or the write path is off), `BaseDomainMissing`, `GatewayExposeFailed`, `RouteNotApplied`. A false `Exposed` never disturbs the sandbox. |
+| `Seeded` | Are the declared repositories, layout and context present? | `SeedInProgress`, `SeedPartial` (some repos failed), `SeedFailed`, `SeedSkipped` (no repos declared; True). A false `Seeded` never disturbs the sandbox. |
+| `Published` | Did the latest publish request succeed? | `PublishInProgress`, `PublishRefused` (invalid or unsafe target; no push), `PublishFailed` (the Job failed or produced no PR URL). |
 
 Reasons: `ValidationSucceeded`, `ValidationFailed`, `SandboxMoveUnconfirmed`,
 `CredentialsIncomplete`, `SandboxCreated`, `SandboxAdopted`, `SandboxFound`,
@@ -58,6 +64,9 @@ Reasons: `ValidationSucceeded`, `ValidationFailed`, `SandboxMoveUnconfirmed`,
 `SandboxTerminating`, `DuplicateClaim`, `CreateFailed`, `WritesDisabled`,
 `ImagePullDenied`, `ExposureReady`, `ExposureDisabled`, `BaseDomainMissing`,
 `GatewayExposeFailed`, `RouteNotApplied`, `DeleteConfirmationRequired`,
+`Seeded`, `SeedInProgress`, `SeedPartial`, `SeedFailed`, `SeedSkipped`,
+`Published`, `PublishInProgress`, `PublishRefused`, `PublishFailed`,
+`PublishSkipped`,
 `DeleteFailed`, `GatewayReady`, `GatewayUnreachable`, `GatewayUnauthenticated`,
 `ReadFailed`, `Reconciled`.
 

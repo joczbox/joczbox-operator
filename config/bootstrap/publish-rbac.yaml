@@ -1,11 +1,12 @@
 # Credentials for the seed and publish Jobs.
 #
-# The Jobs run outside the workspace and outside the operator. They get exactly
-# two credentials, each by name:
-#   - joczbox-gh: the forge credential. Seed uses it read-only; publish uses it
-#     to push. It never reaches a workspace.
-#   - joczbox-operator-oidc: the gateway grant, used to download the repository
-#     from the sandbox.
+# The Jobs run outside the workspace and outside the operator. They read only
+# what they need, by name:
+#   - joczbox-operator-oidc: the gateway grant both Jobs use to mint a CLI
+#     token for `openshell sandbox upload|download`.
+#   - joczbox-forgejo: the Forgejo write credential. Only the publish Job reads
+#     it; the seed Job clones public repositories without a credential.
+# Neither value ever reaches a workspace.
 #
 # Apply once in the project namespace:
 #   kubectl apply -f config/bootstrap/publish-rbac.yaml
@@ -38,7 +39,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["joczbox-gh", "joczbox-forgejo", "joczbox-operator-oidc"]
+    resourceNames: ["joczbox-operator-oidc"]
     verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -66,7 +67,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["joczbox-gh", "joczbox-forgejo", "joczbox-operator-oidc"]
+    resourceNames: ["joczbox-forgejo", "joczbox-operator-oidc"]
     verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

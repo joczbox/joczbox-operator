@@ -70,7 +70,7 @@ func (r *WorkspaceReconciler) reconcileSeed(ctx context.Context, workspace *jocz
 	if workspace.Status.Seed != nil {
 		recorded = workspace.Status.Seed.Repos
 	}
-	plan := seed.PlanSeed(workspace.Spec.Org, workspace.Spec.Seed.Repos, recorded, r.SourceRoot)
+	plan := seed.PlanSeed(workspace.Spec.Org, workspace.Spec.Seed.ForgeURL, workspace.Spec.Seed.Owner, workspace.Spec.Seed.Repos, recorded, r.SourceRoot)
 	if plan.Empty() {
 		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionSeeded,
 			metav1.ConditionTrue, joczboxv1alpha1.ReasonSeedSkipped,
@@ -89,6 +89,7 @@ func (r *WorkspaceReconciler) reconcileSeed(ctx context.Context, workspace *jocz
 			Workspace:       workspace.Name,
 			Repos:           plan.RepoSpecs(),
 			Image:           r.JobImage,
+			GatewayName:     record.Name,
 			GatewayEndpoint: record.Endpoint,
 		}
 		if _, err := runner.Create(ctx, spec); err != nil {

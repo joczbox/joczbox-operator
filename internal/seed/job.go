@@ -30,8 +30,12 @@ import (
 const (
 	// DefaultServiceAccount runs the seed Job.
 	DefaultServiceAccount = "joczbox-seed"
-	// DefaultCredentialSecret is read for read-only forge access.
-	DefaultCredentialSecret = "joczbox-gh"
+	// DefaultOIDCSecret supplies the operator's client credentials so the Job
+	// can mint an OpenShell CLI token and upload through the gateway.
+	DefaultOIDCSecret = "joczbox-operator-oidc"
+	// DefaultGatewayName is the CLI gateway name the token bundle is written
+	// under. The endpoint is passed explicitly as well.
+	DefaultGatewayName = "okd"
 	// DefaultResultPath is where the Job writes its result JSON.
 	DefaultResultPath = "/workspace/seed-result.json"
 	// DefaultDeadlineSeconds bounds a seed.
@@ -48,8 +52,11 @@ func BuildJob(workspace *joczboxv1alpha1.Workspace, spec JobSpec) (*batchv1.Job,
 	if spec.ServiceAccount == "" {
 		spec.ServiceAccount = DefaultServiceAccount
 	}
-	if spec.CredentialSecret == "" {
-		spec.CredentialSecret = DefaultCredentialSecret
+	if spec.OIDCSecret == "" {
+		spec.OIDCSecret = DefaultOIDCSecret
+	}
+	if spec.GatewayName == "" {
+		spec.GatewayName = DefaultGatewayName
 	}
 	if spec.ResultPath == "" {
 		spec.ResultPath = DefaultResultPath
@@ -77,18 +84,11 @@ func BuildJob(workspace *joczboxv1alpha1.Workspace, spec JobSpec) (*batchv1.Job,
 		{Name: "SANDBOX", Value: spec.Sandbox},
 		{Name: "WORKSPACE", Value: spec.Workspace},
 		{Name: "REPOS", Value: string(repos)},
+		{Name: "GATEWAY_NAME", Value: spec.GatewayName},
 		{Name: "GATEWAY_ENDPOINT", Value: spec.GatewayEndpoint},
 		{Name: "RESULT_PATH", Value: spec.ResultPath},
-		{
-			Name: "GH_TOKEN",
-			ValueFrom: &corev1.EnvVarSource{
-				SecretKeyRef: &corev1.SecretKeySelector{
-					LocalObjectReference: corev1.LocalObjectReference{Name: spec.CredentialSecret},
-					Key:                  "GH_TOKEN",
-				},
-			},
-		},
 	}
+	env = append(env, oidcEnvironment(spec.OIDCSecret)...)
 
 	backoff := spec.BackoffLimit
 	deadline := spec.ActiveDeadlineSeconds
@@ -142,8 +142,42 @@ func BuildJob(workspace *joczboxv1alpha1.Workspace, spec JobSpec) (*batchv1.Job,
 			},
 		},
 	}
-	job.OwnerReferences = []metav1.OwnerReference{
-		*metav1.NewControllerRef(workspace, joczboxv1alpha1.GroupVersion.WithKind("Workspace")),
-	}
+	owner := metav1.NewControllerRef(workspace, joczboxv1alpha1.GroupVersion.WithKind("Workspace"))
+	// BlockOwnerDeletion needs update on the owner's finalizers; the Job runs
+	// with a least-privilege Role, and ordinary owner-reference GC is enough.
+	owner.BlockOwnerDeletion = nil
+	job.OwnerReferences = []metav1.OwnerReference{*owner}
 	return job, nil
+}
+
+// oidcEnvironment exposes the operator's client credentials to the Job. The
+// script mints a short-lived gateway token from them; the values are never
+// written to the result, the logs or the status.
+func oidcEnvironment(secret string) []corev1.EnvVar {
+	optional := true
+	keys := []struct {
+		env string
+		key string
+		opt *bool
+	}{
+		{"OIDC_ISSUER", "issuer", nil},
+		{"OIDC_CLIENT_ID", "client-id", nil},
+		{"OIDC_CLIENT_SECRET", "client-secret", nil},
+		{"OIDC_AUDIENCE", "audience", nil},
+		{"OIDC_TOKEN_ENDPOINT", "token-endpoint", &optional},
+	}
+	env := make([]corev1.EnvVar, 0, len(keys))
+	for _, entry := range keys {
+		env = append(env, corev1.EnvVar{
+			Name: entry.env,
+			ValueFrom: &corev1.EnvVarSource{
+				SecretKeyRef: &corev1.SecretKeySelector{
+					LocalObjectReference: corev1.LocalObjectReference{Name: secret},
+					Key:                  entry.key,
+					Optional:             entry.opt,
+				},
+			},
+		})
+	}
+	return env
 }

@@ -38,6 +38,7 @@ import (
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
 	"github.com/joczbox/joczbox-operator/internal/gateway"
 	"github.com/joczbox/joczbox-operator/internal/hypershell"
+	"github.com/joczbox/joczbox-operator/internal/publish"
 	"github.com/joczbox/joczbox-operator/internal/seed"
 )
 
@@ -109,6 +110,9 @@ type WorkspaceReconciler struct {
 	// SeedRunner overrides the Kubernetes-backed seed runner; nil builds one
 	// from Client. Tests set it to drive outcomes deterministically.
 	SeedRunner seed.Runner
+	// PublishRunner overrides the Kubernetes-backed publish runner; nil builds
+	// one from Client. Tests set it to drive outcomes deterministically.
+	PublishRunner publish.Runner
 	// APIReader reads objects uncached (ImageStreams and the policy profile).
 	APIReader client.Reader
 	// Routes applies the exposure objects in the gateway namespace. Nil
@@ -506,6 +510,10 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	// Seeding materialises the declared repositories once the sandbox is ready.
 	// It reports on Seeded only; a seed failure never blocks exposure.
 	r.reconcileSeed(ctx, workspace, sandbox, record, generation)
+
+	// Publishing turns the annotation into at most one Job per request. It
+	// reports on Published only and never blocks exposure.
+	r.reconcilePublish(ctx, workspace, sandbox, record, generation)
 
 	// Credential providers are a prerequisite for a usable sandbox. A failure
 	// is reported on Ready and retried; exposure is evaluated regardless so a

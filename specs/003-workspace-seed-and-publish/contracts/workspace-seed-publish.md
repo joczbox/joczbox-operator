@@ -91,12 +91,13 @@ Created by the operator in the project namespace, labelled
 
 | Property | Contract |
 |---|---|
-| Image | A publish image carrying `openshell`, `git`, `gh`, `gitleaks`, `pre-commit` (pinned by digest in the overlay) |
-| Service account | `joczbox-publish`, minimal: read the `joczbox-gh` Secret, read the operator OIDC Secret, no other permissions |
-| Environment | `REPO`, `BRANCH`, `BASE`, `ORG`, `SANDBOX`, `WORKSPACE`, `GATEWAY_ENDPOINT`, `RESULT_PATH`; `PUSH_TOKEN` from the `joczbox-gh` Secret |
-| Network | Egress to the forge and to the gateway; no ingress |
+| Image | A publish image carrying `openshell`, `git`, `curl`, `jq`; `pre-commit` is used when the repository configures it and the image provides it (pinned by digest in the overlay) |
+| Service account | `joczbox-publish`, minimal: read `joczbox-forgejo` and the operator OIDC Secret, no other permissions |
+| Environment | `REPO`, `BRANCH`, `BASE`, `ORG`, `OWNER`, `SANDBOX`, `WORKSPACE`, `GATEWAY_NAME`, `GATEWAY_ENDPOINT`, `FORGE_URL`, `FORGE_API_URL`, `RESULT_PATH`; `PUSH_TOKEN` from the `joczbox-forgejo` Secret; `OIDC_*` from `joczbox-operator-oidc` |
+| Network | Egress to the Forgejo host and to the gateway; no ingress |
 | Deadline | `activeDeadlineSeconds` 600; `backoffLimit: 0` (a failed publish is reported, not retried invisibly) |
 | Result | `RESULT_PATH` JSON conforming to §4, also written to the container termination message (the operator reads the message; the file is for debugging); exit 0 only for `outcome: succeeded` |
+| Gateway auth | The Job mints an OpenShell CLI token from `joczbox-operator-oidc` and writes the CLI metadata record, so `openshell sandbox download` needs no interactive login |
 | Cleanup | Owner reference to the Workspace; `ttlSecondsAfterFinished` 3600 |
 
 The Job MUST NOT receive the workspace PVC, MUST NOT run in the sandbox, and
@@ -137,6 +138,7 @@ status. A log line or result field containing it is a defect, not a warning.
     "prURL": {"type": "string"},
     "commit": {"type": "string"},
     "filesChanged": {"type": "integer", "minimum": 0},
+    "message": {"type": "string"},
     "finishedAt": {"type": "string", "format": "date-time"}
   }
 }
@@ -157,9 +159,9 @@ Created by the operator when `spec.seed.repos` differs from the recorded
 | Property | Contract |
 |---|---|
 | Image | The publish image (same toolchain) |
-| Service account | `joczbox-seed`: read `joczbox-gh` (host-side, read-only use; see FR-007) and the operator OIDC Secret |
-| Environment | `ORG`, `SANDBOX`, `WORKSPACE`, `REPOS` (JSON array of `{name, revision, dest}`), `RESULT_PATH`; `GH_TOKEN` read-only usage |
-| Behaviour | For each repo: fetch at the revision, produce a bundle, upload to `/sandbox/src/<host>/<org>/<repo>`; write the layout (AGENTS.md, `opencode.json`, worktrees) once; write a result per repo |
+| Service account | `joczbox-seed`: read the operator OIDC Secret only; repositories are cloned read-only from the declared forge |
+| Environment | `ORG`, `SANDBOX`, `WORKSPACE`, `REPOS` (JSON array of `{name, revision, url, dest}`), `GATEWAY_NAME`, `GATEWAY_ENDPOINT`, `RESULT_PATH`; `OIDC_*` from `joczbox-operator-oidc` |
+| Behaviour | For each repo: clone `url` (the forge-neutral `<forgeURL>/<owner>/<repo>.git`) at the revision and upload to `/sandbox/src/<host>/<org>/<repo>`; write the layout (AGENTS.md, `opencode.json`, worktrees) once; write a result per repo |
 | Result | `joczbox.seed/v1`: `{schema, layoutHash, repos: [{name, revision, result, message}], finishedAt}`, written to `RESULT_PATH` and to the container termination message (the operator reads the message) |
 | Deadline | `activeDeadlineSeconds` 600; `backoffLimit: 1` (a transient registry/forge error may retry once) |
 

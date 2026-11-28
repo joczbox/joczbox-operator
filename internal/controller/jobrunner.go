@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
+	"github.com/joczbox/joczbox-operator/internal/publish"
 	"github.com/joczbox/joczbox-operator/internal/seed"
 )
 
@@ -119,6 +120,57 @@ func (r *seedJobRunner) Result(ctx context.Context, name string) (seed.Result, e
 }
 
 func (r *seedJobRunner) Delete(ctx context.Context, name string) error {
+	err := r.c.Delete(ctx, &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Namespace: r.workspace.Namespace, Name: name}})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	return nil
+}
+
+// publishJobRunner adapts controller-runtime to the publish Runner.
+type publishJobRunner struct {
+	c         client.Client
+	workspace *joczboxv1alpha1.Workspace
+}
+
+func (r *publishJobRunner) Create(ctx context.Context, spec publish.JobSpec) (string, error) {
+	job, err := publish.BuildJob(r.workspace, spec)
+	if err != nil {
+		return "", err
+	}
+	if err := r.c.Create(ctx, job); err != nil && !apierrors.IsAlreadyExists(err) {
+		return "", err
+	}
+	return job.Name, nil
+}
+
+func (r *publishJobRunner) Status(ctx context.Context, name string) (publish.Phase, error) {
+	job := &batchv1.Job{}
+	if err := r.c.Get(ctx, client.ObjectKey{Namespace: r.workspace.Namespace, Name: name}, job); err != nil {
+		if apierrors.IsNotFound(err) {
+			return "", publish.ErrNotFound
+		}
+		return "", err
+	}
+	return publish.Phase(jobPhase(job)), nil
+}
+
+func (r *publishJobRunner) Result(ctx context.Context, name string) (publish.Result, error) {
+	message, err := jobResultMessage(ctx, r.c, r.workspace.Namespace, name)
+	if err != nil {
+		return publish.Result{}, err
+	}
+	var result publish.Result
+	if err := json.Unmarshal(message, &result); err != nil {
+		return publish.Result{}, fmt.Errorf("publish result is not JSON: %w", err)
+	}
+	if result.Schema != publish.Schema {
+		return publish.Result{}, fmt.Errorf("publish result schema is %q, want %q", result.Schema, publish.Schema)
+	}
+	return result, nil
+}
+
+func (r *publishJobRunner) Delete(ctx context.Context, name string) error {
 	err := r.c.Delete(ctx, &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Namespace: r.workspace.Namespace, Name: name}})
 	if err != nil && !apierrors.IsNotFound(err) {
 		return err

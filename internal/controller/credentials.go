@@ -40,7 +40,6 @@ const (
 
 	keyServerPassword = "OPENCODE_SERVER_PASSWORD"
 	keyGitHubToken    = "GH_TOKEN"
-	keyForgejoToken   = "FORGEJO_TOKEN"
 	keyPairURL        = "OPENCODE_PAIR_URL"
 	keyWebOrigin      = "OPENCODE_WEB_ORIGIN"
 )
@@ -57,12 +56,6 @@ func githubSecretName(workspace *joczboxv1alpha1.Workspace) string {
 		return name
 	}
 	return DefaultGitHubSecret
-}
-
-// forgejoSecretName returns the Secret holding FORGEJO_TOKEN. Empty means the
-// workspace does not use the in-cluster forge.
-func forgejoSecretName(workspace *joczboxv1alpha1.Workspace) string {
-	return workspace.Spec.Secrets.Forgejo
 }
 
 // ensureRuntimePassword returns the OpenCode password, creating the Secret with
@@ -159,25 +152,9 @@ func (r *WorkspaceReconciler) buildEnvironment(ctx context.Context, workspace *j
 			"read GitHub secret %s", name)
 	}
 
-	if name := forgejoSecretName(workspace); name != "" {
-		forgejo := &corev1.Secret{}
-		switch err := r.Get(ctx, types.NamespacedName{Namespace: workspace.Namespace, Name: name}, forgejo); {
-		case err == nil:
-			token, normErr := normalizeCredential(workspace.Namespace+"/"+name, keyForgejoToken,
-				string(forgejo.Data[keyForgejoToken]))
-			if normErr != nil {
-				return nil, normErr
-			}
-			if token != "" {
-				environment[keyForgejoToken] = token
-			}
-		case apierrors.IsNotFound(err):
-			// Optional: a workspace can run without the in-cluster forge.
-		default:
-			return nil, NewTransientErrorWithCause(joczboxv1alpha1.ReasonReadFailed, err,
-				"read Forgejo secret %s", name)
-		}
-	}
+	// The Forgejo write credential is deliberately not injected: the publish
+	// Job reads the Secret host-side, so the long-lived workspace never holds a
+	// write token after the stage-2 security flip.
 	return environment, nil
 }
 

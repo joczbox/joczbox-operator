@@ -143,6 +143,7 @@ The manager needs three things to reach the platform:
 | `--gateway-listener` | `example-gateway-listener` | Gateway API listener the exposed routes attach to |
 | `--default-image` | `$JOCZBOX_DEFAULT_IMAGE` | Image used when the spec declares neither a digest nor a stream |
 | `--provider` | `$JOCZBOX_PROVIDERS` | Gateway credential provider attached to every sandbox, in addition to `spec.providers` (repeatable; the environment form is comma-separated). Attachment is what gives the sandbox placeholders instead of the real credential |
+| `--job-image` | `$JOCZBOX_JOB_IMAGE` | Seed/publish Job image (pinned by digest). Empty reports `Seeded=False` / `PublishFailed` rather than starting an unrunnable Job |
 | `--resync` | `60s` | Periodic requeue for remote state |
 | `--namespace` | `$POD_NAMESPACE`, else `joczbox` | The single namespace the operator is contained to; must match the Role and the Workspace location |
 
@@ -180,6 +181,52 @@ prerequisites in brief:
    pull grant) and `delete` on exactly those two, because the finalizer removes
    them. Sandbox, PVC and Service are never written or deleted through
    Kubernetes: those go through the gateway.
+
+### Seed and publish
+
+A workspace with `spec.seed.repos` materialises the repositories, the oczjflow
+layout and the task context once the sandbox is `Ready`. The source is
+forge-neutral:
+
+```yaml
+spec:
+  seed:
+    forgeURL: https://forgejo.example.com
+    owner: forgejo
+    repos:
+      - name: joczbox-operator
+        revision: main
+```
+
+The clone URL is `<forgeURL>/<owner>/<repo>.git`; the layout is always
+`/sandbox/src/<org>/<repo>`. The seed Job mints a gateway CLI token from the
+operator OIDC Secret, so it needs no interactive login.
+
+Publish a validated task branch with an annotation:
+
+```sh
+kubectl -n joczbox annotate jbws legacy-workspace \
+  joczbox.kieley.io/publish=joczbox-operator:task/xyz --overwrite
+```
+
+The operator starts one publish Job per annotation value. The Job downloads the
+repository from the sandbox, sanitises it, refuses a default branch, a branch
+with no commits ahead, a protected path, a credential shape (including one
+removed later on the branch), or a failing pre-commit hook, then pushes to the
+declared forge and opens the pull request through the Forgejo API. The result is
+in `status.publish` (`phase`, `prURL`, `message`); `Published=True` names the PR.
+A terminal result is final for that annotation value.
+
+The write token is never injected into the workspace. The publish Job reads
+`joczbox-forgejo` host-side; the seed Job reads only
+`joczbox-operator-oidc`. Apply `config/bootstrap/publish-rbac.yaml` once.
+
+Stage 3 moves the publish credential into the gateway with the
+`joczbox-forgejo-push` provider
+(`config/bootstrap/forgejo-push-profile.yaml`). Importing a custom provider
+profile requires workspace admin; the operator credential is denied
+(`insufficient_workspace_role`). Until that hand-off, the Job remains the
+credential holder. See [`docs/write-mode.md`](docs/write-mode.md#seed-and-publish).
 
 ### Pairing link (OpenCode web login)
 

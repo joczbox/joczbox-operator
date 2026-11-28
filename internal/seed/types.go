@@ -41,11 +41,12 @@ const (
 type RepoSpec struct {
 	Name     string `json:"name"`
 	Revision string `json:"revision,omitempty"`
+	URL      string `json:"url"`
 	Dest     string `json:"dest"`
 }
 
 // JobSpec is everything the seed Job needs. It carries the name of the Secret
-// it reads for read-only forge access, never the credential itself.
+// it reads for the gateway token, never the credential itself.
 type JobSpec struct {
 	Name                    string
 	Org                     string
@@ -54,7 +55,8 @@ type JobSpec struct {
 	Repos                   []RepoSpec
 	Image                   string
 	ServiceAccount          string
-	CredentialSecret        string
+	OIDCSecret              string
+	GatewayName             string
 	GatewayEndpoint         string
 	ResultPath              string
 	LayoutHash              string

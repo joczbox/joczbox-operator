@@ -19,6 +19,7 @@ package publish
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -40,7 +41,7 @@ func publishWorkspace() *joczboxv1alpha1.Workspace {
 func TestBuildJobCarriesTheContract(t *testing.T) {
 	job, err := BuildJob(publishWorkspace(), JobSpec{
 		Name: "acme-publish-1", Repo: "repo-a", Branch: "task/x", Base: "main",
-		Org: "github.com/acme", Sandbox: "acme", Workspace: "acme",
+		Org: "github.com/acme", Owner: "acme", Sandbox: "acme", Workspace: "acme",
 		Image: "img@sha256:abc", GatewayEndpoint: "grpcs://gw:443", RequestHash: "abc123",
 	})
 	if err != nil {
@@ -76,10 +77,10 @@ func TestBuildJobCarriesTheContract(t *testing.T) {
 	}
 
 	env := map[string]string{}
-	var token corev1Env
+	sources := map[string]corev1Env{}
 	for _, e := range container.Env {
 		if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil {
-			token = corev1Env{secret: e.ValueFrom.SecretKeyRef.Name, key: e.ValueFrom.SecretKeyRef.Key}
+			sources[e.Name] = corev1Env{secret: e.ValueFrom.SecretKeyRef.Name, key: e.ValueFrom.SecretKeyRef.Key}
 			continue
 		}
 		env[e.Name] = e.Value
@@ -87,13 +88,22 @@ func TestBuildJobCarriesTheContract(t *testing.T) {
 	if env["REPO"] != "repo-a" || env["BRANCH"] != "task/x" || env["BASE"] != "main" || env["SANDBOX"] != "acme" {
 		t.Fatalf("env = %v", env)
 	}
-	if token.secret != DefaultPushSecret || token.key != "GH_TOKEN" {
-		t.Fatalf("credential source = %+v, want a SecretKeyRef to %s/GH_TOKEN", token, DefaultPushSecret)
+	if env["OWNER"] != "acme" || env["FORGE_URL"] != DefaultForgeURL || env["FORGE_API_URL"] != DefaultForgeAPIURL {
+		t.Fatalf("forge env = %v", env)
+	}
+	if token := sources["PUSH_TOKEN"]; token.secret != DefaultPushSecret || token.key != "FORGEJO_TOKEN" {
+		t.Fatalf("credential source = %+v, want a SecretKeyRef to %s/FORGEJO_TOKEN", token, DefaultPushSecret)
+	}
+	if source := sources["OIDC_CLIENT_SECRET"]; source.secret != DefaultOIDCSecret || source.key != "client-secret" {
+		t.Fatalf("OIDC source = %+v", source)
 	}
 	for _, e := range container.Env {
 		if e.Name == "PUSH_TOKEN" && e.Value != "" {
 			t.Fatal("the push token must come from a Secret, never a literal")
 		}
+	}
+	if len(container.Command) != 1 || container.Command[0] != DefaultCommand {
+		t.Fatalf("command = %v", container.Command)
 	}
 }
 
@@ -149,5 +159,18 @@ func TestFakeRunnerRecordsCalls(t *testing.T) {
 	}
 	if !reflect.DeepEqual(runner.Created, []JobSpec{{Name: "j1"}}) || !reflect.DeepEqual(runner.Deleted, []string{"j1"}) {
 		t.Fatalf("recorded = %+v / %+v", runner.Created, runner.Deleted)
+	}
+}
+
+func TestBuildJobBoundsTheRequestLabel(t *testing.T) {
+	job, err := BuildJob(publishWorkspace(), JobSpec{
+		Name: "acme-publish-1", Repo: "repo-a", Branch: "task/x", Image: "img@sha256:abc",
+		RequestHash: strings.Repeat("a", 64),
+	})
+	if err != nil {
+		t.Fatalf("BuildJob: %v", err)
+	}
+	if got := job.Labels[LabelPublishRequest]; len(got) > 63 || got == "" {
+		t.Fatalf("request label = %q (len %d)", got, len(got))
 	}
 }

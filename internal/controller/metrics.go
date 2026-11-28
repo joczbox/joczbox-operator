@@ -102,6 +102,17 @@ func observeSeed(result string) {
 	seedTotal.WithLabelValues(result).Inc()
 }
 
+// observePublish records one publish attempt by outcome and its wall time.
+func observePublish(result string, seconds float64) {
+	if result == "" {
+		result = "failed"
+	}
+	publishTotal.WithLabelValues(result).Inc()
+	if seconds > 0 {
+		publishDuration.Observe(seconds)
+	}
+}
+
 // observeReconcile records the outcome of one reconcile.
 func observeReconcile(phase string, seconds float64, failed bool) {
 	if failed {

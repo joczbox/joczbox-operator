@@ -31,17 +31,47 @@ const (
 	DefaultSrcRoot = "/sandbox/src"
 	// DefaultWorktreeRoot is where worktrees live.
 	DefaultWorktreeRoot = "/sandbox/worktrees"
+	// DefaultGitHubBase is the clone base when the spec names no forge.
+	DefaultGitHubBase = "https://github.com"
 )
 
 // RepoPlan is the computed work for one repository.
 type RepoPlan struct {
 	Name             string
 	Revision         string
+	URL              string
 	Dest             string
 	RecordedRevision string
 	// NeedsSeed is false when the recorded revision already matches the
 	// declared one and the last attempt did not fail.
 	NeedsSeed bool
+}
+
+// DefaultOwner returns the owner used in clone URLs: the last path segment of
+// the org (github.com/joczbox -> joczbox).
+func DefaultOwner(org string) string {
+	trimmed := strings.TrimSuffix(strings.TrimSpace(org), "/")
+	if trimmed == "" {
+		return ""
+	}
+	if index := strings.LastIndex(trimmed, "/"); index >= 0 {
+		return trimmed[index+1:]
+	}
+	return trimmed
+}
+
+// RepoURL builds the clone URL for one repository. The base is the declared
+// forge URL (without a trailing slash) or GitHub; the owner falls back to the
+// last segment of the org so a spec that only sets `org` keeps working.
+func RepoURL(forgeURL, owner, org, repo string) string {
+	base := strings.TrimSuffix(strings.TrimSpace(forgeURL), "/")
+	if base == "" {
+		base = DefaultGitHubBase
+	}
+	if owner == "" {
+		owner = DefaultOwner(org)
+	}
+	return base + "/" + owner + "/" + repo + ".git"
 }
 
 // Plan is the seed work for a workspace, sorted by repository name so the hash
@@ -68,7 +98,7 @@ func (p Plan) Pending() bool { return !p.Empty() }
 func (p Plan) Hash() string {
 	lines := make([]string, 0, len(p.Repos))
 	for _, repo := range p.Repos {
-		lines = append(lines, repo.Name+"@"+repo.Revision)
+		lines = append(lines, repo.Name+"@"+repo.Revision+"@"+repo.URL)
 	}
 	sort.Strings(lines)
 	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
@@ -79,7 +109,10 @@ func (p Plan) Hash() string {
 // A repository needs seeding when it has no recorded commit, when the declared
 // revision changed, or when the last attempt failed. Duplicates are ignored so
 // the planner is total even if validation was bypassed.
-func PlanSeed(org string, declared []joczboxv1alpha1.SeedRepo, recorded []joczboxv1alpha1.SeedRepoStatus, srcRoot string) Plan {
+//
+// forgeURL and owner select the clone source; both are forge-neutral and do not
+// change the destination layout under srcRoot.
+func PlanSeed(org string, forgeURL, owner string, declared []joczboxv1alpha1.SeedRepo, recorded []joczboxv1alpha1.SeedRepoStatus, srcRoot string) Plan {
 	if srcRoot == "" {
 		srcRoot = DefaultSrcRoot
 	}
@@ -107,6 +140,7 @@ func PlanSeed(org string, declared []joczboxv1alpha1.SeedRepo, recorded []joczbo
 		repos = append(repos, RepoPlan{
 			Name:             repo.Name,
 			Revision:         repo.Revision,
+			URL:              RepoURL(forgeURL, owner, org, repo.Name),
 			Dest:             path.Join(srcRoot, org, repo.Name),
 			RecordedRevision: previous.Revision,
 			NeedsSeed:        needs,
@@ -123,7 +157,7 @@ func (p Plan) RepoSpecs() []RepoSpec {
 		if !repo.NeedsSeed {
 			continue
 		}
-		specs = append(specs, RepoSpec{Name: repo.Name, Revision: repo.Revision, Dest: repo.Dest})
+		specs = append(specs, RepoSpec{Name: repo.Name, Revision: repo.Revision, URL: repo.URL, Dest: repo.Dest})
 	}
 	return specs
 }
