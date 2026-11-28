@@ -102,3 +102,17 @@ workspace role 'admin' required in workspace 'default'
 The hand-off is documented in `docs/write-mode.md#credential-relief-stage-3`.
 Until a workspace admin imports the profile and creates the provider, the
 publish Job remains the credential holder; no placeholder publish was claimed.
+
+## Deployment artifacts
+
+| Artifact | Reference |
+|---|---|
+| Operator commit | `89d3caf` on `003-workspace-seed-and-publish` |
+| Operator image | `registry.example.com/joczbox/joczbox-operator@sha256:05a14f8139025723462415a4f58c188ad593838fff09ddf13ffad2cda4af27c9` |
+| Publish image | `registry.example.com/joczbox/joczbox-publish@sha256:c472d492c0d30cb3c93766a48562cce975a0069d0657961b1f98e9fbd9f63034` (`JOCZBOX_JOB_IMAGE`) |
+| Image commit | `559e2d1` on `joczbox-image` `main` |
+
+The operator GitHub remote push is blocked: the token in
+`.opencode/tmp/gh.env` is rejected (`gh auth status` reports it invalid), so the
+commits are local. Refresh the token and push `003-workspace-seed-and-publish`
+to publish them.
