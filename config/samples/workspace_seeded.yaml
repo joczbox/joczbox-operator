@@ -1,0 +1,38 @@
+# A seeded interactive workspace.
+#
+# The operator materialises the two repositories at their declared revisions,
+# installs the org layout (AGENTS.md, opencode.json, worktrees) and stages the
+# context, so an agent session starts on the org project. The sandbox is not
+# exposed; this is a working workspace, not a published service.
+apiVersion: joczbox.kieley.io/v1alpha1
+kind: Workspace
+metadata:
+  name: acme
+  namespace: joczbox
+  labels:
+    app.kubernetes.io/name: joczbox-operator
+    app.kubernetes.io/part-of: joczbox
+spec:
+  mode: interactive
+  org: github.com/acme
+  image:
+    stream: joczbox-image
+  seed:
+    repos:
+      - name: acme-api
+        revision: main
+      - name: acme-web
+        revision: main
+    context:
+      ref: issue:42
+      paths:
+        - docs/spec.md
+        - internal/handler
+  exposure:
+    mode: none
+  providers:
+    - enmaas
+    - github-ro
+  secrets:
+    runtime: acme-runtime
+    github: acme-gh

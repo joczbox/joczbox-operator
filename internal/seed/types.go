@@ -19,7 +19,13 @@ limitations under the License.
 // it.
 package seed
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrNotFound means the Job no longer exists.
+var ErrNotFound = errors.New("job not found")
 
 // Phase is the lifecycle of a seed Job as the operator observes it.
 type Phase string

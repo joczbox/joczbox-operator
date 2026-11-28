@@ -182,6 +182,7 @@ func TestPermissionSurfaceIsMinimal(t *testing.T) {
 		"configmaps":        true,
 		"rolebindings":      true,
 		"jobs":              true,
+		"pods":              true,
 		"imagestreams":      true,
 		"imagestreamtags":   true,
 		"workspaces":        true,

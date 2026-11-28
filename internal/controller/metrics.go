@@ -94,6 +94,14 @@ func init() {
 		seedTotal, publishTotal, publishDuration)
 }
 
+// observeSeed records one seed attempt by outcome.
+func observeSeed(result string) {
+	if result == "" {
+		result = "failed"
+	}
+	seedTotal.WithLabelValues(result).Inc()
+}
+
 // observeReconcile records the outcome of one reconcile.
 func observeReconcile(phase string, seconds float64, failed bool) {
 	if failed {

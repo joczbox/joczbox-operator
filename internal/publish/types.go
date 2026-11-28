@@ -19,7 +19,13 @@ limitations under the License.
 // the only write credential and never runs inside the workspace.
 package publish
 
-import "time"
+import (
+	"errors"
+	"time"
+)
+
+// ErrNotFound means the Job no longer exists.
+var ErrNotFound = errors.New("job not found")
 
 // Phase is the lifecycle of one publish Job as the operator observes it.
 type Phase string

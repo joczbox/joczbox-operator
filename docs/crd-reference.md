@@ -17,6 +17,9 @@ resource per organization workspace; the sandbox is an instance it references.
 | `exposure.baseDomain` | string | no | Public domain, e.g. `gw.example.com`. Empty falls back to `--gateway-base-domain`; a `service` exposure without either reports `BaseDomainMissing`. |
 | `exposure.serviceName` | string | no | Gateway service name, default `svc`. Changing it exposes the new name; the previous gateway service is not withdrawn automatically. |
 | `policyProfile` | string | no | ConfigMap holding the sandbox policy, default `joczbox-sandbox-policy`. Read once per new generation and passed at create; a missing or invalid profile sets `Valid=False` and leaves a running sandbox untouched. A change does not re-apply policy to a running sandbox (plan 0003). |
+| `mode` | string | no | Workspace purpose: `interactive` (default) or `task`. Only `interactive` is implemented; `task` is rejected. The mode selects the behaviour bundle (image default, entrypoint, policy, providers, exposure, lifecycle, stages). |
+| `seed.repos[]` | list | no | Repositories to materialise: `name` (DNS label, at most 10, unique) and `revision` (branch, tag or commit; empty means the default branch). |
+| `seed.context` | object | no | Task context staged for the agent: `ref` (e.g. `issue:42`) and `paths` (repository-relative, at most 50). |
 | `providers` | []string | no | Gateway credential providers attached to the sandbox, in addition to the deployment's `--provider` set. Each name is a DNS label; at most 16. Attach happens in the create request, so the sandbox receives placeholders and the provider's egress policy rather than the real credential. A workspace can add a provider but cannot remove one the deployment declares. |
 | `egressPolicyRefs` | []string | no | Reserved for the policy increment; reported only. |
 | `secrets.runtime` / `secrets.github` | string | no | Secret **names**, default `joczbox-runtime` / `joczbox-gh`. Values reach the sandbox as environment entries and never appear in the resource or status. |
@@ -128,3 +131,17 @@ spec:
     runtime: joczbox-runtime
     github: joczbox-gh
 ```
+
+## Seed and publish state
+
+Each workspace reports two extra conditions:
+
+| Condition | Meaning |
+|---|---|
+| `Seeded` | The declared repositories and layout are present at the declared revisions (`Seeded`, `SeedSkipped`, `SeedInProgress`, `SeedPartial`, `SeedFailed`). |
+| `Published` | The latest publish request completed (`Published`, `PublishSkipped`, `PublishInProgress`, `PublishRefused`, `PublishFailed`). |
+
+`status.seed.repos[]` records the commit materialised and the default branch
+observed at seed time; `status.publish` records the request (the annotation
+value, also the single-flight key), the target, the derived base branch, the
+Job, the PR URL and any failure reason.

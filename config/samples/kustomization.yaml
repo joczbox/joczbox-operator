@@ -3,4 +3,5 @@ resources:
 - joczbox_v1alpha1_workspace.yaml
 - workspace_joczbox_adopt.yaml
 - workspace_joczbox_create.yaml
+- workspace_seeded.yaml
 # +kubebuilder:scaffold:manifestskustomizesamples

@@ -38,6 +38,7 @@ import (
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
 	"github.com/joczbox/joczbox-operator/internal/gateway"
 	"github.com/joczbox/joczbox-operator/internal/hypershell"
+	"github.com/joczbox/joczbox-operator/internal/seed"
 )
 
 const (
@@ -99,6 +100,15 @@ type WorkspaceReconciler struct {
 	// sandbox in addition to the workspace's own. They are the platform's
 	// credential boundary: a workspace cannot remove one.
 	DefaultProviders []string
+	// SourceRoot is where seed materialises repositories (default /sandbox/src).
+	SourceRoot string
+	// WorktreeRoot is the org worktree directory root (default /sandbox/worktrees).
+	WorktreeRoot string
+	// JobImage is the seed/publish toolchain image (pinned by digest).
+	JobImage string
+	// SeedRunner overrides the Kubernetes-backed seed runner; nil builds one
+	// from Client. Tests set it to drive outcomes deterministically.
+	SeedRunner seed.Runner
 	// APIReader reads objects uncached (ImageStreams and the policy profile).
 	APIReader client.Reader
 	// Routes applies the exposure objects in the gateway namespace. Nil
@@ -129,6 +139,8 @@ func NewWorkspaceReconciler(c client.Client, scheme *runtime.Scheme) *WorkspaceR
 		Resync:             defaultResync,
 		ResolveInterval:    defaultResolveInterval,
 		MinResolveInterval: defaultMinResolveInterval,
+		SourceRoot:         seed.DefaultSrcRoot,
+		WorktreeRoot:       seed.DefaultWorktreeRoot,
 	}
 }
 
@@ -282,6 +294,7 @@ func (r *WorkspaceReconciler) resync() time.Duration {
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=configmaps,verbs=get
 // +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=rolebindings,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=image.openshift.io,resources=imagestreams;imagestreamtags,verbs=get
 
@@ -489,6 +502,10 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 		fmt.Sprintf("sandbox %q observed", sandbox.Name), generation)
 
 	applySandboxReadiness(workspace, generation, sandbox.Phase)
+
+	// Seeding materialises the declared repositories once the sandbox is ready.
+	// It reports on Seeded only; a seed failure never blocks exposure.
+	r.reconcileSeed(ctx, workspace, sandbox, record, generation)
 
 	// Credential providers are a prerequisite for a usable sandbox. A failure
 	// is reported on Ready and retried; exposure is evaluated regardless so a
