@@ -97,11 +97,12 @@ func TestManagerRoleIsNamespaced(t *testing.T) {
 
 // TestRenderedRBACIsScoped asserts each resource carries at most its declared
 // verbs: reads everywhere, the declared writes on secrets/rolebindings/status,
-// and never a delete.
+// the seed/publish Jobs the operator owns, and never a delete on a workload.
 func TestRenderedRBACIsScoped(t *testing.T) {
 	declaredWrites := map[string]map[string]bool{
 		"secrets":           {"create": true, "update": true, "patch": true, "delete": true},
 		"rolebindings":      {"create": true, "update": true, "patch": true, "delete": true},
+		"jobs":              {"create": true, "update": true, "patch": true, "delete": true},
 		"workspaces/status": {"update": true, "patch": true},
 		"workspaces":        {"update": true},
 	}
@@ -120,8 +121,9 @@ func TestRenderedRBACIsScoped(t *testing.T) {
 	}
 }
 
-// TestWritesAreLimitedToTheDeclaredSet pins the exact write surface. Nothing may
-// be deleted, and the workload kinds stay read-only.
+// TestWritesAreLimitedToTheDeclaredSet pins the exact write surface. The seed and
+// publish Jobs are the only workload kind the operator creates; they carry an
+// owner reference to the Workspace so they cannot outlive it.
 func TestWritesAreLimitedToTheDeclaredSet(t *testing.T) {
 	var writable []string
 	for _, rule := range loadRole(t).Rules {
@@ -135,6 +137,7 @@ func TestWritesAreLimitedToTheDeclaredSet(t *testing.T) {
 	}
 	sort.Strings(writable)
 	want := []string{
+		"jobs:create", "jobs:delete", "jobs:patch", "jobs:update",
 		"rolebindings:create", "rolebindings:delete", "rolebindings:patch", "rolebindings:update",
 		"secrets:create", "secrets:delete", "secrets:patch", "secrets:update",
 		"workspaces/status:patch", "workspaces/status:update",
@@ -178,6 +181,7 @@ func TestPermissionSurfaceIsMinimal(t *testing.T) {
 		"secrets":           true,
 		"configmaps":        true,
 		"rolebindings":      true,
+		"jobs":              true,
 		"imagestreams":      true,
 		"imagestreamtags":   true,
 		"workspaces":        true,

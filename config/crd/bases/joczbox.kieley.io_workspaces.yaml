@@ -29,6 +29,14 @@ spec:
       jsonPath: .status.sandboxName
       name: Sandbox
       type: string
+    - description: Seed state
+      jsonPath: .status.conditions[?(@.type=='Seeded')].reason
+      name: Seeded
+      type: string
+    - description: Publish state
+      jsonPath: .status.conditions[?(@.type=='Published')].reason
+      name: Published
+      type: string
     - description: The age of the resource
       jsonPath: .metadata.creationTimestamp
       name: Age
@@ -100,6 +108,14 @@ spec:
                   stream:
                     type: string
                 type: object
+              mode:
+                default: interactive
+                description: Mode selects the workspace purpose and the behaviour
+                  that comes with it.
+                enum:
+                - interactive
+                - task
+                type: string
               org:
                 description: |-
                   Org is the full organization path, e.g. github.com/joczbox. Its last
@@ -141,10 +157,71 @@ spec:
                   runtime:
                     type: string
                 type: object
+              seed:
+                description: |-
+                  Seed declares the repositories and task context materialised into the
+                  workspace.
+                properties:
+                  context:
+                    description: SeedContext describes the task context staged for
+                      the agent.
+                    properties:
+                      paths:
+                        description: Paths are repository-relative files or directories
+                          to stage.
+                        items:
+                          maxLength: 256
+                          type: string
+                        maxItems: 50
+                        type: array
+                      ref:
+                        description: Ref names the work item the task is about, e.g.
+                          "issue:42".
+                        maxLength: 256
+                        type: string
+                    type: object
+                  repos:
+                    items:
+                      description: SeedRepo is one repository to materialise in the
+                        workspace.
+                      properties:
+                        name:
+                          maxLength: 63
+                          minLength: 1
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                        revision:
+                          description: |-
+                            Revision is a branch, tag or commit. Empty means the repository's default
+                            branch.
+                          maxLength: 128
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    maxItems: 10
+                    type: array
+                type: object
               size:
                 description: Size is the requested workspace size. Reported only in
                   S0.
                 type: string
+              task:
+                description: 'Task is reserved for mode: task.'
+                properties:
+                  branch:
+                    maxLength: 128
+                    type: string
+                  ref:
+                    maxLength: 128
+                    type: string
+                  repo:
+                    maxLength: 256
+                    type: string
+                  specPath:
+                    maxLength: 256
+                    type: string
+                type: object
             required:
             - org
             type: object
@@ -203,6 +280,14 @@ spec:
                       stream:
                         type: string
                     type: object
+                  mode:
+                    default: interactive
+                    description: Mode selects the workspace purpose and the behaviour
+                      that comes with it.
+                    enum:
+                    - interactive
+                    - task
+                    type: string
                   org:
                     description: |-
                       Org is the full organization path, e.g. github.com/joczbox. Its last
@@ -244,10 +329,71 @@ spec:
                       runtime:
                         type: string
                     type: object
+                  seed:
+                    description: |-
+                      Seed declares the repositories and task context materialised into the
+                      workspace.
+                    properties:
+                      context:
+                        description: SeedContext describes the task context staged
+                          for the agent.
+                        properties:
+                          paths:
+                            description: Paths are repository-relative files or directories
+                              to stage.
+                            items:
+                              maxLength: 256
+                              type: string
+                            maxItems: 50
+                            type: array
+                          ref:
+                            description: Ref names the work item the task is about,
+                              e.g. "issue:42".
+                            maxLength: 256
+                            type: string
+                        type: object
+                      repos:
+                        items:
+                          description: SeedRepo is one repository to materialise in
+                            the workspace.
+                          properties:
+                            name:
+                              maxLength: 63
+                              minLength: 1
+                              pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                              type: string
+                            revision:
+                              description: |-
+                                Revision is a branch, tag or commit. Empty means the repository's default
+                                branch.
+                              maxLength: 128
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        maxItems: 10
+                        type: array
+                    type: object
                   size:
                     description: Size is the requested workspace size. Reported only
                       in S0.
                     type: string
+                  task:
+                    description: 'Task is reserved for mode: task.'
+                    properties:
+                      branch:
+                        maxLength: 128
+                        type: string
+                      ref:
+                        maxLength: 128
+                        type: string
+                      repo:
+                        maxLength: 256
+                        type: string
+                      specPath:
+                        maxLength: 256
+                        type: string
+                    type: object
                 required:
                 - org
                 type: object
@@ -365,10 +511,83 @@ spec:
               policyVersion:
                 format: int32
                 type: integer
+              publish:
+                description: Publish is the observed state of the latest publish request.
+                properties:
+                  base:
+                    description: Base is the default branch observed at seed time.
+                    type: string
+                  branch:
+                    type: string
+                  finishedAt:
+                    format: date-time
+                    type: string
+                  jobName:
+                    type: string
+                  message:
+                    type: string
+                  phase:
+                    description: Phase is Pending, Running, Succeeded, Refused or
+                      Failed.
+                    type: string
+                  prURL:
+                    type: string
+                  repo:
+                    type: string
+                  request:
+                    description: Request is the annotation value handled last; it
+                      is the single-flight key.
+                    type: string
+                  startedAt:
+                    format: date-time
+                    type: string
+                type: object
               sandboxName:
                 description: SandboxName is the observed sandbox instance (pinned
                   name or CR name).
                 type: string
+              seed:
+                description: Seed is the observed state of the declared repositories
+                  and layout.
+                properties:
+                  finishedAt:
+                    format: date-time
+                    type: string
+                  layoutHash:
+                    description: LayoutHash is the hash of the generated AGENTS.md/opencode.json/layout.
+                    type: string
+                  observedGeneration:
+                    format: int64
+                    type: integer
+                  repos:
+                    items:
+                      description: SeedRepoStatus is the observed state of one seeded
+                        repository.
+                      properties:
+                        defaultBranch:
+                          description: |-
+                            DefaultBranch is the repository default observed at seed time; it is the
+                            default publish base.
+                          type: string
+                        message:
+                          type: string
+                        name:
+                          type: string
+                        requestedRevision:
+                          description: RequestedRevision is the revision the spec
+                            asked for.
+                          type: string
+                        result:
+                          description: Result is Seeded, Skipped or Failed.
+                          type: string
+                        revision:
+                          description: Revision is the commit actually materialised.
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
+                type: object
             type: object
         type: object
     served: true

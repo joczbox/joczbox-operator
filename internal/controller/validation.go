@@ -26,6 +26,17 @@ import (
 // maxDNSLabel is the maximum length of a DNS label (RFC 1123).
 const maxDNSLabel = 63
 
+// Bounds for the seed declaration and the publish request. They mirror the CRD
+// markers so a create or publish never carries a value the gateway or git would
+// reject.
+const (
+	maxSeedRepos        = 10
+	maxSeedContextPaths = 50
+	maxSeedPathLength   = 256
+	maxRevisionLength   = 128
+	maxBranchLength     = 256
+)
+
 var dnsLabelRE = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 
 // ResolveSandboxName returns the sandbox this workspace reports: the pinned
@@ -45,8 +56,16 @@ func ResolveSandboxName(ws *joczboxv1alpha1.Workspace) string {
 // A failure is terminal for this generation: the controller records Valid=False
 // and waits for the spec (or the confirmation annotation) to change.
 func ValidateSpec(ws *joczboxv1alpha1.Workspace) error {
+	if err := validateMode(ws); err != nil {
+		return err
+	}
+
 	if strings.TrimSpace(ws.Spec.Org) == "" {
 		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed, "spec.org is required")
+	}
+
+	if err := validateSeed(ws.Spec.Seed); err != nil {
+		return err
 	}
 
 	pinned := strings.TrimSpace(ws.Spec.Sandbox.Name)
@@ -102,4 +121,162 @@ func validateProviders(providers []string) error {
 		}
 	}
 	return nil
+}
+
+// validateMode checks the declared purpose. Only interactive is implemented;
+// task is reserved and rejected by name so the intent is visible.
+func validateMode(ws *joczboxv1alpha1.Workspace) error {
+	switch ws.Spec.Mode {
+	case "", joczboxv1alpha1.WorkspaceModeInteractive:
+		if !taskSpecEmpty(ws.Spec.Task) {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.task is only valid with mode %q", joczboxv1alpha1.WorkspaceModeTask)
+		}
+		return nil
+	case joczboxv1alpha1.WorkspaceModeTask:
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"spec.mode %q is not implemented; use %q", joczboxv1alpha1.WorkspaceModeTask, joczboxv1alpha1.WorkspaceModeInteractive)
+	default:
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"spec.mode %q is not %q or %q", ws.Spec.Mode, joczboxv1alpha1.WorkspaceModeInteractive, joczboxv1alpha1.WorkspaceModeTask)
+	}
+}
+
+// taskSpecEmpty reports whether the reserved task block is untouched.
+func taskSpecEmpty(task joczboxv1alpha1.TaskSpec) bool {
+	return task.Repo == "" && task.Ref == "" && task.SpecPath == "" && task.Branch == ""
+}
+
+// validateSeed checks the declared repositories and context. The CRD enforces
+// the same shape; this runs so a create never carries a value the seed Job
+// would have to guess about.
+func validateSeed(seed joczboxv1alpha1.SeedSpec) error {
+	if len(seed.Repos) > maxSeedRepos {
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"spec.seed.repos has %d entries; at most %d may be seeded", len(seed.Repos), maxSeedRepos)
+	}
+	seen := make(map[string]struct{}, len(seed.Repos))
+	for _, repo := range seed.Repos {
+		if repo.Name == "" {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.seed.repos contains an empty repository name")
+		}
+		if len(repo.Name) > maxDNSLabel || !dnsLabelRE.MatchString(repo.Name) {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.seed.repos entry %q is not a DNS label", repo.Name)
+		}
+		if _, dup := seen[repo.Name]; dup {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.seed.repos declares %q more than once", repo.Name)
+		}
+		seen[repo.Name] = struct{}{}
+		if len(repo.Revision) > maxRevisionLength {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.seed.repos entry %q revision is longer than %d characters", repo.Name, maxRevisionLength)
+		}
+	}
+
+	if len(seed.Context.Paths) > maxSeedContextPaths {
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"spec.seed.context.paths has %d entries; at most %d may be staged", len(seed.Context.Paths), maxSeedContextPaths)
+	}
+	for _, path := range seed.Context.Paths {
+		if path == "" || len(path) > maxSeedPathLength {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.seed.context.paths entry %q is empty or longer than %d characters", path, maxSeedPathLength)
+		}
+		if !isRelativeRepoPath(path) {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.seed.context.paths entry %q must be relative and stay inside the repository", path)
+		}
+	}
+	return nil
+}
+
+// isRelativeRepoPath rejects absolute paths and any path segment that escapes
+// the repository root.
+func isRelativeRepoPath(path string) bool {
+	if strings.HasPrefix(path, "/") || strings.HasPrefix(path, "~") {
+		return false
+	}
+	for _, segment := range strings.Split(path, "/") {
+		if segment == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// validatePublishRequest checks a publish annotation value. It is called from
+// the reconcile path (not ValidateSpec) because it depends on the observed seed
+// status, not only on the spec.
+func validatePublishRequest(ws *joczboxv1alpha1.Workspace, value string) error {
+	if value == "" {
+		return nil
+	}
+	parts := strings.Split(value, ":")
+	if len(parts) != 2 {
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"publish value %q must be <repo>:<branch>", value)
+	}
+	repo, branch := parts[0], parts[1]
+	if len(repo) > maxDNSLabel || !dnsLabelRE.MatchString(repo) {
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"publish repo %q is not a DNS label", repo)
+	}
+	if err := validateBranchRef(branch); err != nil {
+		return err
+	}
+	if !declaredSeedRepo(ws, repo) {
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"publish repo %q is not declared in spec.seed.repos", repo)
+	}
+	if base, ok := observedDefaultBranch(ws, repo); ok && base == branch {
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"publish branch %q is the repository default branch; publish a task branch", branch)
+	}
+	return nil
+}
+
+// validateBranchRef applies the ref-name rules git enforces, so the Job never
+// receives a ref that git would refuse.
+func validateBranchRef(branch string) error {
+	if branch == "" || len(branch) > maxBranchLength {
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"publish branch is empty or longer than %d characters", maxBranchLength)
+	}
+	if branch == "HEAD" || strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "/") || strings.HasSuffix(branch, "/") {
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"publish branch %q is not a valid ref", branch)
+	}
+	for _, forbidden := range []string{"..", " ", "~", "^", ":", "?", "*", "[", "\\", "@{"} {
+		if strings.Contains(branch, forbidden) {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"publish branch %q contains %q", branch, forbidden)
+		}
+	}
+	return nil
+}
+
+// declaredSeedRepo reports whether the repository is declared for seeding.
+func declaredSeedRepo(ws *joczboxv1alpha1.Workspace, name string) bool {
+	for _, repo := range ws.Spec.Seed.Repos {
+		if repo.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// observedDefaultBranch returns the default branch recorded at seed time.
+func observedDefaultBranch(ws *joczboxv1alpha1.Workspace, name string) (string, bool) {
+	if ws.Status.Seed == nil {
+		return "", false
+	}
+	for _, repo := range ws.Status.Seed.Repos {
+		if repo.Name == name && repo.DefaultBranch != "" {
+			return repo.DefaultBranch, true
+		}
+	}
+	return "", false
 }

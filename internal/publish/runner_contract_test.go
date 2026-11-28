@@ -1,0 +1,153 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package publish
+
+import (
+	"context"
+	"reflect"
+	"testing"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
+)
+
+// TestFakeRunnerImplementsRunner pins the interface the controller depends on.
+func TestFakeRunnerImplementsRunner(t *testing.T) {
+	var _ Runner = (*FakeRunner)(nil)
+}
+
+func publishWorkspace() *joczboxv1alpha1.Workspace {
+	return &joczboxv1alpha1.Workspace{
+		ObjectMeta: metav1.ObjectMeta{Name: "acme", Namespace: "joczbox", UID: "uid-1"},
+	}
+}
+
+func TestBuildJobCarriesTheContract(t *testing.T) {
+	job, err := BuildJob(publishWorkspace(), JobSpec{
+		Name: "acme-publish-1", Repo: "repo-a", Branch: "task/x", Base: "main",
+		Org: "github.com/acme", Sandbox: "acme", Workspace: "acme",
+		Image: "img@sha256:abc", GatewayEndpoint: "grpcs://gw:443", RequestHash: "abc123",
+	})
+	if err != nil {
+		t.Fatalf("BuildJob: %v", err)
+	}
+
+	if job.Name != "acme-publish-1" || job.Namespace != "joczbox" {
+		t.Fatalf("job identity = %s/%s", job.Namespace, job.Name)
+	}
+	if len(job.OwnerReferences) != 1 || job.OwnerReferences[0].Kind != "Workspace" || job.OwnerReferences[0].UID != "uid-1" {
+		t.Fatalf("owner reference = %+v", job.OwnerReferences)
+	}
+	if job.Labels[LabelWorkspace] != "acme" || job.Labels[LabelPublishRequest] != "abc123" {
+		t.Fatalf("labels = %v", job.Labels)
+	}
+	if job.Spec.BackoffLimit == nil || *job.Spec.BackoffLimit != 0 {
+		t.Fatalf("backoffLimit = %v, want 0", job.Spec.BackoffLimit)
+	}
+	if job.Spec.ActiveDeadlineSeconds == nil || *job.Spec.ActiveDeadlineSeconds != DefaultDeadlineSeconds {
+		t.Fatalf("deadline = %v", job.Spec.ActiveDeadlineSeconds)
+	}
+	if job.Spec.TTLSecondsAfterFinished == nil || *job.Spec.TTLSecondsAfterFinished != DefaultTTLSeconds {
+		t.Fatalf("ttl = %v", job.Spec.TTLSecondsAfterFinished)
+	}
+
+	pod := job.Spec.Template.Spec
+	if pod.ServiceAccountName != DefaultServiceAccount || pod.RestartPolicy != "Never" {
+		t.Fatalf("pod = %+v", pod)
+	}
+	container := pod.Containers[0]
+	if container.SecurityContext == nil || container.SecurityContext.ReadOnlyRootFilesystem == nil || !*container.SecurityContext.ReadOnlyRootFilesystem {
+		t.Fatal("the publish container must run with a read-only root filesystem")
+	}
+
+	env := map[string]string{}
+	var token corev1Env
+	for _, e := range container.Env {
+		if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil {
+			token = corev1Env{secret: e.ValueFrom.SecretKeyRef.Name, key: e.ValueFrom.SecretKeyRef.Key}
+			continue
+		}
+		env[e.Name] = e.Value
+	}
+	if env["REPO"] != "repo-a" || env["BRANCH"] != "task/x" || env["BASE"] != "main" || env["SANDBOX"] != "acme" {
+		t.Fatalf("env = %v", env)
+	}
+	if token.secret != DefaultPushSecret || token.key != "GH_TOKEN" {
+		t.Fatalf("credential source = %+v, want a SecretKeyRef to %s/GH_TOKEN", token, DefaultPushSecret)
+	}
+	for _, e := range container.Env {
+		if e.Name == "PUSH_TOKEN" && e.Value != "" {
+			t.Fatal("the push token must come from a Secret, never a literal")
+		}
+	}
+}
+
+type corev1Env struct {
+	secret string
+	key    string
+}
+
+func TestBuildJobRejectsIncompleteSpecs(t *testing.T) {
+	cases := []JobSpec{
+		{Repo: "r", Branch: "b", Image: "i"},
+		{Name: "n", Branch: "b", Image: "i"},
+		{Name: "n", Repo: "r", Image: "i"},
+		{Name: "n", Repo: "r", Branch: "b"},
+	}
+	for _, spec := range cases {
+		if _, err := BuildJob(publishWorkspace(), spec); err == nil {
+			t.Fatalf("incomplete spec accepted: %+v", spec)
+		}
+	}
+}
+
+func TestResultCompleted(t *testing.T) {
+	cases := []struct {
+		name string
+		in   Result
+		want bool
+	}{
+		{"success", Result{Outcome: OutcomeSucceeded, Reason: ReasonNone, PRURL: "https://pr"}, true},
+		{"no pr", Result{Outcome: OutcomeSucceeded, Reason: ReasonNone}, false},
+		{"refused", Result{Outcome: OutcomeRefused, Reason: ReasonSecretDetected, PRURL: "https://pr"}, false},
+		{"failed", Result{Outcome: OutcomeFailed, Reason: ReasonPushRejected}, false},
+	}
+	for _, tc := range cases {
+		if got := tc.in.Completed(); got != tc.want {
+			t.Fatalf("%s: Completed = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestFakeRunnerRecordsCalls(t *testing.T) {
+	runner := &FakeRunner{Phase: PhaseRunning}
+	ctx := context.Background()
+	name, err := runner.Create(ctx, JobSpec{Name: "j1"})
+	if err != nil || name != "j1" {
+		t.Fatalf("Create = %q, %v", name, err)
+	}
+	if got, _ := runner.Status(ctx, "j1"); got != PhaseRunning {
+		t.Fatalf("Status = %q", got)
+	}
+	if err := runner.Delete(ctx, "j1"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if !reflect.DeepEqual(runner.Created, []JobSpec{{Name: "j1"}}) || !reflect.DeepEqual(runner.Deleted, []string{"j1"}) {
+		t.Fatalf("recorded = %+v / %+v", runner.Created, runner.Deleted)
+	}
+}

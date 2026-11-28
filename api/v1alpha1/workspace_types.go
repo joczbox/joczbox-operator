@@ -31,6 +31,11 @@ const (
 	// ConditionExposed reports whether the declared service exposure exists and
 	// its public route is applied.
 	ConditionExposed = "Exposed"
+	// ConditionSeeded reports whether the declared repositories, layout and
+	// context are present at the declared revisions.
+	ConditionSeeded = "Seeded"
+	// ConditionPublished reports the outcome of the latest publish request.
+	ConditionPublished = "Published"
 )
 
 // Condition reasons shared by the S0 reconciler.
@@ -66,6 +71,18 @@ const (
 	// ReasonProviderAttachFailed reports a credential provider the sandbox
 	// could not be given; the workspace stays unusable until it is attached.
 	ReasonProviderAttachFailed = "ProviderAttachFailed"
+	// Seed outcomes.
+	ReasonSeeded         = "Seeded"
+	ReasonSeedInProgress = "SeedInProgress"
+	ReasonSeedPartial    = "SeedPartial"
+	ReasonSeedFailed     = "SeedFailed"
+	ReasonSeedSkipped    = "SeedSkipped"
+	// Publish outcomes.
+	ReasonPublished         = "Published"
+	ReasonPublishInProgress = "PublishInProgress"
+	ReasonPublishRefused    = "PublishRefused"
+	ReasonPublishFailed     = "PublishFailed"
+	ReasonPublishSkipped    = "PublishSkipped"
 	// ReasonDeleteFailed covers a cleanup step that is not a gateway outage.
 	ReasonDeleteFailed = "DeleteFailed"
 )
@@ -88,6 +105,10 @@ const (
 	// ownership markers may be adopted. Absent means false: an unmarked sandbox
 	// is a collision unless the workspace explicitly opts in.
 	AnnotationAdoptUnmarked = "joczbox.kieley.io/adopt-unmarked"
+	// AnnotationPublish requests publication of one repository branch. The
+	// value is `<repo>:<branch>`; a new value is a new request and is recorded
+	// verbatim in status.
+	AnnotationPublish = "joczbox.kieley.io/publish"
 )
 
 // SandboxRef pins an existing sandbox by name (adoption). When set, a missing
@@ -147,8 +168,88 @@ type SecretNames struct {
 	GitHub string `json:"github,omitempty"`
 }
 
+// WorkspaceMode selects the purpose of a workspace and the behaviour bundle
+// that comes with it. Only "interactive" is implemented.
+// +kubebuilder:validation:Enum=interactive;task
+type WorkspaceMode string
+
+const (
+	// WorkspaceModeInteractive is a long-lived workspace for ideation,
+	// research, discussion and specification work.
+	WorkspaceModeInteractive WorkspaceMode = "interactive"
+	// WorkspaceModeTask is reserved for a task-driven workspace; rejected
+	// until implemented.
+	WorkspaceModeTask WorkspaceMode = "task"
+)
+
+// SeedRepo is one repository to materialise in the workspace.
+type SeedRepo struct {
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Name string `json:"name"`
+	// Revision is a branch, tag or commit. Empty means the repository's default
+	// branch.
+	// +optional
+	// +kubebuilder:validation:MaxLength=128
+	Revision string `json:"revision,omitempty"`
+}
+
+// SeedContext describes the task context staged for the agent.
+type SeedContext struct {
+	// Ref names the work item the task is about, e.g. "issue:42".
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Ref string `json:"ref,omitempty"`
+	// Paths are repository-relative files or directories to stage.
+	// +optional
+	// +kubebuilder:validation:MaxItems=50
+	// +kubebuilder:validation:items:MaxLength=256
+	Paths []string `json:"paths,omitempty"`
+}
+
+// SeedSpec declares the repositories and context materialised into a workspace.
+type SeedSpec struct {
+	// +optional
+	// +kubebuilder:validation:MaxItems=10
+	Repos []SeedRepo `json:"repos,omitempty"`
+	// +optional
+	Context SeedContext `json:"context,omitempty"`
+}
+
+// TaskSpec is reserved for mode: task and rejected until implemented.
+type TaskSpec struct {
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Repo string `json:"repo,omitempty"`
+	// +optional
+	// +kubebuilder:validation:MaxLength=128
+	Ref string `json:"ref,omitempty"`
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	SpecPath string `json:"specPath,omitempty"`
+	// +optional
+	// +kubebuilder:validation:MaxLength=128
+	Branch string `json:"branch,omitempty"`
+}
+
 // WorkspaceSpec is the declared organization workspace.
 type WorkspaceSpec struct {
+	// Mode selects the workspace purpose and the behaviour that comes with it.
+	// +optional
+	// +kubebuilder:validation:Enum=interactive;task
+	// +kubebuilder:default=interactive
+	Mode WorkspaceMode `json:"mode,omitempty"`
+
+	// Seed declares the repositories and task context materialised into the
+	// workspace.
+	// +optional
+	Seed SeedSpec `json:"seed,omitempty"`
+
+	// Task is reserved for mode: task.
+	// +optional
+	Task TaskSpec `json:"task,omitempty"`
+
 	// Org is the full organization path, e.g. github.com/joczbox. Its last
 	// segment SHOULD equal metadata.name.
 	// +kubebuilder:validation:MinLength=1
@@ -228,6 +329,66 @@ const (
 	WorkspacePhaseStopped  WorkspacePhase = "Stopped"
 )
 
+// SeedRepoStatus is the observed state of one seeded repository.
+type SeedRepoStatus struct {
+	Name string `json:"name"`
+	// RequestedRevision is the revision the spec asked for.
+	// +optional
+	RequestedRevision string `json:"requestedRevision,omitempty"`
+	// Revision is the commit actually materialised.
+	// +optional
+	Revision string `json:"revision,omitempty"`
+	// DefaultBranch is the repository default observed at seed time; it is the
+	// default publish base.
+	// +optional
+	DefaultBranch string `json:"defaultBranch,omitempty"`
+	// Result is Seeded, Skipped or Failed.
+	// +optional
+	Result string `json:"result,omitempty"`
+	// +optional
+	Message string `json:"message,omitempty"`
+}
+
+// SeedStatus is the observed state of the declared seed.
+type SeedStatus struct {
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+	// LayoutHash is the hash of the generated AGENTS.md/opencode.json/layout.
+	// +optional
+	LayoutHash string `json:"layoutHash,omitempty"`
+	// +optional
+	Repos []SeedRepoStatus `json:"repos,omitempty"`
+	// +optional
+	FinishedAt *metav1.Time `json:"finishedAt,omitempty"`
+}
+
+// PublishStatus is the observed state of the latest publish request.
+type PublishStatus struct {
+	// Request is the annotation value handled last; it is the single-flight key.
+	// +optional
+	Request string `json:"request,omitempty"`
+	// +optional
+	Repo string `json:"repo,omitempty"`
+	// +optional
+	Branch string `json:"branch,omitempty"`
+	// Base is the default branch observed at seed time.
+	// +optional
+	Base string `json:"base,omitempty"`
+	// Phase is Pending, Running, Succeeded, Refused or Failed.
+	// +optional
+	Phase string `json:"phase,omitempty"`
+	// +optional
+	JobName string `json:"jobName,omitempty"`
+	// +optional
+	PRURL string `json:"prURL,omitempty"`
+	// +optional
+	StartedAt *metav1.Time `json:"startedAt,omitempty"`
+	// +optional
+	FinishedAt *metav1.Time `json:"finishedAt,omitempty"`
+	// +optional
+	Message string `json:"message,omitempty"`
+}
+
 // WorkspaceStatus is the observed state. It is derived only from reads.
 type WorkspaceStatus struct {
 	// +optional
@@ -250,6 +411,14 @@ type WorkspaceStatus struct {
 	// empty for an adopted sandbox, whose image the operator did not choose.
 	// +optional
 	ImageDigest string `json:"imageDigest,omitempty"`
+
+	// Seed is the observed state of the declared repositories and layout.
+	// +optional
+	Seed *SeedStatus `json:"seed,omitempty"`
+
+	// Publish is the observed state of the latest publish request.
+	// +optional
+	Publish *PublishStatus `json:"publish,omitempty"`
 
 	// BoundSpec is the last validated spec (firewall): downstream changes never
 	// disturb a running sandbox because of an invalid new spec.
@@ -276,6 +445,8 @@ type WorkspaceStatus struct {
 // +kubebuilder:printcolumn:name="Ready",type="string",JSONPath=".status.conditions[?(@.type=='Ready')].status",description="The state of the workspace"
 // +kubebuilder:printcolumn:name="Phase",type="string",JSONPath=".status.phase",description="The derived workspace phase"
 // +kubebuilder:printcolumn:name="Sandbox",type="string",JSONPath=".status.sandboxName",description="The observed sandbox instance"
+// +kubebuilder:printcolumn:name="Seeded",type="string",JSONPath=".status.conditions[?(@.type=='Seeded')].reason",description="Seed state"
+// +kubebuilder:printcolumn:name="Published",type="string",JSONPath=".status.conditions[?(@.type=='Published')].reason",description="Publish state"
 // +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp",description="The age of the resource"
 
 // Workspace is the Schema for the workspaces API.

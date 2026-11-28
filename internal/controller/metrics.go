@@ -46,6 +46,27 @@ var (
 		Help: "1 when the declared service is exposed and its route applied, 0 otherwise.",
 	}, []string{"namespace", "name"})
 
+	// seedTotal counts seed attempts by outcome: seeded, partial, failed,
+	// skipped.
+	seedTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "joczbox_workspace_seed_total",
+		Help: "Workspace seed attempts by outcome.",
+	}, []string{"result"})
+
+	// publishTotal counts publish attempts by outcome: succeeded, refused,
+	// failed.
+	publishTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "joczbox_workspace_publish_total",
+		Help: "Workspace publish attempts by outcome.",
+	}, []string{"result"})
+
+	// publishDuration observes how long a publish Job takes end to end.
+	publishDuration = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    "joczbox_workspace_publish_duration_seconds",
+		Help:    "Workspace publish Job wall time in seconds.",
+		Buckets: prometheus.DefBuckets,
+	})
+
 	// sandboxDeleteTotal counts delete attempts by outcome: deleted, refused,
 	// failed.
 	sandboxDeleteTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -69,7 +90,8 @@ var (
 )
 
 func init() {
-	metrics.Registry.MustRegister(reconcileTotal, reconcileDuration, sandboxReady, workspaceExposed, sandboxCreateTotal, sandboxDeleteTotal)
+	metrics.Registry.MustRegister(reconcileTotal, reconcileDuration, sandboxReady, workspaceExposed, sandboxCreateTotal, sandboxDeleteTotal,
+		seedTotal, publishTotal, publishDuration)
 }
 
 // observeReconcile records the outcome of one reconcile.

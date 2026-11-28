@@ -53,6 +53,27 @@ func TestResolveSandboxName(t *testing.T) {
 	}
 }
 
+// TestStatusEqualCoversSeedAndPublish proves a seed or publish record change is
+// persisted: writeStatus only writes when StatusEqual is false.
+func TestStatusEqualCoversSeedAndPublish(t *testing.T) {
+	base := &joczboxv1alpha1.WorkspaceStatus{}
+	seeded := &joczboxv1alpha1.WorkspaceStatus{
+		Seed: &joczboxv1alpha1.SeedStatus{LayoutHash: "sha256:abc"},
+	}
+	published := &joczboxv1alpha1.WorkspaceStatus{
+		Publish: &joczboxv1alpha1.PublishStatus{Phase: "Running"},
+	}
+	if StatusEqual(base, seeded) {
+		t.Fatal("a seed record change must be a status change")
+	}
+	if StatusEqual(base, published) {
+		t.Fatal("a publish record change must be a status change")
+	}
+	if !StatusEqual(base, &joczboxv1alpha1.WorkspaceStatus{}) {
+		t.Fatal("identical statuses must compare equal")
+	}
+}
+
 func TestValidateSpec(t *testing.T) {
 	base := func() *joczboxv1alpha1.Workspace {
 		return &joczboxv1alpha1.Workspace{

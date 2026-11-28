@@ -31,28 +31,28 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 
 ## Phase 1: Setup (shared types and schema)
 
-- [ ] T001 Add `Spec.Mode` (`interactive|task`, default `interactive`), `Spec.Seed` (`repos[]`, `context`), and a reserved `Spec.Task` to `api/v1alpha1/workspace_types.go`, with kubebuilder validation markers per `contracts/workspace-seed-publish.md` §1 (constraints: `WorkspaceSpec.mode`, `WorkspaceSpec.seed` — data-model.md L23-31).
-- [ ] T002 Add `Status.Seed` and `Status.Publish` structs (`SeedStatus`, `SeedRepoStatus`, `PublishStatus`) to `api/v1alpha1/workspace_types.go`, matching data-model.md.
-- [ ] T003 [P] Add `ConditionSeeded`, `ConditionPublished` and their reason constants to `api/v1alpha1/workspace_types.go` (condition types and reasons per data-model.md L49-52).
-- [ ] T004 [P] Add CRD print columns for `Seeded`/`Published` reason (optional) to the workspace kubebuilder markers.
-- [ ] T005 Run `make generate manifests` and commit `api/v1alpha1/zz_generated.deepcopy.go` and `config/crd/bases/joczbox.kieley.io_workspaces.yaml`.
+- [X] T001 Add `Spec.Mode` (`interactive|task`, default `interactive`), `Spec.Seed` (`repos[]`, `context`), and a reserved `Spec.Task` to `api/v1alpha1/workspace_types.go`, with kubebuilder validation markers per `contracts/workspace-seed-publish.md` §1 (constraints: `WorkspaceSpec.mode`, `WorkspaceSpec.seed` — data-model.md L23-31).
+- [X] T002 Add `Status.Seed` and `Status.Publish` structs (`SeedStatus`, `SeedRepoStatus`, `PublishStatus`) to `api/v1alpha1/workspace_types.go`, matching data-model.md.
+- [X] T003 [P] Add `ConditionSeeded`, `ConditionPublished` and their reason constants to `api/v1alpha1/workspace_types.go` (condition types and reasons per data-model.md L49-52).
+- [X] T004 [P] Add CRD print columns for `Seeded`/`Published` reason (optional) to the workspace kubebuilder markers.
+- [X] T005 Run `make generate manifests` and commit `api/v1alpha1/zz_generated.deepcopy.go` and `config/crd/bases/joczbox.kieley.io_workspaces.yaml`.
 
 ---
 
 ## Phase 2: Foundational (blocks all stories)
 
-- [ ] T006 Add mode validation to `ValidateSpec` (`internal/controller/validation.go`): enum check, `task` rejected until implemented, `interactive` rejects `Spec.Task`.
-- [ ] T007 Add seed validation (`validateSeed`): repo name pattern, max 10, duplicates, revision format, context paths relative/clean (`WorkspaceSpec.seed.repos[].name` DNS label/≤10/unique; `.revision` ref-or-hex/default branch; `WorkspaceSpec.seed.context.paths` relative/no-`..`/≤50 — data-model.md L25-29).
-- [ ] T008 Add publish request validation (`validatePublishRequest`): one `:`, repo in the seeded set, valid ref, branch is not the default branch (`Metadata.annotations["joczbox.kieley.io/publish"]` — exactly one `:`, valid ref, not `WorkspaceSpec.seed.repos[].defaultBranch` — data-model.md L41-43).
-- [ ] T009 [P] Unit tests for T006–T008 in `internal/controller/validation_test.go` (table-driven, every branch).
-- [ ] T010 Define the Job-runner abstraction (`internal/publish/runner.go`: `Runner` interface with `Create(ctx, spec) (name, error)`, `Status(ctx, name)`, `Delete`, `Result(ctx, name)`), and a fake for tests.
-- [ ] T011 [P] Define the seed Job-runner abstraction (`internal/seed/runner.go`) with the same shape and a fake.
-- [ ] T012 Add `ServiceAccount`, `Role` and `RoleBinding` for `joczbox-seed` and `joczbox-publish` to `config/bootstrap/` (read `joczbox-gh` — read-only use, no push path in the seed Job — and the operator OIDC Secret; nothing else).
-- [ ] T013 Render the seed and publish Job manifests (`internal/publish/job.go`, `internal/seed/job.go`) with owner reference, labels, service accounts, deadlines and TTL per `contracts/workspace-seed-publish.md` §3 and §5 (requires T012).
-- [ ] T014 Add the Job create/delete permissions the operator needs to its namespaced Role (`config/rbac/role.yaml` via `hack/namespaced-rbac.sh` or the kustomize source).
-- [ ] T015 Wire condition/status writing for `Seeded`/`Published` into `internal/controller/workspace_controller.go` (status only changes when the record changes; condition types and reasons per data-model.md L49-52).
-- [ ] T016 [P] Add `joczbox_workspace_seed_total`, `joczbox_workspace_publish_total`, `joczbox_workspace_publish_duration_seconds` to `internal/controller/metrics.go`.
-- [ ] T017 [P] Contract tests for the shared Job runner interface and manifest schema in `internal/publish/runner_contract_test.go` (the seed and publish result schemas are covered by T021 and T033).
+- [X] T006 Add mode validation to `ValidateSpec` (`internal/controller/validation.go`): enum check, `task` rejected until implemented, `interactive` rejects `Spec.Task`.
+- [X] T007 Add seed validation (`validateSeed`): repo name pattern, max 10, duplicates, revision format, context paths relative/clean (`WorkspaceSpec.seed.repos[].name` DNS label/≤10/unique; `.revision` ref-or-hex/default branch; `WorkspaceSpec.seed.context.paths` relative/no-`..`/≤50 — data-model.md L25-29).
+- [X] T008 Add publish request validation (`validatePublishRequest`): one `:`, repo in the seeded set, valid ref, branch is not the default branch (`Metadata.annotations["joczbox.kieley.io/publish"]` — exactly one `:`, valid ref, not `WorkspaceSpec.seed.repos[].defaultBranch` — data-model.md L41-43).
+- [X] T009 [P] Unit tests for T006–T008 in `internal/controller/validation_test.go` (table-driven, every branch).
+- [X] T010 Define the Job-runner abstraction (`internal/publish/runner.go`: `Runner` interface with `Create(ctx, spec) (name, error)`, `Status(ctx, name)`, `Delete`, `Result(ctx, name)`), and a fake for tests.
+- [X] T011 [P] Define the seed Job-runner abstraction (`internal/seed/runner.go`) with the same shape and a fake.
+- [X] T012 Add `ServiceAccount`, `Role` and `RoleBinding` for `joczbox-seed` and `joczbox-publish` to `config/bootstrap/` (read `joczbox-gh` — read-only use, no push path in the seed Job — and the operator OIDC Secret; nothing else).
+- [X] T013 Render the seed and publish Job manifests (`internal/publish/job.go`, `internal/seed/job.go`) with owner reference, labels, service accounts, deadlines and TTL per `contracts/workspace-seed-publish.md` §3 and §5 (requires T012).
+- [X] T014 Add the Job create/delete permissions the operator needs to its namespaced Role (`config/rbac/role.yaml` via `hack/namespaced-rbac.sh` or the kustomize source).
+- [X] T015 Wire condition/status writing for `Seeded`/`Published` into `internal/controller/workspace_controller.go` (status only changes when the record changes; condition types and reasons per data-model.md L49-52).
+- [X] T016 [P] Add `joczbox_workspace_seed_total`, `joczbox_workspace_publish_total`, `joczbox_workspace_publish_duration_seconds` to `internal/controller/metrics.go`.
+- [X] T017 [P] Contract tests for the shared Job runner interface and manifest schema in `internal/publish/runner_contract_test.go` (the seed and publish result schemas are covered by T021 and T033).
 
 **Checkpoint**: types, validation, runners, RBAC and status plumbing exist; both stories can start.
 

@@ -1,0 +1,84 @@
+# Credentials for the seed and publish Jobs.
+#
+# The Jobs run outside the workspace and outside the operator. They get exactly
+# two credentials, each by name:
+#   - joczbox-gh: the forge credential. Seed uses it read-only; publish uses it
+#     to push. It never reaches a workspace.
+#   - joczbox-operator-oidc: the gateway grant, used to download the repository
+#     from the sandbox.
+#
+# Apply once in the project namespace:
+#   kubectl apply -f config/bootstrap/publish-rbac.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: joczbox-seed
+  namespace: joczbox
+  labels:
+    app.kubernetes.io/name: joczbox-operator
+    app.kubernetes.io/part-of: joczbox
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: joczbox-publish
+  namespace: joczbox
+  labels:
+    app.kubernetes.io/name: joczbox-operator
+    app.kubernetes.io/part-of: joczbox
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: joczbox-seed
+  namespace: joczbox
+  labels:
+    app.kubernetes.io/name: joczbox-operator
+    app.kubernetes.io/part-of: joczbox
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["joczbox-gh", "joczbox-operator-oidc"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: joczbox-seed
+  namespace: joczbox
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: joczbox-seed
+subjects:
+  - kind: ServiceAccount
+    name: joczbox-seed
+    namespace: joczbox
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: joczbox-publish
+  namespace: joczbox
+  labels:
+    app.kubernetes.io/name: joczbox-operator
+    app.kubernetes.io/part-of: joczbox
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["joczbox-gh", "joczbox-operator-oidc"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: joczbox-publish
+  namespace: joczbox
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: joczbox-publish
+subjects:
+  - kind: ServiceAccount
+    name: joczbox-publish
+    namespace: joczbox
