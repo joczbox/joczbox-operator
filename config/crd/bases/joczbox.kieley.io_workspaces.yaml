@@ -152,6 +152,10 @@ spec:
                   SecretNames references credentials by name. Values are never part of the
                   resource.
                 properties:
+                  forgejo:
+                    description: Forgejo names the Secret holding FORGEJO_TOKEN for
+                      the in-cluster forge.
+                    type: string
                   github:
                     type: string
                   runtime:
@@ -324,6 +328,10 @@ spec:
                       SecretNames references credentials by name. Values are never part of the
                       resource.
                     properties:
+                      forgejo:
+                        description: Forgejo names the Secret holding FORGEJO_TOKEN
+                          for the in-cluster forge.
+                        type: string
                       github:
                         type: string
                       runtime:

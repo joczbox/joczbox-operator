@@ -20,6 +20,7 @@ resource per organization workspace; the sandbox is an instance it references.
 | `mode` | string | no | Workspace purpose: `interactive` (default) or `task`. Only `interactive` is implemented; `task` is rejected. The mode selects the behaviour bundle (image default, entrypoint, policy, providers, exposure, lifecycle, stages). |
 | `seed.repos[]` | list | no | Repositories to materialise: `name` (DNS label, at most 10, unique) and `revision` (branch, tag or commit; empty means the default branch). |
 | `seed.context` | object | no | Task context staged for the agent: `ref` (e.g. `issue:42`) and `paths` (repository-relative, at most 50). |
+| `secrets.forgejo` | string | no | Secret holding `FORGEJO_TOKEN` (key `FORGEJO_TOKEN`) for the in-cluster Forgejo forge. Empty means no forge credential; the value is injected at create and never written to status. |
 | `providers` | []string | no | Gateway credential providers attached to the sandbox, in addition to the deployment's `--provider` set. Each name is a DNS label; at most 16. Attach happens in the create request, so the sandbox receives placeholders and the provider's egress policy rather than the real credential. A workspace can add a provider but cannot remove one the deployment declares. |
 | `egressPolicyRefs` | []string | no | Reserved for the policy increment; reported only. |
 | `secrets.runtime` / `secrets.github` | string | no | Secret **names**, default `joczbox-runtime` / `joczbox-gh`. Values reach the sandbox as environment entries and never appear in the resource or status. |

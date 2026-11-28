@@ -36,3 +36,4 @@ spec:
   secrets:
     runtime: acme-runtime
     github: acme-gh
+    forgejo: acme-forgejo

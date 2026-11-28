@@ -188,6 +188,68 @@ func TestEnsureImagePull(t *testing.T) {
 	}
 }
 
+func TestBuildEnvironmentForgejo(t *testing.T) {
+	scheme := writeScheme(t)
+	forgejo := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "acme-forgejo", Namespace: "joczbox"},
+		Data:       map[string][]byte{keyForgejoToken: []byte("forgejo-token")},
+	}
+	writer := fake.NewClientBuilder().WithScheme(scheme).WithObjects(forgejo).Build()
+	reconciler := NewWorkspaceReconciler(writer, scheme)
+
+	workspace := testWorkspace()
+	workspace.Spec.Secrets.Forgejo = "acme-forgejo"
+	environment, err := reconciler.buildEnvironment(context.Background(), workspace, "", "")
+	if err != nil {
+		t.Fatalf("buildEnvironment: %v", err)
+	}
+	if environment[keyForgejoToken] != "forgejo-token" {
+		t.Fatal("Forgejo token missing")
+	}
+}
+
+func TestBuildEnvironmentForgejoIsOptional(t *testing.T) {
+	scheme := writeScheme(t)
+	writer := fake.NewClientBuilder().WithScheme(scheme).Build()
+	reconciler := NewWorkspaceReconciler(writer, scheme)
+
+	// No declaration means no lookup.
+	environment, err := reconciler.buildEnvironment(context.Background(), testWorkspace(), "", "")
+	if err != nil {
+		t.Fatalf("buildEnvironment: %v", err)
+	}
+	if _, ok := environment[keyForgejoToken]; ok {
+		t.Fatal("an undeclared Forgejo secret must not produce a token entry")
+	}
+
+	// A declared but missing Secret is optional, like the GitHub one.
+	workspace := testWorkspace()
+	workspace.Spec.Secrets.Forgejo = "missing-forgejo"
+	environment, err = reconciler.buildEnvironment(context.Background(), workspace, "", "")
+	if err != nil {
+		t.Fatalf("missing Forgejo secret must be optional: %v", err)
+	}
+	if _, ok := environment[keyForgejoToken]; ok {
+		t.Fatal("a missing Forgejo secret must not produce a token entry")
+	}
+}
+
+func TestBuildEnvironmentRejectsMultiLineForgejoToken(t *testing.T) {
+	scheme := writeScheme(t)
+	forgejo := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "acme-forgejo", Namespace: "joczbox"},
+		Data:       map[string][]byte{keyForgejoToken: []byte("line1\nline2")},
+	}
+	writer := fake.NewClientBuilder().WithScheme(scheme).WithObjects(forgejo).Build()
+	reconciler := NewWorkspaceReconciler(writer, scheme)
+	workspace := testWorkspace()
+	workspace.Spec.Secrets.Forgejo = "acme-forgejo"
+
+	if _, err := reconciler.buildEnvironment(context.Background(), workspace, "", ""); err == nil {
+		t.Fatal("a multi-line Forgejo token must be rejected")
+	}
+}
+
 func TestBuildEnvironmentWithoutGitHubSecret(t *testing.T) {
 	scheme := writeScheme(t)
 	writer := fake.NewClientBuilder().WithScheme(scheme).Build()

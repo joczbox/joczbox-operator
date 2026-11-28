@@ -166,6 +166,9 @@ type SecretNames struct {
 	Runtime string `json:"runtime,omitempty"`
 	// +optional
 	GitHub string `json:"github,omitempty"`
+	// Forgejo names the Secret holding FORGEJO_TOKEN for the in-cluster forge.
+	// +optional
+	Forgejo string `json:"forgejo,omitempty"`
 }
 
 // WorkspaceMode selects the purpose of a workspace and the behaviour bundle

@@ -64,6 +64,16 @@ data:
           - path: /usr/libexec/git-core/git-remote-https
           - path: /usr/bin/gh
           - path: /usr/bin/curl
+      forgejo:
+        name: forgejo
+        endpoints:
+          - host: forgejo.example.com
+            port: 443
+        binaries:
+          - path: /usr/bin/git
+          - path: /usr/libexec/git-core/git-remote-http
+          - path: /usr/libexec/git-core/git-remote-https
+          - path: /usr/bin/curl
       # Explicit per-URL egress for browser/web testing. Every host a tool must
       # reach needs its own endpoint (and any redirect target or asset CDN).
       freshnews:
