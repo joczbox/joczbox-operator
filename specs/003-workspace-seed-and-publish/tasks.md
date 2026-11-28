@@ -108,8 +108,9 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 - [ ] T034 [US2] Implement sanitisation in `internal/publish/sanitise.go`.
 - [ ] T035 [US2] Implement the gates in `internal/publish/gates.go` (branch, ahead, paths, secret, commit checks), each returning a `reason`.
 - [ ] T036 [US2] Implement the publish Job builder in `internal/publish/job.go` per contract §3.
-- [ ] T037 [US2] Implement publish orchestration in `internal/controller/publish.go`: annotation → validation → single-flight → Job → result → status/metrics; invalid values refuse without a Job; record `WorkspaceStatus.publish.base` from the seeded default branch (single-flight key `WorkspaceStatus.publish.request` — data-model.md L81).
-- [ ] T038 [IMG] Implement `images/publish/publish.sh`: `openshell sandbox download`, sanitise, gates, push with `PUSH_TOKEN`, `gh pr create`, write `RESULT_PATH`; exit non-zero on any refusal. Secret scan covers the `base..branch` history (`gitleaks --log-opts`) and the final tree.
+- [ ] T037 [US2] Implement publish orchestration in `internal/controller/publish.go`: annotation → validation → single-flight → Job → result → status/metrics; invalid values refuse without a Job; record `WorkspaceStatus.publish.base` from the seeded default branch (single-flight key `WorkspaceStatus.publish.request` — data-model.md L81); redact the credential from status and events.
+- [ ] T038 [IMG] Implement `images/publish/publish.sh`: `openshell sandbox download`, sanitise, gates, push with `PUSH_TOKEN`, `gh pr create`, write `RESULT_PATH`; exit non-zero on any refusal. Secret scan covers the `base..branch` history (`gitleaks --log-opts`) and the final tree. Redact `PUSH_TOKEN` from stdout/stderr and from `RESULT_PATH`.
+- [ ] T038a [P] [US2] Unit test: a sentinel token passed to the publish script never appears in its stdout/stderr, the result file, events or status.
 - [ ] T039 [US2] Wire the reconcile path: publish only when the workspace is `Ready` and seeded; a publish never blocks exposure.
 - [ ] T040 [US2] Add the publish annotation and refusal reasons to `docs/write-mode.md` and `docs/crd-reference.md`.
 - [ ] T041 [US2] **Security flip**: stop injecting `GH_TOKEN` at create (`internal/controller/credentials.go`) and attach `github-ro` instead; update `internal/controller/create_test.go` expectations.
@@ -145,7 +146,7 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 ## Phase 6: Polish and cross-cutting
 
 - [ ] T050 [P] Update `README.md` (flags, lifecycle), `docs/write-mode.md` (seed/publish runbook), `docs/crd-reference.md` (new fields/conditions).
-- [ ] T051 [P] Extend `test/guardrails` for: no credential in status/events/logs, no cluster-scoped objects, Job manifests labelled and owned.
+- [ ] T051 [P] Extend `test/guardrails` for: no credential in status/events/logs/**result file**, no cluster-scoped objects, Job manifests labelled and owned.
 - [ ] T052 Run `make test` and `make lint`; confirm controller coverage ≥80% on new packages and every refusal branch exercised.
 - [ ] T053 Run the full quickstart on a fresh workspace and attach the evidence to the feature directory.
 - [ ] T054 `oczjflow plan link github.com/joczbox 0003 specs/003-workspace-seed-and-publish` and update the plan's revision history.
@@ -164,7 +165,7 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 ## Parallel Opportunities
 
 - T003/T004, T009–T011, T016/T017.
-- US1 tests T018–T021 and T023b; US2 tests T030–T033 and T031a.
+- US1 tests T018–T021 and T023b; US2 tests T030–T033, T031a and T038a.
 - US1 T022/T023 and US2 T034/T035 are independent until their orchestration tasks.
 
 ## Implementation Strategy

@@ -130,7 +130,9 @@ Outputs: exit code and `RESULT_PATH` containing:
 
 The reconciler reads the file and the Job status; a missing or malformed file
 is `PublishFailed`, never a success. The Job is never trusted to decide the
-outcome class alone: `outcome: succeeded` without a `prURL` is a failure.
+outcome class alone: `outcome: succeeded` without a `prURL` is a failure. The
+result file never carries the credential; the reconciler redacts it from status
+and events even if a Job writes it by mistake.
 
 ## Metrics
 

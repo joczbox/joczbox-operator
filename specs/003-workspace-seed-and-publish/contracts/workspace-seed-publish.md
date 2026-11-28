@@ -102,6 +102,16 @@ Created by the operator in the project namespace, labelled
 The Job MUST NOT receive the workspace PVC, MUST NOT run in the sandbox, and
 MUST NOT write the credential anywhere except its own process environment.
 
+Before any git read of the downloaded repository the Job MUST sanitise it:
+remove `.git/hooks`, reject absolute or workspace-escaping symlinks, disable
+replace refs (`GIT_NO_REPLACE_OBJECTS`), remove `info/grafts`, disable the
+commit graph (`core.commitGraph=false`), and strip agent-added `Signed-off-by`
+trailers.
+
+The credential MUST be redacted from every sink the Job can write: container
+logs (stdout/stderr), the result file, Kubernetes events, and the Workspace
+status. A log line or result field containing it is a defect, not a warning.
+
 ## 4. Publish result schema (`joczbox.publish/v1`)
 
 ```json

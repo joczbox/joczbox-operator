@@ -82,10 +82,10 @@ The credential that delivers work never exists in the workspace environment. The
 - **FR-006**: Seeding MUST stage the task context (objective, referenced material, target branch, allowed paths) where an agent can read it.
 - **FR-007**: Seeding MUST NOT place a forge credential in the workspace; the seed step runs outside the workspace and may use the platform's host-side credential for read-only access only.
 - **FR-008**: Publication MUST be requested by a human action on the workspace and MUST be single-flight per workspace.
-- **FR-009**: Publication MUST retrieve the candidate content from the workspace and reject unsafe content before any delivery.
+- **FR-009**: Publication MUST retrieve the candidate content from the workspace and reject unsafe content before any delivery: executable hooks, absolute or workspace-escaping symlinks, ancestry-rewriting references (replace refs, grafts, commit graph), and agent-added sign-off trailers.
 - **FR-010**: Publication MUST run secret scanning, the repository's commit checks, branch validation and path validation before delivery; any failure MUST abort without delivering. Secret scanning MUST cover every commit in the base..branch range and the final tree, so a secret added and later removed on the same branch is still refused.
 - **FR-011**: Publication MUST deliver the validated branch to the forge, open a change proposal against the repository's base branch (the default branch observed at seed time and recorded in status), and record the link on the workspace.
-- **FR-012**: Publication MUST NOT place a write credential in the workspace or persist it there, and MUST redact it from any output.
+- **FR-012**: Publication MUST NOT place a write credential in the workspace or persist it there, and MUST redact it from every output sink: Job and container logs, the result file, Kubernetes events, and Workspace status.
 - **FR-013**: The workspace environment MUST NOT contain a usable write credential for the forge; read access MUST be provided through a placeholder that the platform resolves outside the workspace.
 - **FR-014**: The write credential used for delivery MUST be held by the platform and supplied only to the delivery step.
 - **FR-015**: A failed seeding or publication MUST be reported on the workspace with the failing target and reason, and MUST leave the workspace usable.
