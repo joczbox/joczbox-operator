@@ -96,7 +96,7 @@ Created by the operator in the project namespace, labelled
 | Environment | `REPO`, `BRANCH`, `BASE`, `ORG`, `SANDBOX`, `WORKSPACE`, `GATEWAY_ENDPOINT`, `RESULT_PATH`; `PUSH_TOKEN` from the `joczbox-gh` Secret |
 | Network | Egress to the forge and to the gateway; no ingress |
 | Deadline | `activeDeadlineSeconds` 600; `backoffLimit: 0` (a failed publish is reported, not retried invisibly) |
-| Result | `RESULT_PATH` JSON conforming to §4; exit 0 only for `outcome: succeeded` |
+| Result | `RESULT_PATH` JSON conforming to §4, also written to the container termination message (the operator reads the message; the file is for debugging); exit 0 only for `outcome: succeeded` |
 | Cleanup | Owner reference to the Workspace; `ttlSecondsAfterFinished` 3600 |
 
 The Job MUST NOT receive the workspace PVC, MUST NOT run in the sandbox, and
@@ -160,7 +160,7 @@ Created by the operator when `spec.seed.repos` differs from the recorded
 | Service account | `joczbox-seed`: read `joczbox-gh` (host-side, read-only use; see FR-007) and the operator OIDC Secret |
 | Environment | `ORG`, `SANDBOX`, `WORKSPACE`, `REPOS` (JSON array of `{name, revision, dest}`), `RESULT_PATH`; `GH_TOKEN` read-only usage |
 | Behaviour | For each repo: fetch at the revision, produce a bundle, upload to `/sandbox/src/<host>/<org>/<repo>`; write the layout (AGENTS.md, `opencode.json`, worktrees) once; write a result per repo |
-| Result | `joczbox.seed/v1`: `{schema, layoutHash, repos: [{name, revision, result, message}], finishedAt}` |
+| Result | `joczbox.seed/v1`: `{schema, layoutHash, repos: [{name, revision, result, message}], finishedAt}`, written to `RESULT_PATH` and to the container termination message (the operator reads the message) |
 | Deadline | `activeDeadlineSeconds` 600; `backoffLimit: 1` (a transient registry/forge error may retry once) |
 
 A partial result (some repos failed) sets `Seeded=False`, reason
