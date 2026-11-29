@@ -145,10 +145,10 @@ func TestRepoSpecsOnlyPending(t *testing.T) {
 
 func TestDefaultOwner(t *testing.T) {
 	cases := map[string]string{
-		"github.com/acme":            "acme",
-		"github.com/joczbox/":        "joczbox",
+		"github.com/acme":     "acme",
+		"github.com/joczbox/": "joczbox",
 		"forgejo.example.com": "forgejo.example.com",
-		"":                           "",
+		"":                    "",
 	}
 	for org, want := range cases {
 		if got := DefaultOwner(org); got != want {

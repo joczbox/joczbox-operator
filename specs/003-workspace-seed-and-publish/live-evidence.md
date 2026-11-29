@@ -190,7 +190,7 @@ deleted afterwards (sandbox and PVC removed).
 
 | Artifact | Reference |
 |---|---|
-| Operator commit | `11df684` on `main` (rewritten `003-workspace-seed-and-publish`; the genericized tree is the final local head) |
+| Operator commit | `e48eef2` on `main` (rewritten `003-workspace-seed-and-publish`; the genericized tree is the final local head) |
 | Image commit | `fb34b67` on `joczbox-image` `main` |
 | Operator image | `registry.example.com/joczbox/joczbox-operator@sha256:<digest>` |
 | Publish image | `registry.example.com/joczbox/joczbox-publish@sha256:<digest>` (`JOCZBOX_JOB_IMAGE`, pinned in the write-mode overlay) |

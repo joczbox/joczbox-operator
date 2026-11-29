@@ -51,10 +51,10 @@ func TestResultSchema(t *testing.T) {
 func TestAPIURL(t *testing.T) {
 	cases := map[string]string{
 		"https://forgejo.example.com/forgejo": "https://forgejo.example.com/api/v1",
-		"https://forgejo.example":                    "https://forgejo.example/api/v1",
-		"https://forgejo.example/":                   "https://forgejo.example/api/v1",
-		"":                                           DefaultForgeAPIURL,
-		"not a url":                                  DefaultForgeAPIURL,
+		"https://forgejo.example":             "https://forgejo.example/api/v1",
+		"https://forgejo.example/":            "https://forgejo.example/api/v1",
+		"":                                    DefaultForgeAPIURL,
+		"not a url":                           DefaultForgeAPIURL,
 	}
 	for in, want := range cases {
 		if got := APIURL(in); got != want {
