@@ -4,9 +4,9 @@
 # what they need, by name:
 #   - joczbox-operator-oidc: the gateway grant both Jobs use to mint a CLI
 #     token for `openshell sandbox upload|download`.
-#   - joczbox-forgejo: the Forgejo write credential. Only the publish Job reads
-#     it; the seed Job clones public repositories without a credential.
-# Neither value ever reaches a workspace.
+#   - joczbox-forgejo-ro: the read-only Forgejo token used by the seed Job.
+# The write token is held by the gateway provider (joczbox-forgejo-push) and is
+# never read by a Job. No value ever reaches a workspace.
 #
 # Apply once in the project namespace:
 #   kubectl apply -f config/bootstrap/publish-rbac.yaml
@@ -67,7 +67,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["joczbox-forgejo", "joczbox-operator-oidc"]
+    resourceNames: ["joczbox-operator-oidc"]
     verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

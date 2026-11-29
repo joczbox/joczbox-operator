@@ -410,12 +410,6 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionValid,
 		metav1.ConditionTrue, joczboxv1alpha1.ReasonValidationSucceeded, "spec accepted", generation)
-	// A referenced-but-missing credential does not block the create; it is
-	// reported on Valid so the gap is visible before the sandbox is used.
-	if warning := r.credentialsWarning(ctx, workspace); warning != "" {
-		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionValid,
-			metav1.ConditionTrue, joczboxv1alpha1.ReasonCredentialsIncomplete, warning, generation)
-	}
 	workspace.Status.BoundSpec = SnapshotBoundSpec(workspace.Spec)
 	workspace.Status.BoundGeneration = generation
 	workspace.Status.ObservedGeneration = generation

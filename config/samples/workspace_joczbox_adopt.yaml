@@ -24,4 +24,3 @@ spec:
     port: 15000
   secrets:
     runtime: joczbox-runtime
-    github: joczbox-gh

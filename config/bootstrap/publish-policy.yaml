@@ -1,0 +1,49 @@
+# ConfigMap holding the publish-sandbox policy.
+#
+# Apply once in the project namespace:
+#   kubectl apply -f config/bootstrap/publish-policy.yaml
+#
+# The policy deliberately omits the L4 forgejo rule; the joczbox-forgejo-push
+# provider supplies the L7 read-write endpoint for git and curl.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: joczbox-publish-policy
+  namespace: joczbox
+  labels:
+    app.kubernetes.io/name: joczbox-operator
+    app.kubernetes.io/part-of: joczbox
+data:
+  policy.yaml: |
+    # Policy for a short-lived publish sandbox.
+    #
+    # This profile deliberately omits the L4 `forgejo` rule. A credentialed provider
+    # for the same endpoint is rejected when the base policy also declares it as
+    # L4-only:
+    #
+    #   credentialed endpoint 'forgejo.example.com:443' in rule 'forgejo'
+    #   uses L4-only
+    #
+    # The `joczbox-forgejo-push` provider supplies the L7 read-write rule for git
+    # and curl. No other egress is needed: the operator uploads the validated
+    # bundle and reads the result through the gateway, not from the sandbox.
+    version: 1
+    filesystem_policy:
+      include_workdir: true
+      read_only:
+        - /bin
+        - /usr
+        - /lib
+        - /proc
+        - /dev/urandom
+        - /etc
+        - /var/log
+      read_write:
+        - /tmp
+        - /dev/null
+        - /dev/pts
+        - /dev/ptmx
+        - /dev/tty
+        - /dev/shm
+    landlock:
+      compatibility: best_effort

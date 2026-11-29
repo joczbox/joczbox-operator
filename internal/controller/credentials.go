@@ -32,14 +32,12 @@ import (
 )
 
 const (
-	// DefaultRuntimeSecret / DefaultGitHubSecret / DefaultPolicyProfile are the
-	// names used when the spec does not override them.
+	// DefaultRuntimeSecret / DefaultPolicyProfile are the names used when the
+	// spec does not override them.
 	DefaultRuntimeSecret = "joczbox-runtime"
-	DefaultGitHubSecret  = "joczbox-gh"
 	DefaultPolicyProfile = "joczbox-sandbox-policy"
 
 	keyServerPassword = "OPENCODE_SERVER_PASSWORD"
-	keyGitHubToken    = "GH_TOKEN"
 	keyPairURL        = "OPENCODE_PAIR_URL"
 	keyWebOrigin      = "OPENCODE_WEB_ORIGIN"
 )
@@ -49,13 +47,6 @@ func runtimeSecretName(workspace *joczboxv1alpha1.Workspace) string {
 		return name
 	}
 	return DefaultRuntimeSecret
-}
-
-func githubSecretName(workspace *joczboxv1alpha1.Workspace) string {
-	if name := workspace.Spec.Secrets.GitHub; name != "" {
-		return name
-	}
-	return DefaultGitHubSecret
 }
 
 // ensureRuntimePassword returns the OpenCode password, creating the Secret with
@@ -119,7 +110,9 @@ func (r *WorkspaceReconciler) ensureRuntimePassword(ctx context.Context, workspa
 }
 
 // buildEnvironment assembles the values a sandbox receives at creation. The
-// runtime password is required; the GitHub token is optional.
+// runtime password is required. No forge credential is injected: the workspace
+// uses the seeded snapshot, and the write credential is held by the publish
+// path only.
 func (r *WorkspaceReconciler) buildEnvironment(ctx context.Context, workspace *joczboxv1alpha1.Workspace, pairURL, webOrigin string) (map[string]string, error) {
 	password, err := r.ensureRuntimePassword(ctx, workspace)
 	if err != nil {
@@ -131,25 +124,6 @@ func (r *WorkspaceReconciler) buildEnvironment(ctx context.Context, workspace *j
 	}
 	if webOrigin != "" {
 		environment[keyWebOrigin] = webOrigin
-	}
-
-	name := githubSecretName(workspace)
-	secret := &corev1.Secret{}
-	switch err := r.Get(ctx, types.NamespacedName{Namespace: workspace.Namespace, Name: name}, secret); {
-	case err == nil:
-		token, normErr := normalizeCredential(workspace.Namespace+"/"+name, keyGitHubToken,
-			string(secret.Data[keyGitHubToken]))
-		if normErr != nil {
-			return nil, normErr
-		}
-		if token != "" {
-			environment[keyGitHubToken] = token
-		}
-	case apierrors.IsNotFound(err):
-		// Optional: a workspace can run without a GitHub token.
-	default:
-		return nil, NewTransientErrorWithCause(joczboxv1alpha1.ReasonReadFailed, err,
-			"read GitHub secret %s", name)
 	}
 
 	// The Forgejo write credential is deliberately not injected: the publish

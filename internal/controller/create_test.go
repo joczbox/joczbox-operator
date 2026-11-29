@@ -18,11 +18,8 @@ package controller
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
-	"strings"
-	"testing"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -34,7 +31,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
 	"github.com/joczbox/joczbox-operator/internal/gateway"
@@ -173,7 +169,7 @@ var _ = Describe("Sandbox creation (US1)", func() {
 		Expect(spec.Environment).To(HaveKey(keyServerPassword))
 		Expect(spec.Environment).To(HaveKeyWithValue(keyPairURL, "https://default--fresh--svc.gw.example/"))
 		Expect(spec.Environment).To(HaveKeyWithValue(keyWebOrigin, "https://default--fresh--web.gw.example"))
-		Expect(spec.Environment).NotTo(HaveKey(keyGitHubToken))
+		Expect(spec.Environment).NotTo(HaveKey("GH_TOKEN"))
 
 		got := fetchWorkspace(workspace)
 		Expect(got.Status.SandboxName).To(Equal("fresh"))
@@ -345,9 +341,9 @@ var _ = Describe("Sandbox creation (US1)", func() {
 		Expect(created).To(HaveLen(1))
 	})
 
-	It("reports a referenced GitHub Secret that is missing without blocking", func() {
+	It("does not inject a GitHub token even when a GitHub Secret is named", func() {
 		harness := newCreateHarness()
-		workspace := createWorkspace("gh-missing", func(workspace *joczboxv1alpha1.Workspace) {
+		workspace := createWorkspace("gh-ignored", func(workspace *joczboxv1alpha1.Workspace) {
 			creating()(workspace)
 			workspace.Spec.Secrets.GitHub = "does-not-exist"
 		})
@@ -356,9 +352,9 @@ var _ = Describe("Sandbox creation (US1)", func() {
 
 		created, _ := harness.writer.Snapshot()
 		Expect(created).To(HaveLen(1))
-		Expect(created[0].Spec.Environment).NotTo(HaveKey(keyGitHubToken))
+		Expect(created[0].Spec.Environment).NotTo(HaveKey("GH_TOKEN"))
 		got := fetchWorkspace(workspace)
-		expectCondition(got, joczboxv1alpha1.ConditionValid, metav1.ConditionTrue, joczboxv1alpha1.ReasonCredentialsIncomplete)
+		expectCondition(got, joczboxv1alpha1.ConditionValid, metav1.ConditionTrue, joczboxv1alpha1.ReasonValidationSucceeded)
 		expectCondition(got, joczboxv1alpha1.ConditionDeployed, metav1.ConditionTrue, joczboxv1alpha1.ReasonSandboxCreated)
 	})
 })
@@ -503,46 +499,3 @@ var _ = Describe("Credentials across a recreate (US3)", func() {
 		Expect(binding.Subjects[0].Namespace).To(Equal(gatewayRecord.Namespace + "-" + gateway.Workspace))
 	})
 })
-
-func TestCreateFailureDoesNotLeakThePassword(t *testing.T) {
-	// The GitHub Secret read fails after the runtime password already exists.
-	workspace := exposureWorkspace()
-	workspace.Spec.Image.Digest = testDigest
-	workspace.Spec.Secrets.GitHub = "gh"
-	reconciler, writer := unitCreateReconciler(t, workspace, interceptor.Funcs{
-		Get: func(ctx context.Context, underlying client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-			if _, ok := obj.(*corev1.Secret); ok && key.Name == "gh" {
-				return errors.New("apiserver said no")
-			}
-			return underlying.Get(ctx, key, obj, opts...)
-		},
-	})
-
-	result, err := reconciler.createSandbox(context.Background(), workspace, hypershellGateway(), 1)
-	if err != nil {
-		t.Fatalf("createSandbox: %v", err)
-	}
-	if result.RequeueAfter == 0 {
-		t.Fatal("a credential read failure must retry")
-	}
-	if created, _ := writer.Snapshot(); len(created) != 0 {
-		t.Fatalf("created %d sandboxes without a readable credential", len(created))
-	}
-
-	secret := &corev1.Secret{}
-	if err := reconciler.Get(context.Background(), types.NamespacedName{
-		Namespace: "joczbox", Name: DefaultRuntimeSecret,
-	}, secret); err != nil {
-		t.Fatalf("runtime Secret: %v", err)
-	}
-	password := string(secret.Data[keyServerPassword])
-	if password == "" {
-		t.Fatal("the runtime password was not generated")
-	}
-	for _, conditionType := range []string{joczboxv1alpha1.ConditionDeployed, joczboxv1alpha1.ConditionValid} {
-		condition := conditionAt(workspace, conditionType)
-		if condition != nil && strings.Contains(condition.Message, password) {
-			t.Fatalf("%s message leaked the password", conditionType)
-		}
-	}
-}

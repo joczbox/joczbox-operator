@@ -179,15 +179,18 @@ publish Job per annotation value. The Job:
 3. refuses a default branch, a branch with no commits ahead of the base, a
    protected or out-of-allow-list path, a credential shape in `base..branch`
    history or the final tree, and a failing pre-commit hook;
-4. pushes the branch to `<forgeURL>/<owner>/<repo>.git` with the
-   `joczbox-forgejo` token and opens the PR through `POST /api/v1/repos/.../pulls`.
+4. uploads the validated bundle to the provider sandbox; the operator executes
+   `push.sh` there, which pushes to `<forgeURL>/<owner>/<repo>.git` and opens
+   the PR through `POST /api/v1/repos/.../pulls` with the placeholder.
 
-The sandbox never receives the write token. `Published=True` carries the PR URL;
-a refusal sets `Published=False/PublishRefused` and pushes nothing. A terminal
-result is final for that annotation value: change the value to retry.
+Neither the workspace nor the gate Job receives the write token. `Published=True`
+carries the PR URL; a refusal sets `Published=False/PublishRefused` and pushes
+nothing. A terminal result is final for that annotation value: change the value
+to retry.
 
-The publish Job service accounts read exactly `joczbox-forgejo` and
-`joczbox-operator-oidc` (`config/bootstrap/publish-rbac.yaml`). Apply it once.
+The seed Job reads `joczbox-forgejo-ro` and `joczbox-operator-oidc`; the gate Job
+reads only `joczbox-operator-oidc`. The write token is the provider credential,
+held by the gateway. Apply `config/bootstrap/publish-rbac.yaml` once.
 
 ### Credential relief (stage 3)
 
@@ -196,7 +199,7 @@ deployment inputs enable it:
 
 | Flag / env | Meaning |
 |---|---|
-| `--publish-provider` / `JOCZBOX_PUBLISH_PROVIDER` | Gateway provider attached to the short-lived publish sandbox, e.g. `joczbox-forgejo-push`. Empty keeps the Job as the credential holder. |
+| `--publish-provider` / `JOCZBOX_PUBLISH_PROVIDER` | Gateway provider attached to the short-lived publish sandbox, e.g. `joczbox-forgejo-push`. Required; publishing fails closed when it is empty. |
 | `--publish-policy-profile` / `JOCZBOX_PUBLISH_POLICY_PROFILE` | ConfigMap holding the publish-sandbox policy. Default `joczbox-publish-policy`. |
 | `--publish-sandbox-image` / `JOCZBOX_PUBLISH_IMAGE` | Sandbox image; empty uses `--job-image`. |
 
@@ -215,7 +218,7 @@ kubectl -n joczbox create configmap joczbox-publish-policy \
   --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-With the provider enabled, a publish request follows this flow:
+A publish request follows this flow:
 
 1. the operator creates a short-lived sandbox labelled
    `joczbox.kieley.io/publish-sandbox=true` with the provider attached and the
@@ -369,8 +372,8 @@ inputs, a confirmed pin change leaves the previous sandbox running, and changing
 
 - **Sandbox hostname egress has no resolver.** Sandbox pods run with
   `dnsPolicy: None` and `nameservers: ["127.0.0.53"]`, but nothing listens there,
-  so no hostname resolves and the policy's GitHub rules cannot be used. The
-  `GH_TOKEN` is delivered correctly (verified byte-for-byte); `gh`/`git` still
+  so no hostname resolves and the policy's GitHub rules cannot be used. No
+  workspace credential is injected after the security flip; `gh`/`git` still
   fail to connect. Tracked as upstream ask #4 in
   [`upstream-asks.md`](upstream-asks.md). The operator does not set the pod's DNS.
 - **Credentials are applied at create only.** A workspace's environment is fixed

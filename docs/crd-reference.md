@@ -25,7 +25,8 @@ resource per organization workspace; the sandbox is an instance it references.
 | `secrets.forgejo` | string | no | Names the Secret holding `FORGEJO_TOKEN`. The publish Job reads it for the push; it is **not** injected into the workspace after the stage-2 security flip. The value never reaches status. |
 | `providers` | []string | no | Gateway credential providers attached to the sandbox, in addition to the deployment's `--provider` set. Each name is a DNS label; at most 16. Attach happens in the create request, so the sandbox receives placeholders and the provider's egress policy rather than the real credential. A workspace can add a provider but cannot remove one the deployment declares. |
 | `egressPolicyRefs` | []string | no | Reserved for the policy increment; reported only. |
-| `secrets.runtime` / `secrets.github` | string | no | Secret **names**, default `joczbox-runtime` / `joczbox-gh`. Values reach the sandbox as environment entries and never appear in the resource or status. |
+| `secrets.runtime` | string | no | Secret **name**, default `joczbox-runtime`. The generated OpenCode server password reaches the sandbox as an environment entry and never appears in the resource or status. |
+| `secrets.github` | string | no | Deprecated and unused: no GitHub token is injected into a workspace. The field remains for compatibility. |
 
 When `sandbox.name` is empty the operator **creates** a sandbox named after the
 resource. With a pin it only adopts; a set-but-missing sandbox is an error.
@@ -50,7 +51,7 @@ resource. With a pin it only adopts; a set-but-missing sandbox is an error.
 
 | Type | Question | False means |
 |---|---|---|
-| `Valid` | Did this generation pass validation? | `ValidationFailed` (the spec is wrong) or `SandboxMoveUnconfirmed`. The running workspace is untouched. True with `CredentialsIncomplete` when a referenced credential Secret is missing: the create is not blocked. |
+| `Valid` | Did this generation pass validation? | `ValidationFailed` (the spec is wrong) or `SandboxMoveUnconfirmed`. The running workspace is untouched. |
 | `Deployed` | Does a sandbox exist for this workspace? | `SandboxNotFound` (a pinned sandbox is gone, never created), `SandboxCollision` (a same-name sandbox is not ours), `ImagePullDenied`, `CreateFailed`, `WritesDisabled`. |
 | `Ready` | Is the workspace usable? | Sandbox not ready, stopped, terminating or claimed twice; a blocked create; or `DeleteConfirmationRequired` while deletion waits for its annotation. |
 | `GatewayReachable` | Can the platform and gateway be read? | `GatewayUnreachable` (retry on resync) or `GatewayUnauthenticated` (retry in 30 s with a new token). |
@@ -59,7 +60,7 @@ resource. With a pin it only adopts; a set-but-missing sandbox is an error.
 | `Published` | Did the latest publish request succeed? | `PublishInProgress`, `PublishRefused` (invalid or unsafe target; no push), `PublishFailed` (the Job failed or produced no PR URL). |
 
 Reasons: `ValidationSucceeded`, `ValidationFailed`, `SandboxMoveUnconfirmed`,
-`CredentialsIncomplete`, `SandboxCreated`, `SandboxAdopted`, `SandboxFound`,
+`SandboxCreated`, `SandboxAdopted`, `SandboxFound`,
 `SandboxNotFound`, `SandboxCollision`, `SandboxNotReady`, `SandboxStopped`,
 `SandboxTerminating`, `DuplicateClaim`, `CreateFailed`, `WritesDisabled`,
 `ImagePullDenied`, `ExposureReady`, `ExposureDisabled`, `BaseDomainMissing`,
@@ -139,7 +140,6 @@ spec:
     port: 15000
   secrets:
     runtime: joczbox-runtime
-    github: joczbox-gh
 ```
 
 ## Seed and publish state

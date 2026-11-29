@@ -43,6 +43,7 @@ func TestBuildJobCarriesTheContract(t *testing.T) {
 		Name: "acme-publish-1", Repo: "repo-a", Branch: "task/x", Base: "main",
 		Org: "github.com/acme", Owner: "acme", Sandbox: "acme", Workspace: "acme",
 		Image: "img@sha256:abc", GatewayEndpoint: "grpcs://gw:443", RequestHash: "abc123",
+		PushSandbox: "pub-abc123",
 	})
 	if err != nil {
 		t.Fatalf("BuildJob: %v", err)
@@ -91,16 +92,14 @@ func TestBuildJobCarriesTheContract(t *testing.T) {
 	if env["OWNER"] != "acme" || env["FORGE_URL"] != DefaultForgeURL || env["FORGE_API_URL"] != DefaultForgeAPIURL {
 		t.Fatalf("forge env = %v", env)
 	}
-	if token := sources["PUSH_TOKEN"]; token.secret != DefaultPushSecret || token.key != "FORGEJO_TOKEN" {
-		t.Fatalf("credential source = %+v, want a SecretKeyRef to %s/FORGEJO_TOKEN", token, DefaultPushSecret)
+	if _, ok := sources["PUSH_TOKEN"]; ok {
+		t.Fatal("the gate Job must not receive a push token")
+	}
+	if env["PUSH_SANDBOX"] != "pub-abc123" || env["PUSH_TOKEN_SOURCE"] != "provider" {
+		t.Fatalf("push sandbox env = %v", env)
 	}
 	if source := sources["OIDC_CLIENT_SECRET"]; source.secret != DefaultOIDCSecret || source.key != "client-secret" {
 		t.Fatalf("OIDC source = %+v", source)
-	}
-	for _, e := range container.Env {
-		if e.Name == "PUSH_TOKEN" && e.Value != "" {
-			t.Fatal("the push token must come from a Secret, never a literal")
-		}
 	}
 	if len(container.Command) != 1 || container.Command[0] != DefaultCommand {
 		t.Fatalf("command = %v", container.Command)
@@ -165,7 +164,7 @@ func TestFakeRunnerRecordsCalls(t *testing.T) {
 func TestBuildJobBoundsTheRequestLabel(t *testing.T) {
 	job, err := BuildJob(publishWorkspace(), JobSpec{
 		Name: "acme-publish-1", Repo: "repo-a", Branch: "task/x", Image: "img@sha256:abc",
-		RequestHash: strings.Repeat("a", 64),
+		RequestHash: strings.Repeat("a", 64), PushSandbox: "pub-abc123",
 	})
 	if err != nil {
 		t.Fatalf("BuildJob: %v", err)

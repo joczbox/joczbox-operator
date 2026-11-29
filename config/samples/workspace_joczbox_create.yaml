@@ -18,4 +18,3 @@ spec:
   policyProfile: joczbox-sandbox-policy
   secrets:
     runtime: acme-runtime
-    github: joczbox-gh

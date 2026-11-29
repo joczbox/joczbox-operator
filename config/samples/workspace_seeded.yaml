@@ -37,7 +37,6 @@ spec:
     - github-ro
   secrets:
     runtime: acme-runtime
-    github: acme-gh
     forgejo: acme-forgejo
   # Publish a validated task branch:
   #   kubectl annotate jbws acme joczbox.kieley.io/publish=acme-api:task/xyz

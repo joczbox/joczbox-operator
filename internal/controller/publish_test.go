@@ -40,7 +40,6 @@ func publishing(request string) func(*joczboxv1alpha1.Workspace) {
 			Repos: []joczboxv1alpha1.SeedRepo{{Name: "repo-a", Revision: "main"}},
 		}
 		workspace.Spec.Exposure.Mode = joczboxv1alpha1.ExposureModeNone
-		workspace.Spec.Secrets.Forgejo = "acme-forgejo"
 		if workspace.Annotations == nil {
 			workspace.Annotations = map[string]string{}
 		}
@@ -48,14 +47,32 @@ func publishing(request string) func(*joczboxv1alpha1.Workspace) {
 	}
 }
 
-// publishHarness seeds the status the publish path needs and installs the fake
-// publish runner and seed runner.
+// publishHarness prepares the seeded state and the fake runners. It leaves the
+// provider empty so validation-only cases return before any sandbox work.
 func publishHarness(runner publish.Runner) *WorkspaceReconciler {
 	reconciler := newTestReconciler(readyOwnedGateway())
 	reconciler.JobImage = "publish@sha256:abc"
 	reconciler.SeedRunner = &seed.FakeRunner{}
 	reconciler.PublishRunner = runner
 	return reconciler
+}
+
+// providerHarness enables the provider path and prepares its policy ConfigMap.
+func providerHarness(runner publish.Runner, exec func(context.Context, string, []string) (string, error)) (*WorkspaceReconciler, *gateway.FakeWriter) {
+	writer := &gateway.FakeWriter{ExecFn: exec}
+	reconciler := publishHarness(runner)
+	reconciler.PublishProvider = "joczbox-forgejo-push"
+	reconciler.UseWriter(writer)
+	ExpectWithOffset(1, k8sClient.Create(ctx, &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: DefaultPublishPolicyProfile, Namespace: testNamespace},
+		Data:       map[string]string{"policy.yaml": "version: 1\nfilesystem_policy:\n  include_workdir: true\n"},
+	})).To(Succeed())
+	DeferCleanup(func() {
+		_ = k8sClient.Delete(ctx, &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: DefaultPublishPolicyProfile, Namespace: testNamespace},
+		})
+	})
+	return reconciler, writer
 }
 
 // seedStatus records the repository as already seeded, which is what the
@@ -71,108 +88,117 @@ func seedStatus(workspace *joczboxv1alpha1.Workspace) {
 	ExpectWithOffset(1, k8sClient.Status().Update(ctx, latest)).To(Succeed())
 }
 
-var _ = Describe("Workspace publishing (US2)", func() {
-	It("creates a publish job for a new annotation value", func() {
-		runner := &publish.FakeRunner{StatusFn: func(context.Context, string) (publish.Phase, error) {
-			return "", publish.ErrNotFound
-		}}
-		reconciler := publishHarness(runner)
-		workspace := createWorkspace("publishing-new", publishing("repo-a:task/x"))
+var _ = Describe("Workspace publishing (US2/US3)", func() {
+	It("creates a provider sandbox, prepares a bundle, then pushes with the placeholder", func() {
+		runner := &publish.FakeRunner{
+			StatusFn: func(context.Context, string) (publish.Phase, error) {
+				return publish.PhaseSucceeded, nil
+			},
+			ResultFn: func(context.Context, string) (publish.Result, error) {
+				return publish.Result{
+					Schema: publish.Schema, Repo: "repo-a", Branch: "task/x", Base: "main",
+					Outcome: publish.OutcomePrepared, Reason: publish.ReasonPrepared, Commit: "abc123",
+				}, nil
+			},
+		}
+		pushed, err := json.Marshal(publish.Result{
+			Schema: publish.Schema, Repo: "repo-a", Branch: "task/x", Base: "main",
+			Outcome: publish.OutcomeSucceeded, Reason: publish.ReasonNone,
+			PRURL: "https://forgejo.example/pr/3", Commit: "abc123", FilesChanged: 1,
+		})
+		Expect(err).NotTo(HaveOccurred())
+		reconciler, writer := providerHarness(runner, func(context.Context, string, []string) (string, error) {
+			return string(pushed), nil
+		})
+
+		workspace := createWorkspace("publishing-provider", publishing("repo-a:task/x"))
 		seedStatus(workspace)
 
 		reconcileOnce(reconciler, workspace)
 
+		Expect(writer.Created).To(HaveLen(1))
+		sandboxName := writer.Created[0].Name
+		Expect(len(sandboxName)).To(BeNumerically("<=", 19))
+		Expect(writer.Created[0].Spec.Providers).To(Equal([]string{"joczbox-forgejo-push"}))
+		Expect(writer.Created[0].Spec.Policy).NotTo(BeNil())
+		got := fetchWorkspace(workspace)
+		Expect(got.Status.Publish.SandboxName).To(Equal(sandboxName))
+
+		reconcileOnce(reconciler, got)
 		Expect(runner.Created).To(HaveLen(1))
-		spec := runner.Created[0]
-		Expect(spec.Repo).To(Equal("repo-a"))
-		Expect(spec.Branch).To(Equal("task/x"))
-		Expect(spec.Base).To(Equal("main"))
-		Expect(spec.Owner).To(Equal("publishing-new"))
-		Expect(spec.ForgeURL).To(Equal(publish.DefaultForgeURL))
-		Expect(spec.ForgeAPIURL).To(Equal(publish.DefaultForgeAPIURL))
-		Expect(spec.PushSecret).To(Equal("acme-forgejo"))
+		Expect(runner.Created[0].PushSandbox).To(Equal(sandboxName))
 
-		got := fetchWorkspace(workspace)
-		expectCondition(got, joczboxv1alpha1.ConditionPublished, metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishInProgress)
-		Expect(got.Status.Publish).NotTo(BeNil())
-		Expect(got.Status.Publish.Request).To(Equal("repo-a:task/x"))
-		Expect(got.Status.Publish.Phase).To(Equal(publishPhasePending))
-	})
+		reconcileOnce(reconciler, fetchWorkspace(workspace))
 
-	It("does not start a second job for the same request", func() {
-		runner := &publish.FakeRunner{Phase: publish.PhaseRunning}
-		reconciler := publishHarness(runner)
-		workspace := createWorkspace("publishing-running", publishing("repo-a:task/x"))
-		seedStatus(workspace)
+		Expect(writer.Execs).To(HaveLen(1))
+		Expect(writer.Execs[0].Sandbox).To(Equal(sandboxName))
+		Expect(writer.Deleted).To(ContainElement(sandboxName))
+		Expect(runner.Deleted).NotTo(BeEmpty())
 
-		reconcileOnce(reconciler, workspace)
-		reconcileOnce(reconciler, workspace)
-
-		Expect(runner.Created).To(BeEmpty())
-		got := fetchWorkspace(workspace)
-		expectCondition(got, joczboxv1alpha1.ConditionPublished, metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishInProgress)
-	})
-
-	It("records a successful publish and its PR URL", func() {
-		runner := &publish.FakeRunner{
-			Phase: publish.PhaseSucceeded,
-			ResultV: publish.Result{
-				Schema: publish.Schema, Repo: "repo-a", Branch: "task/x", Base: "main",
-				Outcome: publish.OutcomeSucceeded, Reason: publish.ReasonNone,
-				PRURL: "https://forgejo.example/compare/main...task/x", Commit: "deadbeef",
-			},
-		}
-		reconciler := publishHarness(runner)
-		workspace := createWorkspace("publishing-success", publishing("repo-a:task/x"))
-		seedStatus(workspace)
-
-		reconcileOnce(reconciler, workspace)
-
-		got := fetchWorkspace(workspace)
+		got = fetchWorkspace(workspace)
 		expectCondition(got, joczboxv1alpha1.ConditionPublished, metav1.ConditionTrue, joczboxv1alpha1.ReasonPublished)
-		Expect(got.Status.Publish).NotTo(BeNil())
 		Expect(got.Status.Publish.Phase).To(Equal(publishPhaseSucceeded))
-		Expect(got.Status.Publish.PRURL).To(Equal("https://forgejo.example/compare/main...task/x"))
+		Expect(got.Status.Publish.PRURL).To(Equal("https://forgejo.example/pr/3"))
 	})
 
-	It("treats a success without a PR URL as a failure", func() {
+	It("records a gate-Job refusal and deletes the sandbox without pushing", func() {
 		runner := &publish.FakeRunner{
-			Phase: publish.PhaseSucceeded,
-			ResultV: publish.Result{
-				Schema: publish.Schema, Outcome: publish.OutcomeSucceeded, Reason: publish.ReasonNone,
+			StatusFn: func(context.Context, string) (publish.Phase, error) {
+				return publish.PhaseSucceeded, nil
+			},
+			ResultFn: func(context.Context, string) (publish.Result, error) {
+				return publish.Result{
+					Schema: publish.Schema, Outcome: publish.OutcomeRefused,
+					Reason: publish.ReasonSecretInHistory, Message: "secret detected in branch history",
+				}, nil
 			},
 		}
-		reconciler := publishHarness(runner)
+		reconciler, writer := providerHarness(runner, nil)
+		workspace := createWorkspace("publishing-refused", publishing("repo-a:task/x"))
+		seedStatus(workspace)
+
+		reconcileOnce(reconciler, workspace)                 // sandbox
+		reconcileOnce(reconciler, fetchWorkspace(workspace)) // gate Job
+		reconcileOnce(reconciler, fetchWorkspace(workspace)) // result
+
+		Expect(writer.Execs).To(BeEmpty())
+		Expect(writer.Deleted).NotTo(BeEmpty())
+		got := fetchWorkspace(workspace)
+		expectCondition(got, joczboxv1alpha1.ConditionPublished, metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishRefused)
+		Expect(got.Status.Publish.Phase).To(Equal(publishPhaseRefused))
+	})
+
+	It("treats a push success without a PR URL as a failure", func() {
+		runner := &publish.FakeRunner{
+			StatusFn: func(context.Context, string) (publish.Phase, error) {
+				return publish.PhaseSucceeded, nil
+			},
+			ResultFn: func(context.Context, string) (publish.Result, error) {
+				return publish.Result{
+					Schema: publish.Schema, Outcome: publish.OutcomePrepared, Reason: publish.ReasonPrepared,
+				}, nil
+			},
+		}
+		noPR, err := json.Marshal(publish.Result{
+			Schema: publish.Schema, Outcome: publish.OutcomeSucceeded, Reason: publish.ReasonNone,
+		})
+		Expect(err).NotTo(HaveOccurred())
+		reconciler, _ := providerHarness(runner, func(context.Context, string, []string) (string, error) {
+			return string(noPR), nil
+		})
 		workspace := createWorkspace("publishing-no-pr", publishing("repo-a:task/x"))
 		seedStatus(workspace)
 
 		reconcileOnce(reconciler, workspace)
+		reconcileOnce(reconciler, fetchWorkspace(workspace))
+		reconcileOnce(reconciler, fetchWorkspace(workspace))
 
 		got := fetchWorkspace(workspace)
 		expectCondition(got, joczboxv1alpha1.ConditionPublished, metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishFailed)
 		Expect(got.Status.Publish.Phase).To(Equal(publishPhaseFailed))
 	})
 
-	It("records a refusal without pushing", func() {
-		runner := &publish.FakeRunner{
-			Phase: publish.PhaseFailed,
-			ResultV: publish.Result{
-				Schema: publish.Schema, Outcome: publish.OutcomeRefused, Reason: publish.ReasonSecretInHistory,
-				Message: "secret detected in branch history",
-			},
-		}
-		reconciler := publishHarness(runner)
-		workspace := createWorkspace("publishing-refused", publishing("repo-a:task/x"))
-		seedStatus(workspace)
-
-		reconcileOnce(reconciler, workspace)
-
-		got := fetchWorkspace(workspace)
-		expectCondition(got, joczboxv1alpha1.ConditionPublished, metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishRefused)
-		Expect(got.Status.Publish.Phase).To(Equal(publishPhaseRefused))
-	})
-
-	It("refuses the default branch before creating a job", func() {
+	It("refuses the default branch before creating a sandbox", func() {
 		runner := &publish.FakeRunner{}
 		reconciler := publishHarness(runner)
 		workspace := createWorkspace("publishing-default", publishing("repo-a:main"))
@@ -198,35 +224,6 @@ var _ = Describe("Workspace publishing (US2)", func() {
 		expectCondition(got, joczboxv1alpha1.ConditionPublished, metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishRefused)
 	})
 
-	It("finishes observing an in-flight request when the annotation changes", func() {
-		runner := &publish.FakeRunner{
-			Phase: publish.PhaseSucceeded,
-			ResultV: publish.Result{
-				Schema: publish.Schema, Outcome: publish.OutcomeSucceeded, Reason: publish.ReasonNone,
-				PRURL: "https://forgejo.example/pr/old", Commit: "abc123",
-			},
-		}
-		reconciler := publishHarness(runner)
-		workspace := createWorkspace("publishing-inflight", publishing("repo-a:task/new"))
-		seedStatus(workspace)
-
-		latest := fetchWorkspace(workspace)
-		started := metav1.NewTime(time.Now())
-		latest.Status.Publish = &joczboxv1alpha1.PublishStatus{
-			Request: "repo-a:task/old", Repo: "repo-a", Branch: "task/old", Base: "main",
-			Phase: publishPhasePending, JobName: "publishing-inflight-publish-old", StartedAt: &started,
-		}
-		Expect(k8sClient.Status().Update(ctx, latest)).To(Succeed())
-
-		reconcileOnce(reconciler, latest)
-
-		Expect(runner.Created).To(BeEmpty())
-		got := fetchWorkspace(workspace)
-		Expect(got.Status.Publish.Request).To(Equal("repo-a:task/old"))
-		Expect(got.Status.Publish.Phase).To(Equal(publishPhaseSucceeded))
-		Expect(got.Status.Publish.PRURL).To(Equal("https://forgejo.example/pr/old"))
-	})
-
 	It("does not retry a terminal request", func() {
 		runner := &publish.FakeRunner{}
 		reconciler := publishHarness(runner)
@@ -246,74 +243,5 @@ var _ = Describe("Workspace publishing (US2)", func() {
 		Expect(runner.Created).To(BeEmpty())
 		got := fetchWorkspace(workspace)
 		Expect(got.Status.Publish.PRURL).To(Equal("https://forgejo.example/pr/1"))
-	})
-})
-
-var _ = Describe("Workspace publishing through the provider sandbox (US3)", func() {
-	It("creates a provider sandbox, prepares a bundle, then pushes with the placeholder", func() {
-		writer := &gateway.FakeWriter{}
-		runner := &publish.FakeRunner{
-			StatusFn: func(context.Context, string) (publish.Phase, error) {
-				return publish.PhaseSucceeded, nil
-			},
-			ResultFn: func(context.Context, string) (publish.Result, error) {
-				return publish.Result{
-					Schema: publish.Schema, Repo: "repo-a", Branch: "task/x", Base: "main",
-					Outcome: publish.OutcomePrepared, Reason: publish.ReasonPrepared, Commit: "abc123",
-				}, nil
-			},
-		}
-		pushed, err := json.Marshal(publish.Result{
-			Schema: publish.Schema, Repo: "repo-a", Branch: "task/x", Base: "main",
-			Outcome: publish.OutcomeSucceeded, Reason: publish.ReasonNone,
-			PRURL: "https://forgejo.example/pr/3", Commit: "abc123", FilesChanged: 1,
-		})
-		Expect(err).NotTo(HaveOccurred())
-		writer.ExecFn = func(context.Context, string, []string) (string, error) {
-			return string(pushed), nil
-		}
-
-		reconciler := publishHarness(runner)
-		reconciler.PublishProvider = "joczbox-forgejo-push"
-		reconciler.UseWriter(writer)
-		Expect(k8sClient.Create(ctx, &corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{Name: DefaultPublishPolicyProfile, Namespace: testNamespace},
-			Data:       map[string]string{"policy.yaml": "version: 1\nfilesystem_policy:\n  include_workdir: true\n"},
-		})).To(Succeed())
-		DeferCleanup(func() {
-			_ = k8sClient.Delete(ctx, &corev1.ConfigMap{
-				ObjectMeta: metav1.ObjectMeta{Name: DefaultPublishPolicyProfile, Namespace: testNamespace},
-			})
-		})
-
-		workspace := createWorkspace("publishing-provider", publishing("repo-a:task/x"))
-		seedStatus(workspace)
-
-		reconcileOnce(reconciler, workspace)
-
-		Expect(writer.Created).To(HaveLen(1))
-		sandboxName := writer.Created[0].Name
-		Expect(len(sandboxName)).To(BeNumerically("<=", 19))
-		Expect(writer.Created[0].Spec.Providers).To(Equal([]string{"joczbox-forgejo-push"}))
-		Expect(writer.Created[0].Spec.Policy).NotTo(BeNil())
-		got := fetchWorkspace(workspace)
-		Expect(got.Status.Publish.SandboxName).To(Equal(sandboxName))
-
-		reconcileOnce(reconciler, got)
-		Expect(runner.Created).To(HaveLen(1))
-		Expect(runner.Created[0].PushSandbox).To(Equal(sandboxName))
-		Expect(runner.Created[0].PushSecret).To(BeEmpty())
-
-		reconcileOnce(reconciler, fetchWorkspace(workspace))
-
-		Expect(writer.Execs).To(HaveLen(1))
-		Expect(writer.Execs[0].Sandbox).To(Equal(sandboxName))
-		Expect(writer.Deleted).To(ContainElement(sandboxName))
-		Expect(runner.Deleted).NotTo(BeEmpty())
-
-		got = fetchWorkspace(workspace)
-		expectCondition(got, joczboxv1alpha1.ConditionPublished, metav1.ConditionTrue, joczboxv1alpha1.ReasonPublished)
-		Expect(got.Status.Publish.Phase).To(Equal(publishPhaseSucceeded))
-		Expect(got.Status.Publish.PRURL).To(Equal("https://forgejo.example/pr/3"))
 	})
 })

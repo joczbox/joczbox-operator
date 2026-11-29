@@ -112,11 +112,7 @@ func TestEnsureRuntimePasswordCompletesMissingKey(t *testing.T) {
 
 func TestBuildEnvironment(t *testing.T) {
 	scheme := writeScheme(t)
-	github := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: DefaultGitHubSecret, Namespace: "joczbox"},
-		Data:       map[string][]byte{keyGitHubToken: []byte("gh-token")},
-	}
-	writer := fake.NewClientBuilder().WithScheme(scheme).WithObjects(github).Build()
+	writer := fake.NewClientBuilder().WithScheme(scheme).Build()
 	reconciler := NewWorkspaceReconciler(writer, scheme)
 
 	environment, err := reconciler.buildEnvironment(context.Background(), testWorkspace(),
@@ -124,22 +120,14 @@ func TestBuildEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildEnvironment: %v", err)
 	}
-	if environment[keyGitHubToken] != "gh-token" {
-		t.Fatal("GitHub token missing")
+	if _, ok := environment["GH_TOKEN"]; ok {
+		t.Fatal("the workspace must not receive a GitHub token")
 	}
 	if environment[keyPairURL] != "https://default--acme--svc.example/" || environment[keyWebOrigin] == "" {
 		t.Fatalf("pair URL or web origin missing: %v", environment)
 	}
 	if environment[keyServerPassword] == "" {
 		t.Fatal("runtime password missing")
-	}
-	for key, value := range environment {
-		if key == keyServerPassword || key == keyGitHubToken {
-			continue
-		}
-		if strings.Contains(value, "gh-token") {
-			t.Fatalf("credential leaked into %s", key)
-		}
 	}
 }
 
@@ -213,7 +201,7 @@ func TestBuildEnvironmentDoesNotInjectForgejoToken(t *testing.T) {
 	}
 }
 
-func TestBuildEnvironmentWithoutGitHubSecret(t *testing.T) {
+func TestBuildEnvironmentWithoutCredentials(t *testing.T) {
 	scheme := writeScheme(t)
 	writer := fake.NewClientBuilder().WithScheme(scheme).Build()
 	reconciler := NewWorkspaceReconciler(writer, scheme)
@@ -222,8 +210,11 @@ func TestBuildEnvironmentWithoutGitHubSecret(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildEnvironment: %v", err)
 	}
-	if _, ok := environment[keyGitHubToken]; ok {
+	if _, ok := environment["GH_TOKEN"]; ok {
 		t.Fatal("a missing GitHub secret must not produce a token entry")
+	}
+	if _, ok := environment["FORGEJO_TOKEN"]; ok {
+		t.Fatal("a workspace must not receive a Forgejo token")
 	}
 	if _, ok := environment[keyPairURL]; ok {
 		t.Fatal("an empty pair URL must not produce an entry")
@@ -272,49 +263,13 @@ func TestEnsureImagePullRejectsForeignRoleRef(t *testing.T) {
 	}
 }
 
-func TestBuildEnvironmentTrimsCredentialValues(t *testing.T) {
-	scheme := writeScheme(t)
-	github := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: DefaultGitHubSecret, Namespace: "joczbox"},
-		Data:       map[string][]byte{keyGitHubToken: []byte("gh-token\n")},
+func TestNormalizeCredential(t *testing.T) {
+	if got, err := normalizeCredential("joczbox/secret", "KEY", "  value\n"); err != nil || got != "value" {
+		t.Fatalf("normalize = %q, %v; want value", got, err)
 	}
-	runtime := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: DefaultRuntimeSecret, Namespace: "joczbox"},
-		Data:       map[string][]byte{keyServerPassword: []byte("pw\n")},
-	}
-	writer := fake.NewClientBuilder().WithScheme(scheme).WithObjects(github, runtime).Build()
-	reconciler := NewWorkspaceReconciler(writer, scheme)
-
-	environment, err := reconciler.buildEnvironment(context.Background(), testWorkspace(), "", "")
-	if err != nil {
-		t.Fatalf("buildEnvironment: %v", err)
-	}
-	if environment[keyGitHubToken] != "gh-token" {
-		t.Fatalf("token = %q, want the trailing newline trimmed", environment[keyGitHubToken])
-	}
-	if environment[keyServerPassword] != "pw" {
-		t.Fatalf("password = %q, want the trailing newline trimmed", environment[keyServerPassword])
-	}
-}
-
-func TestBuildEnvironmentRejectsMultiLineCredential(t *testing.T) {
-	scheme := writeScheme(t)
-	github := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: DefaultGitHubSecret, Namespace: "joczbox"},
-		Data:       map[string][]byte{keyGitHubToken: []byte("gh\n-token")},
-	}
-	writer := fake.NewClientBuilder().WithScheme(scheme).WithObjects(github).Build()
-	reconciler := NewWorkspaceReconciler(writer, scheme)
-
-	_, err := reconciler.buildEnvironment(context.Background(), testWorkspace(), "", "")
-	if err == nil {
-		t.Fatal("expected a validation error for a multi-line token")
-	}
-	conditionErr, ok := AsConditionError(err)
-	if !ok || conditionErr.ConditionReason() != joczboxv1alpha1.ReasonValidationFailed {
-		t.Fatalf("reason = %v, want ValidationFailed", err)
-	}
-	if strings.Contains(err.Error(), "gh\n-token") {
+	if _, err := normalizeCredential("joczbox/secret", "KEY", "line1\nline2"); err == nil {
+		t.Fatal("a multi-line credential must be rejected")
+	} else if strings.Contains(err.Error(), "line1") {
 		t.Fatal("the error leaked the value")
 	}
 }

@@ -144,7 +144,7 @@ The manager needs three things to reach the platform:
 | `--default-image` | `$JOCZBOX_DEFAULT_IMAGE` | Image used when the spec declares neither a digest nor a stream |
 | `--provider` | `$JOCZBOX_PROVIDERS` | Gateway credential provider attached to every sandbox, in addition to `spec.providers` (repeatable; the environment form is comma-separated). Attachment is what gives the sandbox placeholders instead of the real credential |
 | `--job-image` | `$JOCZBOX_JOB_IMAGE` | Seed/publish Job image (pinned by digest). Empty reports `Seeded=False` / `PublishFailed` rather than starting an unrunnable Job |
-| `--publish-provider` | `$JOCZBOX_PUBLISH_PROVIDER` | Provider attached to the short-lived publish sandbox (e.g. `joczbox-forgejo-push`). Empty keeps the push credential in the Job |
+| `--publish-provider` | `$JOCZBOX_PUBLISH_PROVIDER` | Provider attached to the short-lived publish sandbox (e.g. `joczbox-forgejo-push`). Required; publishing fails closed when empty |
 | `--publish-policy-profile` | `$JOCZBOX_PUBLISH_POLICY_PROFILE` | ConfigMap for the publish sandbox; default `joczbox-publish-policy` and it must omit the L4 `forgejo` rule |
 | `--publish-sandbox-image` | `$JOCZBOX_PUBLISH_IMAGE` | Publish sandbox image; empty uses `--job-image` |
 | `--resync` | `60s` | Periodic requeue for remote state |
@@ -220,9 +220,10 @@ declared forge and opens the pull request through the Forgejo API. The result is
 in `status.publish` (`phase`, `prURL`, `message`); `Published=True` names the PR.
 A terminal result is final for that annotation value.
 
-The write token is never injected into the workspace. The publish Job reads
-`joczbox-forgejo` host-side; the seed Job reads only
-`joczbox-operator-oidc`. Apply `config/bootstrap/publish-rbac.yaml` once.
+The write token is never injected into the workspace or the gate Job. The seed
+Job reads `joczbox-forgejo-ro` and `joczbox-operator-oidc`; the gate Job reads
+only `joczbox-operator-oidc`. The write token is the gateway provider
+credential. Apply `config/bootstrap/publish-rbac.yaml` once.
 
 Stage 3 moves the push credential into the gateway. With
 `--publish-provider=joczbox-forgejo-push` the operator creates a short-lived

@@ -86,5 +86,5 @@ error connecting to api.github.com
 resolve.
 
 **Done looks like.** `gh auth status` inside a sandbox succeeds with a valid
-`GH_TOKEN`, and `git ls-remote https://github.com/...` resolves.
+no workspace credential is injected, and `git ls-remote https://github.com/...` would resolve.
 

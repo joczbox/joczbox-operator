@@ -195,39 +195,6 @@ func TestLoadPolicyProfile(t *testing.T) {
 	})
 }
 
-func TestCredentialsWarning(t *testing.T) {
-	reconciler, _ := unitReconciler(t,
-		&corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: "with-token", Namespace: "joczbox"},
-			Data:       map[string][]byte{keyGitHubToken: []byte("token")},
-		},
-		&corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: "without-token", Namespace: "joczbox"},
-			Data:       map[string][]byte{"OTHER": []byte("x")},
-		},
-	)
-
-	workspace := testWorkspace()
-	if warning := reconciler.credentialsWarning(context.Background(), workspace); warning != "" {
-		t.Fatalf("an unreferenced Secret produced a warning: %q", warning)
-	}
-
-	workspace.Spec.Secrets.GitHub = "missing"
-	if warning := reconciler.credentialsWarning(context.Background(), workspace); warning == "" {
-		t.Fatal("a missing referenced Secret must warn")
-	}
-
-	workspace.Spec.Secrets.GitHub = "without-token"
-	if warning := reconciler.credentialsWarning(context.Background(), workspace); warning == "" {
-		t.Fatal("a Secret without the token key must warn")
-	}
-
-	workspace.Spec.Secrets.GitHub = "with-token"
-	if warning := reconciler.credentialsWarning(context.Background(), workspace); warning != "" {
-		t.Fatalf("a complete Secret warned: %q", warning)
-	}
-}
-
 func TestReportBlocked(t *testing.T) {
 	t.Run("validation waits for a new generation", func(t *testing.T) {
 		workspace := testWorkspace()

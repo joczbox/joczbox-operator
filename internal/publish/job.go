@@ -31,8 +31,6 @@ import (
 const (
 	// DefaultServiceAccount runs the publish Job.
 	DefaultServiceAccount = "joczbox-publish"
-	// DefaultPushSecret holds the Forgejo write credential (key FORGEJO_TOKEN).
-	DefaultPushSecret = "joczbox-forgejo"
 	// DefaultOIDCSecret supplies the operator's client credentials so the Job
 	// can mint an OpenShell CLI token and download through the gateway.
 	DefaultOIDCSecret = "joczbox-operator-oidc"
@@ -58,14 +56,11 @@ const (
 // BuildJob renders the publish Job for a workspace. It returns an error rather
 // than a partial Job when the inputs a push needs are missing.
 func BuildJob(workspace *joczboxv1alpha1.Workspace, spec JobSpec) (*batchv1.Job, error) {
-	if spec.Name == "" || spec.Repo == "" || spec.Branch == "" || spec.Image == "" {
-		return nil, fmt.Errorf("publish job spec is incomplete: name, repo, branch and image are required")
+	if spec.Name == "" || spec.Repo == "" || spec.Branch == "" || spec.Image == "" || spec.PushSandbox == "" {
+		return nil, fmt.Errorf("publish job spec is incomplete: name, repo, branch, image and push sandbox are required")
 	}
 	if spec.ServiceAccount == "" {
 		spec.ServiceAccount = DefaultServiceAccount
-	}
-	if spec.PushSandbox == "" && spec.PushSecret == "" {
-		spec.PushSecret = DefaultPushSecret
 	}
 	if spec.OIDCSecret == "" {
 		spec.OIDCSecret = DefaultOIDCSecret
@@ -118,27 +113,12 @@ func BuildJob(workspace *joczboxv1alpha1.Workspace, spec JobSpec) (*batchv1.Job,
 		{Name: "FORGE_API_URL", Value: spec.ForgeAPIURL},
 		{Name: "RESULT_PATH", Value: spec.ResultPath},
 	}
-	if spec.PushSandbox != "" {
-		// The push runs in the provider sandbox; the Job never sees the
-		// credential and only uploads a validated bundle.
-		env = append(env,
-			corev1.EnvVar{Name: "PUSH_SANDBOX", Value: spec.PushSandbox},
-			corev1.EnvVar{Name: "PUSH_TOKEN_SOURCE", Value: "provider"},
-		)
-	} else {
-		env = append(env,
-			corev1.EnvVar{Name: "PUSH_TOKEN_SOURCE", Value: "secret"},
-			corev1.EnvVar{
-				Name: "PUSH_TOKEN",
-				ValueFrom: &corev1.EnvVarSource{
-					SecretKeyRef: &corev1.SecretKeySelector{
-						LocalObjectReference: corev1.LocalObjectReference{Name: spec.PushSecret},
-						Key:                  "FORGEJO_TOKEN",
-					},
-				},
-			},
-		)
-	}
+	// The gate Job never sees the write credential: it uploads a validated
+	// bundle to the provider sandbox and the operator executes the push there.
+	env = append(env,
+		corev1.EnvVar{Name: "PUSH_SANDBOX", Value: spec.PushSandbox},
+		corev1.EnvVar{Name: "PUSH_TOKEN_SOURCE", Value: "provider"},
+	)
 	env = append(env, oidcEnvironment(spec.OIDCSecret)...)
 
 	backoff := spec.BackoffLimit

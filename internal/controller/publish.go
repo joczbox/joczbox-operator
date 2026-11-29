@@ -20,12 +20,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
 	"github.com/joczbox/joczbox-operator/internal/gateway"
@@ -92,109 +90,11 @@ func (r *WorkspaceReconciler) reconcilePublish(ctx context.Context, workspace *j
 		return
 	}
 
-	if r.PublishProvider != "" {
-		r.reconcileProviderPublish(ctx, workspace, sandbox.Name, record, generation, value, repo, branch, base)
+	if r.PublishProvider == "" {
+		r.recordPublishFailure(workspace, value, "no publish provider is configured (--publish-provider)", generation)
 		return
 	}
-
-	if current := workspace.Status.Publish; current != nil && current.Request != value &&
-		(current.Phase == publishPhasePending || current.Phase == publishPhaseRunning) {
-		// Finish observing the in-flight request before refusing the new one;
-		// otherwise its Job is never read and the record stays Pending forever.
-		if runner := r.publishRunner(workspace); runner != nil && current.JobName != "" {
-			if phase, err := runner.Status(ctx, current.JobName); err == nil &&
-				(phase == publish.PhaseSucceeded || phase == publish.PhaseFailed) {
-				r.applyPublishResult(ctx, workspace, runner, current.JobName, current.Request,
-					current.Repo, current.Branch, current.Base, generation)
-				return
-			}
-		}
-		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionPublished,
-			metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishInProgress,
-			fmt.Sprintf("publish request %q is still in flight; wait for it before requesting %q", current.Request, value),
-			generation)
-		return
-	}
-
-	runner := r.publishRunner(workspace)
-	if runner == nil {
-		r.recordPublishFailure(workspace, value, "the publish runner is not configured (writes disabled)", generation)
-		return
-	}
-	if strings.TrimSpace(r.JobImage) == "" {
-		r.recordPublishFailure(workspace, value, "no publish image is configured (--job-image)", generation)
-		return
-	}
-
-	jobName := publishJobName(workspace, value)
-	phase, err := runner.Status(ctx, jobName)
-	if errors.Is(err, publish.ErrNotFound) {
-		spec := publish.JobSpec{
-			Name:            jobName,
-			Repo:            repo,
-			Branch:          branch,
-			Base:            base,
-			Org:             workspace.Spec.Org,
-			Owner:           seedOwner(workspace),
-			Sandbox:         sandbox.Name,
-			Workspace:       workspace.Name,
-			Image:           r.JobImage,
-			PushSecret:      publishPushSecret(workspace),
-			GatewayName:     record.Name,
-			GatewayEndpoint: record.Endpoint,
-			ForgeURL:        forgeURL(workspace),
-			ForgeAPIURL:     publish.APIURL(forgeURL(workspace)),
-			RequestHash:     publishRequestHash(value)[:16],
-		}
-		if _, err := runner.Create(ctx, spec); err != nil {
-			r.recordPublishFailure(workspace, value, fmt.Sprintf("create publish job %s: %v", jobName, err), generation)
-			return
-		}
-		now := metav1.Now()
-		workspace.Status.Publish = &joczboxv1alpha1.PublishStatus{
-			Request:   value,
-			Repo:      repo,
-			Branch:    branch,
-			Base:      base,
-			Phase:     publishPhasePending,
-			JobName:   jobName,
-			StartedAt: &now,
-		}
-		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionPublished,
-			metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishInProgress,
-			fmt.Sprintf("publish job %s started", jobName), generation)
-		logf.FromContext(ctx).Info("publish job created", "job", jobName, "repo", repo, "branch", branch)
-		return
-	}
-	if err != nil {
-		r.recordPublishFailure(workspace, value, fmt.Sprintf("read publish job %s: %v", jobName, err), generation)
-		return
-	}
-
-	switch phase {
-	case publish.PhaseSucceeded, publish.PhaseFailed:
-		r.applyPublishResult(ctx, workspace, runner, jobName, value, repo, branch, base, generation)
-	case publish.PhaseRunning:
-		r.recordPublishProgress(workspace, value, repo, branch, base, jobName, publishPhaseRunning, generation)
-	default:
-		r.recordPublishProgress(workspace, value, repo, branch, base, jobName, publishPhasePending, generation)
-	}
-}
-
-// applyPublishResult trusts a result only when it names a PR URL. A succeeded
-// Job without one is a failed publish, never a success.
-func (r *WorkspaceReconciler) applyPublishResult(ctx context.Context, workspace *joczboxv1alpha1.Workspace, runner publish.Runner, jobName, value, repo, branch, base string, generation int64) {
-	result, err := runner.Result(ctx, jobName)
-	if err != nil {
-		r.applyPublishOutcome(workspace, value, repo, branch, base, publish.Result{
-			Schema:  publish.Schema,
-			Outcome: publish.OutcomeFailed,
-			Reason:  publish.ReasonDownloadFailed,
-			Message: "publish job finished without a readable result: " + err.Error(),
-		}, generation)
-		return
-	}
-	r.applyPublishOutcome(workspace, value, repo, branch, base, result, generation)
+	r.reconcileProviderPublish(ctx, workspace, sandbox.Name, record, generation, value, repo, branch, base)
 }
 
 // applyPublishOutcome records a result from either a Job or a provider
@@ -232,24 +132,6 @@ func (r *WorkspaceReconciler) applyPublishOutcome(workspace *joczboxv1alpha1.Wor
 			metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishFailed, status.Message, generation)
 		observePublish("failed", publishElapsed(status))
 	}
-}
-
-// recordPublishProgress reports a Job that has not finished.
-func (r *WorkspaceReconciler) recordPublishProgress(workspace *joczboxv1alpha1.Workspace, value, repo, branch, base, jobName, phase string, generation int64) {
-	status := workspace.Status.Publish
-	if status == nil || status.Request != value {
-		now := metav1.Now()
-		status = &joczboxv1alpha1.PublishStatus{Request: value, StartedAt: &now}
-	}
-	status.Repo = repo
-	status.Branch = branch
-	status.Base = base
-	status.JobName = jobName
-	status.Phase = phase
-	workspace.Status.Publish = status
-	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionPublished,
-		metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishInProgress,
-		fmt.Sprintf("publish job %s is %s", jobName, strings.ToLower(phase)), generation)
 }
 
 // recordPublishRefusal records an invalid request without creating a Job.
@@ -312,15 +194,6 @@ func forgeURL(workspace *joczboxv1alpha1.Workspace) string {
 		return forge
 	}
 	return publish.DefaultForgeURL
-}
-
-// publishPushSecret lets a workspace name its Forgejo Secret; the operator
-// passes the name to the Job only. The value never enters the workspace.
-func publishPushSecret(workspace *joczboxv1alpha1.Workspace) string {
-	if name := strings.TrimSpace(workspace.Spec.Secrets.Forgejo); name != "" {
-		return name
-	}
-	return publish.DefaultPushSecret
 }
 
 func publishElapsed(status *joczboxv1alpha1.PublishStatus) float64 {

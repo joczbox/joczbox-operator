@@ -44,7 +44,7 @@ func TestPublishJobsReadOnlyTheirCredentials(t *testing.T) {
 	documents := loadRBAC(t)
 	want := map[string][]string{
 		"joczbox-seed":    {"joczbox-forgejo-ro", "joczbox-operator-oidc"},
-		"joczbox-publish": {"joczbox-forgejo", "joczbox-operator-oidc"},
+		"joczbox-publish": {"joczbox-operator-oidc"},
 	}
 	for _, document := range documents {
 		if document.Kind != "Role" {

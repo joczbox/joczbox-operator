@@ -144,24 +144,6 @@ func (r *WorkspaceReconciler) loadPolicyConfigMap(ctx context.Context, namespace
 	return policy, nil
 }
 
-// credentialsWarning reports a referenced-but-missing credential without
-// blocking the create: a workspace can run without a GitHub token.
-func (r *WorkspaceReconciler) credentialsWarning(ctx context.Context, workspace *joczboxv1alpha1.Workspace) string {
-	name := strings.TrimSpace(workspace.Spec.Secrets.GitHub)
-	if name == "" {
-		return ""
-	}
-	secret := &corev1.Secret{}
-	if err := r.Get(ctx, types.NamespacedName{Namespace: workspace.Namespace, Name: name}, secret); err != nil {
-		return fmt.Sprintf("credential Secret %s/%s is not readable; the sandbox will start without %s",
-			workspace.Namespace, name, keyGitHubToken)
-	}
-	if len(strings.TrimSpace(string(secret.Data[keyGitHubToken]))) == 0 {
-		return fmt.Sprintf("credential Secret %s/%s has no %s key", workspace.Namespace, name, keyGitHubToken)
-	}
-	return ""
-}
-
 // createSandbox performs the whole create: image, pull grant, policy, values and
 // the create call itself. It is only reached when the workspace has no pin and
 // no sandbox exists, so the name is the resource name.

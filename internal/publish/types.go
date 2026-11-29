@@ -58,13 +58,9 @@ type JobSpec struct {
 	Image string
 	// ServiceAccount runs the Job; it may read PushSecret and the OIDC Secret.
 	ServiceAccount string
-	// PushSecret is the Secret holding the write credential (key FORGEJO_TOKEN).
-	// It is empty when PushSandbox is set: the sandbox holds the provider
-	// placeholder and the Job only prepares the bundle.
-	PushSecret string
-	// PushSandbox names the short-lived provider sandbox. When set, the Job
+	// PushSandbox names the short-lived provider sandbox. The gate Job
 	// validates the branch, uploads a bundle and stops; the operator executes
-	// the push inside the sandbox.
+	// the push inside the sandbox with the provider placeholder.
 	PushSandbox string
 	// OIDCSecret holds the operator client credentials the Job uses to mint a
 	// gateway CLI token for `openshell sandbox download`.
