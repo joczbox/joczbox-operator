@@ -138,6 +138,8 @@ ref, and `images/publish/test/push-test.sh` pins it.
 
 | Artifact | Reference |
 |---|---|
+| Operator commit | `78bab39` on `003-workspace-seed-and-publish` |
+| Image commit | `1c2d62e` on `joczbox-image` `main` |
 | Operator image | `registry.example.com/joczbox/joczbox-operator@sha256:ac8ff96c4e480557ea26f58ad8808ce8a50813aa5e8ce6285f0befb2c11d4842` |
 | Publish image | `registry.example.com/joczbox/joczbox-publish@sha256:584e3f40c41d1b6bcfc08a57ab20f1e30b59607de24fb3b6c85dc399ceff5c23` (`JOCZBOX_JOB_IMAGE`) |
 | Provider | `joczbox-forgejo-push` (type `joczbox-forgejo-push`, credential key `FORGEJO_TOKEN`) |
