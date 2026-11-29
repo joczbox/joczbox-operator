@@ -165,7 +165,7 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 - [X] T059 Amend FR-004/SC-001 for the one-time UI registration fallback and FR-013/SC-005/SC-006 for the seeded-snapshot read model.
 - [X] T060 Rewrite `spec.md`, `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/` and this ledger to the Forgejo/provider design.
 - [X] T061 Merge `003-workspace-seed-and-publish` into `main` locally and run `make test`/`make lint` on `main`.
-- [ ] T062 Push `main` to the operator remote and `joczbox-image` `main` to gogs. The operator push is blocked on a refreshed GitHub token; the image push is attempted separately.
+- [ ] T062 Push `main` to the operator remote and `joczbox-image` `main` to gogs. Both remotes currently require credentials: the GitHub token is invalid and gogs prompts for a username. The local `main` merges are complete and green.
 
 ## Phase 6: Polish and cross-cutting
 

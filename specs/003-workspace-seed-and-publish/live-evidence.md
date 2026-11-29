@@ -190,7 +190,7 @@ deleted afterwards (sandbox and PVC removed).
 
 | Artifact | Reference |
 |---|---|
-| Operator commit | `3cdfb91` on `003-workspace-seed-and-publish` |
+| Operator commit | `0465271` on `main` (fast-forward merge of `003-workspace-seed-and-publish`) |
 | Image commit | `fb34b67` on `joczbox-image` `main` |
 | Operator image | `registry.example.com/joczbox/joczbox-operator@sha256:567eff880127bf762fd8f410ae924a40a3db9b6e6800d208d943ebe36eb07456` |
 | Publish image | `registry.example.com/joczbox/joczbox-publish@sha256:228d1f024e97d7da93ae0e7dde8f7f10dbc4525d67247af922b4c9042bbf7d63` (`JOCZBOX_JOB_IMAGE`, pinned in the write-mode overlay) |
