@@ -146,12 +146,23 @@ func (r *WorkspaceReconciler) applySeedResult(workspace *joczboxv1alpha1.Workspa
 	}
 	failed := make([]string, 0)
 	for _, repo := range result.Repos {
+		// Record the revision the spec asked for, not only the commit that was
+		// materialised. PlanSeed compares the two; omitting the request makes a
+		// successful seed look stale on the next reconcile.
+		requested := repo.Revision
+		for _, declared := range workspace.Spec.Seed.Repos {
+			if declared.Name == repo.Name {
+				requested = declared.Revision
+				break
+			}
+		}
 		record.Repos = append(record.Repos, joczboxv1alpha1.SeedRepoStatus{
-			Name:          repo.Name,
-			Revision:      repo.Revision,
-			DefaultBranch: repo.DefaultBranch,
-			Result:        repo.Result,
-			Message:       repo.Message,
+			Name:              repo.Name,
+			RequestedRevision: requested,
+			Revision:          repo.Revision,
+			DefaultBranch:     repo.DefaultBranch,
+			Result:            repo.Result,
+			Message:           repo.Message,
 		})
 		if repo.Result == seed.RepoFailed {
 			failed = append(failed, repo.Name)

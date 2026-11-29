@@ -116,6 +116,7 @@ var _ = Describe("Workspace seeding (US1)", func() {
 		Expect(got.Status.Seed).NotTo(BeNil())
 		Expect(got.Status.Seed.LayoutHash).NotTo(BeEmpty())
 		Expect(got.Status.Seed.Repos).To(HaveLen(1))
+		Expect(got.Status.Seed.Repos[0].RequestedRevision).To(Equal("main"))
 		Expect(got.Status.Seed.Repos[0].Revision).To(Equal("a982bf9"))
 		Expect(got.Status.Seed.Repos[0].DefaultBranch).To(Equal("main"))
 	})
