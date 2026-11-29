@@ -190,10 +190,10 @@ deleted afterwards (sandbox and PVC removed).
 
 | Artifact | Reference |
 |---|---|
-| Operator commit | `6f38df3` on `003-workspace-seed-and-publish` |
-| Image commit | `d9346a5` on `joczbox-image` `main` |
-| Operator image | `registry.example.com/joczbox/joczbox-operator@sha256:3f99c336131788788b724ed01265830339f2d950212acb0897609bea79cb0c75` |
-| Publish image | `registry.example.com/joczbox/joczbox-publish@sha256:5b11bef67e32d44f3b544d960322914782e439b9d6ef5fab9d9f2cf3b2f3ffee` (`JOCZBOX_JOB_IMAGE`) |
+| Operator commit | `3cdfb91` on `003-workspace-seed-and-publish` |
+| Image commit | `fb34b67` on `joczbox-image` `main` |
+| Operator image | `registry.example.com/joczbox/joczbox-operator@sha256:567eff880127bf762fd8f410ae924a40a3db9b6e6800d208d943ebe36eb07456` |
+| Publish image | `registry.example.com/joczbox/joczbox-publish@sha256:228d1f024e97d7da93ae0e7dde8f7f10dbc4525d67247af922b4c9042bbf7d63` (`JOCZBOX_JOB_IMAGE`, pinned in the write-mode overlay) |
 | Provider | `joczbox-forgejo-push` (type `joczbox-forgejo-push`, credential key `FORGEJO_TOKEN`) |
 | Publish policy | ConfigMap `joczbox-publish-policy`, key `policy.yaml` |
 | Gate policy | `config/bootstrap/policy-publish.yaml` (no L4 `forgejo` rule) |
@@ -202,9 +202,34 @@ The operator GitHub remote push is blocked: the token in
 `.opencode/tmp/gh.env` is rejected (`gh auth status` reports it invalid), so the
 commits are local. Refresh the token and push `003-workspace-seed-and-publish`.
 
+## Final verification — post-merge-readiness
+
+After removing the raw `GH_TOKEN`, making the provider the only publish path,
+hardening the seed token and pinning the deployment config, a fresh `example-workspace`
+workspace was run again:
+
+```
+Seeded=True  (requestedRevision=main, revision=f6af785)
+repo=present agents=present opencode=present
+workspace credentials: gh_token=0 forgejo_token=0
+publish agent/example-workspace-final: Succeeded
+sandboxName=publish-sandbox-1
+PR: https://forgejo.example.com/forgejo/example-repo/pulls/5
+commit: 8725e84b705dec5807024ce3d07b548f6aca6946
+```
+
+The gate Job carried `PUSH_SANDBOX` and no `PUSH_TOKEN`; the publish service
+account reads only the OIDC Secret; the seed Job read `joczbox-forgejo-ro` and
+passed it through `GIT_CONFIG_*`, not argv. The workspace was deleted after the
+test.
+
+`legacy-workspace` still contains the pre-change `GH_TOKEN` from its original create; it is
+a legacy exception. New workspaces contain no forge credential. Recreating
+`legacy-workspace` would remove it but destroys its PVC.
+
 ## Remaining
 
-`T029` and `T053` are complete: the operator seed Job and the fresh-workspace
-publish both ran live. The only outstanding item is the GitHub branch push: the
-token in `.opencode/tmp/gh.env` is rejected by GitHub, so the commits remain
-local.
+`T029`, `T053` and `T055`–`T061` are complete. The only outstanding item is
+`T062`, the branch push: the token in `.opencode/tmp/gh.env` is rejected by
+GitHub, so the operator commits remain local. The `joczbox-image` `main` commits
+also need pushing to its gogs remote.

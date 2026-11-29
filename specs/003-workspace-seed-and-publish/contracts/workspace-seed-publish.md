@@ -13,6 +13,8 @@ spec:
   seed:
     type: object
     properties:
+      forgeURL: {type: string, maxLength: 256, pattern: '^https://[^/]+(/[^/]+)*$'}
+      owner:    {type: string, maxLength: 128, pattern: '^[A-Za-z0-9._-]+$'}
       repos:
         type: array
         maxItems: 10
@@ -58,6 +60,7 @@ status:
       base: {type: string}
       phase: {type: string, enum: [Pending, Running, Succeeded, Refused, Failed]}
       jobName: {type: string}
+      sandboxName: {type: string}
       prURL: {type: string}
       startedAt: {type: string, format: date-time}
       finishedAt: {type: string, format: date-time}
@@ -92,13 +95,13 @@ Created by the operator in the project namespace, labelled
 | Property | Contract |
 |---|---|
 | Image | A publish image carrying `openshell`, `git`, `curl`, `jq`; `pre-commit` is used when the repository configures it and the image provides it (pinned by digest in the overlay) |
-| Service account | `joczbox-publish`, minimal: read `joczbox-forgejo` and the operator OIDC Secret, no other permissions |
-| Environment | `REPO`, `BRANCH`, `BASE`, `ORG`, `OWNER`, `SANDBOX`, `WORKSPACE`, `GATEWAY_NAME`, `GATEWAY_ENDPOINT`, `FORGE_URL`, `FORGE_API_URL`, `RESULT_PATH`; `PUSH_TOKEN` from the `joczbox-forgejo` Secret; `OIDC_*` from `joczbox-operator-oidc` |
-| Network | Egress to the Forgejo host and to the gateway; no ingress |
+| Service account | `joczbox-publish`, minimal: read the operator OIDC Secret only; the write token is the gateway provider credential |
+| Environment | `REPO`, `BRANCH`, `BASE`, `ORG`, `OWNER`, `SANDBOX`, `WORKSPACE`, `PUSH_SANDBOX`, `PUSH_TOKEN_SOURCE=provider`, `GATEWAY_NAME`, `GATEWAY_ENDPOINT`, `FORGE_URL`, `FORGE_API_URL`, `RESULT_PATH`; `OIDC_*` from `joczbox-operator-oidc`. No `PUSH_TOKEN` |
+| Network | Egress to the gateway; the push sandbox has Forgejo egress through the provider; no ingress |
 | Deadline | `activeDeadlineSeconds` 600; `backoffLimit: 0` (a failed publish is reported, not retried invisibly) |
 | Result | `RESULT_PATH` JSON conforming to §4, also written to the container termination message (the operator reads the message; the file is for debugging); exit 0 only for `outcome: succeeded` |
 | Gateway auth | The Job mints an OpenShell CLI token from `joczbox-operator-oidc` and writes the CLI metadata record, so `openshell sandbox download` needs no interactive login |
-| Provider mode | With `PUSH_SANDBOX` set, the Job receives no `PUSH_TOKEN`: it validates the branch, creates a git bundle, uploads it plus `publish.env` to `/sandbox/publish`, and writes `outcome: prepared` |
+| Provider mode (only mode) | The Job validates the branch, creates a git bundle, uploads it plus `publish.env` to `/sandbox/publish` in `PUSH_SANDBOX`, and writes `outcome: prepared`. The operator executes `push.sh` in the sandbox. |
 | Cleanup | Owner reference to the Workspace; `ttlSecondsAfterFinished` 3600 |
 
 The Job MUST NOT receive the workspace PVC, MUST NOT run in the sandbox, and
@@ -175,7 +178,7 @@ Created by the operator when `spec.seed.repos` differs from the recorded
 | Image | The publish image (same toolchain) |
 | Service account | `joczbox-seed`: read the operator OIDC Secret and the optional read-only `joczbox-forgejo-ro` Secret; repositories are cloned read-only from the declared forge |
 | Environment | `ORG`, `SANDBOX`, `WORKSPACE`, `REPOS` (JSON array of `{name, revision, url, dest}`), `GATEWAY_NAME`, `GATEWAY_ENDPOINT`, `RESULT_PATH`; `OIDC_*` from `joczbox-operator-oidc`; `FORGEJO_TOKEN` from `joczbox-forgejo-ro` when present (sent as `Authorization: token`) |
-| Behaviour | For each repo: clone `url` (the forge-neutral `<forgeURL>/<owner>/<repo>.git`) at the revision and upload to `/sandbox/src/<host>/<org>/<repo>`; write the layout (AGENTS.md, `opencode.json`, worktrees) once; write a result per repo |
+| Behaviour | For each repo: clone `url` (the forge-neutral `<forgeURL>/<owner>/<repo>.git`) at the revision with `Authorization: token` passed via `GIT_CONFIG_*`, and upload with `--no-git-ignore` to the parent of `/sandbox/src/<host>/<org>/<repo>` so `.git` and the directory name are preserved; write the layout and a result per repo |
 | Result | `joczbox.seed/v1`: `{schema, layoutHash, repos: [{name, revision, result, message}], finishedAt}`, written to `RESULT_PATH` and to the container termination message (the operator reads the message) |
 | Deadline | `activeDeadlineSeconds` 600; `backoffLimit: 1` (a transient registry/forge error may retry once) |
 

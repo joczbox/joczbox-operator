@@ -55,7 +55,7 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 - [X] T009 [P] Unit tests for T006–T008 in `internal/controller/validation_test.go` (table-driven, every branch).
 - [X] T010 Define the Job-runner abstraction (`internal/publish/runner.go`) and a fake for tests.
 - [X] T011 [P] Define the seed Job-runner abstraction (`internal/seed/runner.go`) with the same shape and a fake.
-- [X] T012 Add `ServiceAccount`, `Role` and `RoleBinding` for `joczbox-seed` and `joczbox-publish` to `config/bootstrap/` (read `joczbox-forgejo`, `joczbox-gh` and the operator OIDC Secret; nothing else).
+- [X] T012 Add `ServiceAccount`, `Role` and `RoleBinding` for `joczbox-seed` and `joczbox-publish` to `config/bootstrap/`: the seed SA reads `joczbox-forgejo-ro` and the operator OIDC Secret; the publish SA reads only the OIDC Secret. The write token is the gateway provider credential.
 - [X] T013 Render the seed and publish Job manifests (`internal/publish/job.go`, `internal/seed/job.go`).
 - [X] T014 Add the Job create/delete permissions the operator needs to its namespaced Role (`config/rbac/role.yaml` via `hack/namespaced-rbac.sh`).
 - [X] T015 Wire condition/status writing for `Seeded`/`Published` into `internal/controller/workspace_controller.go`.
@@ -90,7 +90,7 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 - [X] T024 [US1] Implement the seed Job builder in `internal/seed/job.go`.
 - [X] T025 [US1] Implement seed orchestration in `internal/controller/seed.go`.
 - [X] T026 [US1] Call seed from the reconcile path after ownership/readiness checks, before exposure.
-- [X] T026a [US1] Register the org root as an OpenCode project after seed. **Decision (revision 2):** the project API requires a browser session (401 for password auth) and the in-directory CLI registration needs a bootstrap model; record the documented one-time UI selection as the fallback, downgrade FR-004's registration to SHOULD, and note the fallback in status/docs rather than blocking the seed.
+- [X] T026a [US1] Register the org root as an OpenCode project after seed. **Decision (final):** the project API requires a browser session (401 for password auth) and the in-directory CLI registration needs a bootstrap model. FR-004/SC-001 are amended to say the project is present and selecting the org root once is the documented fallback; the quickstart records it.
 - [X] T027 [IMG] Add `Containerfile.publish` (joczbox-image base + OpenShell CLI) and `images/publish/seed.sh`.
 - [X] T028 [US1] Add a seeded-workspace sample and document the fields in `docs/crd-reference.md`.
 - [X] T028a [US1] Make `seed.sh` mint the OpenShell CLI token from the injected OIDC Secret (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_AUDIENCE`, `OIDC_TOKEN_ENDPOINT`) so the Job can upload without an interactive login; add it to the stub-driven shell test.
@@ -142,19 +142,30 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 ### Tests
 
 - [X] T043 [P] [US3] Unit test for provider selection and placeholder assertion in `internal/publish/credential_test.go`.
-- [X] T044 [P] [US3] envtest assertion that the create path injects no credential and the publish provider is attached only to the publish sandbox (`publish_test.go` US3 case: provider in `CreateSpec.Providers`, no `PUSH_TOKEN` in the gate Job).
+- [X] T044 [P] [US3] envtest assertion that the create path injects no credential and the publish provider is attached only to the publish sandbox (`publish_test.go` provider-only case: provider in `CreateSpec.Providers`, no `PUSH_TOKEN` in the gate Job, publish SA OIDC-only).
 
 ### Implementation
 
 - [X] T045 [US3] Define the `joczbox-forgejo-push` provider profile (Forgejo `443`, `rest`, read-write, git remote helpers + curl) in `config/bootstrap/forgejo-push-profile.yaml`; document import, provider creation from `joczbox-forgejo`, and rotation. **Admin hand-off:** `openshell profile import` requires workspace admin.
 - [X] T046 [US3] Replace the publish Job's delivery step with a short-lived publish sandbox that has the provider attached (keep the semantic gates before the sandbox).
-- [X] T047 [US3] Remove `PUSH_TOKEN` from the Job environment and its Role grant; assert the placeholder in the sandbox env.
+- [X] T047 [US3] Remove `PUSH_TOKEN` from the Job environment and its Role grant; the provider sandbox holds the placeholder. The direct Job fallback was removed, so this is unconditional.
 - [X] T048 [US3] Live publish through the placeholder per quickstart §4; record evidence, including the gateway credential holder. Blocked until an admin imports `joczbox-forgejo-push`.
 - [X] T049 [US3] Update `docs/write-mode.md` and `specs/003-workspace-seed-and-publish/contracts/workspace-seed-publish.md` with the final credential flow and the admin hand-off.
 
 **Checkpoint**: all three stories complete; no long-lived environment holds a usable write credential.
 
 ---
+
+## Phase 7: Merge readiness (final decisions)
+
+- [X] T055 Remove the raw `GH_TOKEN` injection from workspace create; update tests, docs and samples. No forge credential enters a new workspace; `legacy-workspace` is a pre-change exception.
+- [X] T056 Make the provider sandbox the only publish path; remove the direct Job push and `PUSH_TOKEN`, and reduce the publish SA to the OIDC Secret.
+- [X] T057 Add the write-mode deployment config: `--publish-provider`, `--publish-policy-profile`, pinned `--job-image`, and the `joczbox-publish-policy` ConfigMap manifest.
+- [X] T058 Harden the seed read token: pass it through `GIT_CONFIG_*`, not the git argv; update the shell test.
+- [X] T059 Amend FR-004/SC-001 for the one-time UI registration fallback and FR-013/SC-005/SC-006 for the seeded-snapshot read model.
+- [X] T060 Rewrite `spec.md`, `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/` and this ledger to the Forgejo/provider design.
+- [X] T061 Merge `003-workspace-seed-and-publish` into `main` locally and run `make test`/`make lint` on `main`.
+- [ ] T062 Push `main` to the operator remote and `joczbox-image` `main` to gogs. The operator push is blocked on a refreshed GitHub token; the image push is attempted separately.
 
 ## Phase 6: Polish and cross-cutting
 

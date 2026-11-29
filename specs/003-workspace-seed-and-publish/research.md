@@ -100,35 +100,39 @@ annotation).
 
 ## R6 — Credential staging
 
-**Decision**: stage 2 mounts the existing `joczbox-gh` PAT into the publish Job
-only. Stage 3 replaces the Job's environment credential with a gateway provider
-placeholder and runs the delivery step in a short-lived sandbox that has the
-provider attached.
+**Decision**: the seed Job reads the read-only Forgejo Secret
+`joczbox-forgejo-ro` and clones with `Authorization: token`; it never gets a
+write credential. The publish path is a gate Job plus a short-lived sandbox with
+the `joczbox-forgejo-push` provider. The gate Job uploads a validated bundle and
+the operator executes `push.sh` in the sandbox, where the gateway substitutes the
+real token at egress. Neither the workspace nor the gate Job holds the write
+token.
 
-**Rationale**: the PAT is already present and is the fastest safe host-side
-credential. The placeholder model is only available to sandbox egress, so
-stage 3 necessarily changes the delivery step's vehicle; keeping the semantic
-gates before that step means the sandboxed push carries a pre-validated
-branch.
+**Rationale**: the placeholder model is only available to sandbox egress, so the
+delivery step must be a sandbox. Keeping the semantic gates in the gate Job means
+the sandbox only carries a pre-validated bundle. The read token is used only by
+the seed Job, outside the workspace.
 
-**Alternatives considered**: GitHub App token now (more moving parts, needs an
-App identity — deferred to plan 0004); leaving the PAT in the workspace
-(rejected: the current state, and the reason for this feature).
+**Alternatives considered**: a GitHub PAT host-side (superseded when the forge
+moved to the in-cluster Forgejo); a raw read token in the workspace (rejected:
+the workspace uses the seeded snapshot and must hold no forge credential); a
+gateway provider for the seed Job (Jobs cannot attach providers).
 
-## R7 — Removing the workspace credential without a broken window
+## R7 — Removing the workspace credential
 
-**Decision**: the create path keeps injecting `GH_TOKEN` until the publish
-path is proven (Task group for stage 2). In the same change that makes publish
-available, create stops injecting the PAT and attaches the read-only
-`github-ro` provider instead.
+**Decision**: the create path no longer injects `GH_TOKEN` or any forge token.
+The workspace uses the seeded snapshot and the sealed/read-only layout; the seed
+Job and the provider hold the only credentials, both outside the workspace.
 
-**Rationale**: removing the token first would leave no way to deliver work;
-keeping it after publish exists leaves a raw credential in the sandbox longer
-than necessary. The flip is a single reviewed change with a live check of both
-paths.
+**Rationale**: the source is the in-cluster Forgejo, not GitHub; the workspace
+does not need a GitHub token, and a raw PAT is the exact exfiltration risk this
+feature exists to remove. The seed Job has the read-only token; the provider has
+the write token.
 
-**Alternatives considered**: feature-flag the injection (two configurations to
-test and a flag to retire); remove immediately (breaks the current workflow).
+**Alternatives considered**: keeping the PAT (rejected: raw credential in the
+workspace); attaching the fullsend `github-ro` provider (not needed for the
+Forgejo source, and the existing profiles are uninspected REST providers); a
+raw read-token file in the workspace (rejected: not a placeholder).
 
 ## R8 — Purpose on the CRD
 
