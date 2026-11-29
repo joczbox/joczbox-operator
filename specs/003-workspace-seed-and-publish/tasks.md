@@ -94,7 +94,7 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 - [X] T027 [IMG] Add `Containerfile.publish` (joczbox-image base + OpenShell CLI) and `images/publish/seed.sh`.
 - [X] T028 [US1] Add a seeded-workspace sample and document the fields in `docs/crd-reference.md`.
 - [X] T028a [US1] Make `seed.sh` mint the OpenShell CLI token from the injected OIDC Secret (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_AUDIENCE`, `OIDC_TOKEN_ENDPOINT`) so the Job can upload without an interactive login; add it to the stub-driven shell test.
-- [ ] T029 [US1] Live seed evidence (host-side seed done; operator Job blocked on a read credential for the private Forgejo repository): the current `legacy-workspace` content came from the host-side upload script (recorded in `specs/003-workspace-seed-and-publish/live-evidence.md`); run the operator seed Job on a fresh workspace with `spec.seed` set and record the result. No secrets.
+- [X] T029 [US1] Live seed on a fresh workspace (`example-workspace`) with the read-only Forgejo Secret; `Seeded=True/Seeded`, repo and layout verified in the sandbox. Evidence in `live-evidence.md`. the current `legacy-workspace` content came from the host-side upload script (recorded in `specs/003-workspace-seed-and-publish/live-evidence.md`); run the operator seed Job on a fresh workspace with `spec.seed` set and record the result. No secrets.
 
 **Checkpoint**: US1 works independently; a workspace is work-ready without manual steps.
 
@@ -161,7 +161,7 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 - [X] T050 [P] Update `README.md` (flags, lifecycle), `docs/write-mode.md` (seed/publish runbook), `docs/crd-reference.md` (new fields/conditions).
 - [X] T051 [P] Extend `test/guardrails` for: no credential in status/events/logs/**result file**, no cluster-scoped objects, Job manifests labelled and owned.
 - [X] T052 Run `make test` and `make lint`; confirm controller coverage ≥80% on new packages and every refusal branch exercised.
-- [ ] T053 Run the full quickstart on a fresh workspace; blocked on the same seed-read credential. The live evidence in `live-evidence.md` covers `legacy-workspace`.
+- [X] T053 Full quickstart on a fresh workspace: seed (`example-workspace`), verify the layout, publish `agent/example-workspace` through the provider sandbox (PR #4), clean up. Evidence in `live-evidence.md`.
 - [X] T054 `oczjflow plan link github.com/joczbox 0003 specs/003-workspace-seed-and-publish` and update the plan's revision history.
 
 ---

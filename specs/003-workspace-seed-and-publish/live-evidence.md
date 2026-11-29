@@ -5,18 +5,50 @@ Environment: OKD cluster, namespace `joczbox`, workspace `legacy-workspace`, gat
 Forgejo is `https://forgejo.example.com`; owner `forgejo`; repository
 `example-repo`. No credential values are recorded here.
 
-## Seed
+## Seed — fresh workspace `example-workspace`
 
-`legacy-workspace` was seeded host-side on 2026-11-27 with
-`/sandbox/src/github.com/joczbox/{joczbox-operator,joczbox-image}`, `AGENTS.md`,
-`opencode.json` and the worktree directory. The live seed Job was not run on
-`legacy-workspace`; the operator reports `Seeded=True/SeedSkipped` for the declared
-repository because its requested revision is recorded.
+A fresh workspace was created with:
 
-The forge-neutral seed source (`spec.seed.forgeURL` + `owner`), the clone URL,
-and the Job's OIDC token mint are covered by
-`internal/seed/plan_test.go`, `internal/seed/job_test.go` and the stub-driven
-`images/publish/test/seed-context-test.sh`.
+```yaml
+spec:
+  mode: interactive
+  org: github.com/joczbox
+  image: {stream: joczbox-image}
+  seed:
+    forgeURL: https://forgejo.example.com
+    owner: forgejo
+    repos: [{name: example-repo, revision: main}]
+  exposure: {mode: none}
+```
+
+The operator created the sandbox and ran the seed Job. The Job read the
+read-only Secret `joczbox-forgejo-ro` (key `FORGEJO_TOKEN`, optional) and sent it
+as `Authorization: token`; the write token was not available to it. Result:
+
+```json
+{
+  "reason": "Seeded",
+  "message": "repositories and layout are present at /sandbox/src/github.com/joczbox",
+  "repos": [{
+    "name": "example-repo",
+    "requestedRevision": "main",
+    "revision": "f6af7852effce2f3e659e67046ee4dd383043d58",
+    "defaultBranch": "main",
+    "result": "Seeded"
+  }]
+}
+```
+
+The sandbox was verified directly: `repo=present` (with `.git`), `agents=present`,
+`opencode=present`, and `f6af785 Initial commit`. The requested revision is
+recorded, so the next reconcile is a no-op.
+
+Two seed-upload defects were found and fixed:
+
+- the upload CLI copies a directory *into* the destination, so the Job uploads
+  the clone to the parent (`dest/<repo>`, not `dest/<repo>/<repo>`);
+- the upload honours git-ignore by default and dropped `.git`; the Job now uses
+  `--no-git-ignore`.
 
 ## Publish — success
 
@@ -134,14 +166,34 @@ attempt exposed a bundle-clone bug: the clone exposes the branch as
 `refs/remotes/origin/<branch>`, not `HEAD`; `push.sh` now checks out the explicit
 ref, and `images/publish/test/push-test.sh` pins it.
 
+## Publish from a freshly seeded workspace
+
+After `Seeded=True`, a task branch was committed in `example-workspace` and published
+through the provider sandbox:
+
+```json
+{
+  "request": "example-repo:agent/example-workspace",
+  "phase": "Succeeded",
+  "sandboxName": "publish-sandbox-1",
+  "jobName": "publish-job-1",
+  "prURL": "https://forgejo.example.com/forgejo/example-repo/pulls/4",
+  "message": "published 82c91de73c30d97400a5baeb679e02be29addb22 to .../pulls/4"
+}
+```
+
+`refs/heads/agent/example-workspace` = `82c91de73c30d97400a5baeb679e02be29addb22`;
+PR #4 is open with head `agent/example-workspace` and base `main`. The workspace was
+deleted afterwards (sandbox and PVC removed).
+
 ## Deployment artifacts
 
 | Artifact | Reference |
 |---|---|
 | Operator commit | `78bab39` on `003-workspace-seed-and-publish` |
 | Image commit | `1c2d62e` on `joczbox-image` `main` |
-| Operator image | `registry.example.com/joczbox/joczbox-operator@sha256:ac8ff96c4e480557ea26f58ad8808ce8a50813aa5e8ce6285f0befb2c11d4842` |
-| Publish image | `registry.example.com/joczbox/joczbox-publish@sha256:584e3f40c41d1b6bcfc08a57ab20f1e30b59607de24fb3b6c85dc399ceff5c23` (`JOCZBOX_JOB_IMAGE`) |
+| Operator image | `registry.example.com/joczbox/joczbox-operator@sha256:3f99c336131788788b724ed01265830339f2d950212acb0897609bea79cb0c75` |
+| Publish image | `registry.example.com/joczbox/joczbox-publish@sha256:5b11bef67e32d44f3b544d960322914782e439b9d6ef5fab9d9f2cf3b2f3ffee` (`JOCZBOX_JOB_IMAGE`) |
 | Provider | `joczbox-forgejo-push` (type `joczbox-forgejo-push`, credential key `FORGEJO_TOKEN`) |
 | Publish policy | ConfigMap `joczbox-publish-policy`, key `policy.yaml` |
 | Gate policy | `config/bootstrap/policy-publish.yaml` (no L4 `forgejo` rule) |
@@ -152,7 +204,7 @@ commits are local. Refresh the token and push `003-workspace-seed-and-publish`.
 
 ## Remaining
 
-`T029` (operator seed Job on a fresh workspace) and `T053` (full quickstart on a
-fresh workspace) are not run. The Forgejo repository is private, and the seed Job
-deliberately carries no write token; a read provider for the seed path is the
-next increment.
+`T029` and `T053` are complete: the operator seed Job and the fresh-workspace
+publish both ran live. The only outstanding item is the GitHub branch push: the
+token in `.opencode/tmp/gh.env` is rejected by GitHub, so the commits remain
+local.
