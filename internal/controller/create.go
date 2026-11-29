@@ -112,15 +112,20 @@ func policyProfileName(workspace *joczboxv1alpha1.Workspace) string {
 // loadPolicyProfile reads and validates the policy document the create call
 // carries. A create without its policy is never attempted.
 func (r *WorkspaceReconciler) loadPolicyProfile(ctx context.Context, workspace *joczboxv1alpha1.Workspace) (gateway.Policy, error) {
-	name := policyProfileName(workspace)
+	return r.loadPolicyConfigMap(ctx, workspace.Namespace, policyProfileName(workspace))
+}
+
+// loadPolicyConfigMap reads and parses a policy ConfigMap by name. It is shared
+// by the workspace policy and the publish-sandbox policy.
+func (r *WorkspaceReconciler) loadPolicyConfigMap(ctx context.Context, namespace, name string) (gateway.Policy, error) {
 	configMap := &corev1.ConfigMap{}
-	key := types.NamespacedName{Namespace: workspace.Namespace, Name: name}
+	key := types.NamespacedName{Namespace: namespace, Name: name}
 	// Read uncached: a ConfigMap informer would need list/watch permission the
 	// operator does not hold, and the profile is read once per create.
 	if err := r.uncachedReader().Get(ctx, key, configMap); err != nil {
 		if apierrors.IsNotFound(err) {
 			return gateway.Policy{}, NewTransientError(joczboxv1alpha1.ReasonReadFailed,
-				"policy profile ConfigMap %s/%s was not found; apply config/bootstrap/policy-profile.yaml", workspace.Namespace, name)
+				"policy profile ConfigMap %s/%s was not found; apply the bootstrap policy", namespace, name)
 		}
 		return gateway.Policy{}, NewTransientErrorWithCause(joczboxv1alpha1.ReasonReadFailed, err,
 			"read policy profile ConfigMap %s", name)

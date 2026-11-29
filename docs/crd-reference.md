@@ -43,7 +43,7 @@ resource. With a pin it only adopts; a set-but-missing sandbox is an error.
 | `boundSpec` / `boundGeneration` | The last spec that passed validation, and its generation. Never overwritten by a rejected spec. |
 | `observedGeneration` | The generation `phase` describes. |
 | `seed` | `{observedGeneration, layoutHash, repos:[{name, requestedRevision, revision, defaultBranch, result, message}], finishedAt}`. `defaultBranch` is the publish base observed at seed time. |
-| `publish` | `{request, repo, branch, base, phase, jobName, prURL, startedAt, finishedAt, message}`. `request` is the single-flight key. |
+| `publish` | `{request, repo, branch, base, phase, jobName, sandboxName, prURL, startedAt, finishedAt, message}`. `request` is the single-flight key; `sandboxName` is the short-lived provider sandbox when stage 3 is enabled. |
 | `conditions` | See below. |
 
 ## Conditions

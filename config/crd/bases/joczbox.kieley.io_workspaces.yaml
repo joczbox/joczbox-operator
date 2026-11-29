@@ -578,6 +578,10 @@ spec:
                     description: Request is the annotation value handled last; it
                       is the single-flight key.
                     type: string
+                  sandboxName:
+                    description: SandboxName is the short-lived provider sandbox used
+                      for the push step.
+                    type: string
                   startedAt:
                     format: date-time
                     type: string

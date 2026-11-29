@@ -174,3 +174,35 @@ func TestBuildJobBoundsTheRequestLabel(t *testing.T) {
 		t.Fatalf("request label = %q (len %d)", got, len(got))
 	}
 }
+
+func TestBuildJobWithPushSandboxOmitsTheToken(t *testing.T) {
+	job, err := BuildJob(publishWorkspace(), JobSpec{
+		Name: "acme-publish-1", Repo: "repo-a", Branch: "task/x", Image: "img@sha256:abc",
+		PushSandbox: "pub-abc123",
+	})
+	if err != nil {
+		t.Fatalf("BuildJob: %v", err)
+	}
+	env := map[string]string{}
+	for _, e := range job.Spec.Template.Spec.Containers[0].Env {
+		if e.Name == "PUSH_TOKEN" {
+			t.Fatal("the gate Job must not receive PUSH_TOKEN when a push sandbox is set")
+		}
+		if e.ValueFrom != nil {
+			continue
+		}
+		env[e.Name] = e.Value
+	}
+	if env["PUSH_SANDBOX"] != "pub-abc123" || env["PUSH_TOKEN_SOURCE"] != "provider" {
+		t.Fatalf("env = %v", env)
+	}
+}
+
+func TestResultPrepared(t *testing.T) {
+	if !(Result{Outcome: OutcomePrepared, Reason: ReasonPrepared}).Prepared() {
+		t.Fatal("a prepared result was not recognised")
+	}
+	if (Result{Outcome: OutcomeSucceeded, Reason: ReasonNone}).Prepared() {
+		t.Fatal("a completed result was mistaken for prepared")
+	}
+}

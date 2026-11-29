@@ -98,6 +98,7 @@ Created by the operator in the project namespace, labelled
 | Deadline | `activeDeadlineSeconds` 600; `backoffLimit: 0` (a failed publish is reported, not retried invisibly) |
 | Result | `RESULT_PATH` JSON conforming to §4, also written to the container termination message (the operator reads the message; the file is for debugging); exit 0 only for `outcome: succeeded` |
 | Gateway auth | The Job mints an OpenShell CLI token from `joczbox-operator-oidc` and writes the CLI metadata record, so `openshell sandbox download` needs no interactive login |
+| Provider mode | With `PUSH_SANDBOX` set, the Job receives no `PUSH_TOKEN`: it validates the branch, creates a git bundle, uploads it plus `publish.env` to `/sandbox/publish`, and writes `outcome: prepared` |
 | Cleanup | Owner reference to the Workspace; `ttlSecondsAfterFinished` 3600 |
 
 The Job MUST NOT receive the workspace PVC, MUST NOT run in the sandbox, and
@@ -113,6 +114,16 @@ The credential MUST be redacted from every sink the Job can write: container
 logs (stdout/stderr), the result file, Kubernetes events, and the Workspace
 status. A log line or result field containing it is a defect, not a warning.
 
+### 3a. Provider-backed push (stage 3)
+
+When `--publish-provider` names a gateway provider, the operator creates a
+short-lived sandbox with that provider and a policy that omits the L4 `forgejo`
+rule (the provider supplies the L7 endpoint). The gate Job runs the same
+sanitisation and gates, then uploads a bundle; the operator executes
+`push.sh` in the sandbox. The sandbox holds `FORGEJO_TOKEN` as
+`openshell:resolve:env:…` and the gateway substitutes the real token at egress.
+The sandbox and gate Job are deleted after the result is recorded.
+
 ## 4. Publish result schema (`joczbox.publish/v1`)
 
 ```json
@@ -126,13 +137,13 @@ status. A log line or result field containing it is a defect, not a warning.
     "repo": {"type": "string"},
     "branch": {"type": "string"},
     "base": {"type": "string"},
-    "outcome": {"enum": ["succeeded", "refused", "failed"]},
+    "outcome": {"enum": ["succeeded", "refused", "failed", "prepared"]},
     "reason": {
       "enum": [
         "none", "default-branch", "not-ahead", "secret-detected",
         "secret-in-history", "pre-commit-failed", "path-denied",
         "download-failed", "sanitise-failed", "push-rejected",
-        "pr-create-failed"
+        "pr-create-failed", "credential-expired", "prepared"
       ]
     },
     "prURL": {"type": "string"},
@@ -145,7 +156,10 @@ status. A log line or result field containing it is a defect, not a warning.
 ```
 
 An `outcome: succeeded` without a non-empty `prURL` is treated as
-`failed`/`pr-create-failed` by the reconciler.
+`failed`/`pr-create-failed` by the reconciler. `outcome: prepared` is internal to
+the provider flow: it says the gate Job uploaded a validated bundle and the
+operator must run the push script in the sandbox. The final workspace status is
+always `succeeded`, `refused` or `failed`.
 
 Secret scanning covers every commit in `base..branch` and the final tree; a
 secret present in an earlier commit and removed later is reported as

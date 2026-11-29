@@ -59,7 +59,13 @@ type JobSpec struct {
 	// ServiceAccount runs the Job; it may read PushSecret and the OIDC Secret.
 	ServiceAccount string
 	// PushSecret is the Secret holding the write credential (key FORGEJO_TOKEN).
+	// It is empty when PushSandbox is set: the sandbox holds the provider
+	// placeholder and the Job only prepares the bundle.
 	PushSecret string
+	// PushSandbox names the short-lived provider sandbox. When set, the Job
+	// validates the branch, uploads a bundle and stops; the operator executes
+	// the push inside the sandbox.
+	PushSandbox string
 	// OIDCSecret holds the operator client credentials the Job uses to mint a
 	// gateway CLI token for `openshell sandbox download`.
 	OIDCSecret string
@@ -100,10 +106,13 @@ type Result struct {
 const (
 	// Schema is the result schema identifier.
 	Schema = "joczbox.publish/v1"
-	// OutcomeSucceeded, OutcomeRefused and OutcomeFailed are the result classes.
+	// OutcomeSucceeded, OutcomeRefused, OutcomeFailed and OutcomePrepared are
+	// the result classes. Prepared means the gate Job uploaded a validated
+	// bundle to the provider sandbox; the operator still has to push.
 	OutcomeSucceeded = "succeeded"
 	OutcomeRefused   = "refused"
 	OutcomeFailed    = "failed"
+	OutcomePrepared  = "prepared"
 )
 
 // Reason values mirror the contract's enum.
@@ -120,10 +129,18 @@ const (
 	ReasonPushRejected      = "push-rejected"
 	ReasonPRCreateFailed    = "pr-create-failed"
 	ReasonCredentialExpired = "credential-expired"
+	// ReasonPrepared is the gate Job's "bundle uploaded" outcome.
+	ReasonPrepared = "prepared"
 )
 
 // Completed reports whether the result is a success the operator may trust:
 // outcome succeeded, reason none and a non-empty PR URL.
 func (r Result) Completed() bool {
 	return r.Outcome == OutcomeSucceeded && r.Reason == ReasonNone && r.PRURL != ""
+}
+
+// Prepared reports whether a gate Job uploaded a validated bundle to the
+// provider sandbox and the operator must execute the push.
+func (r Result) Prepared() bool {
+	return r.Outcome == OutcomePrepared && r.Reason == ReasonPrepared
 }

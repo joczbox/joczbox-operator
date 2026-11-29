@@ -42,6 +42,10 @@ import (
 	"github.com/joczbox/joczbox-operator/internal/seed"
 )
 
+// DefaultPublishPolicyProfile is the ConfigMap holding the publish-sandbox
+// policy (no L4 forgejo rule; the provider supplies the L7 endpoint).
+const DefaultPublishPolicyProfile = "joczbox-publish-policy"
+
 const (
 	// defaultResync is the periodic requeue for remote state.
 	defaultResync = 60 * time.Second
@@ -107,6 +111,16 @@ type WorkspaceReconciler struct {
 	WorktreeRoot string
 	// JobImage is the seed/publish toolchain image (pinned by digest).
 	JobImage string
+	// PublishProvider enables the stage-3 path: a short-lived sandbox with this
+	// provider attached executes the push with a placeholder. Empty keeps the
+	// Job as the credential holder.
+	PublishProvider string
+	// PublishPolicyProfile names the ConfigMap for the publish sandbox. It must
+	// omit the L4 forgejo rule that the provider replaces with an L7 rule.
+	PublishPolicyProfile string
+	// PublishSandboxImage is the image for the publish sandbox; empty uses
+	// JobImage.
+	PublishSandboxImage string
 	// SeedRunner overrides the Kubernetes-backed seed runner; nil builds one
 	// from Client. Tests set it to drive outcomes deterministically.
 	SeedRunner seed.Runner
@@ -138,13 +152,14 @@ type WorkspaceReconciler struct {
 // default resync. Callers install the platform adapters with UseAdapters.
 func NewWorkspaceReconciler(c client.Client, scheme *runtime.Scheme) *WorkspaceReconciler {
 	return &WorkspaceReconciler{
-		Client:             c,
-		Scheme:             scheme,
-		Resync:             defaultResync,
-		ResolveInterval:    defaultResolveInterval,
-		MinResolveInterval: defaultMinResolveInterval,
-		SourceRoot:         seed.DefaultSrcRoot,
-		WorktreeRoot:       seed.DefaultWorktreeRoot,
+		Client:               c,
+		Scheme:               scheme,
+		Resync:               defaultResync,
+		ResolveInterval:      defaultResolveInterval,
+		MinResolveInterval:   defaultMinResolveInterval,
+		SourceRoot:           seed.DefaultSrcRoot,
+		WorktreeRoot:         seed.DefaultWorktreeRoot,
+		PublishPolicyProfile: DefaultPublishPolicyProfile,
 	}
 }
 

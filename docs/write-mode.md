@@ -186,9 +186,45 @@ The publish Job service accounts read exactly `joczbox-forgejo` and
 
 ### Credential relief (stage 3)
 
-`config/bootstrap/forgejo-push-profile.yaml` defines `joczbox-forgejo-push`, a
-custom provider that allows git remote helpers and curl to the Forgejo host. A
-workspace admin must import it and create the provider:
+The published path can move the push credential into the gateway. Two
+deployment inputs enable it:
+
+| Flag / env | Meaning |
+|---|---|
+| `--publish-provider` / `JOCZBOX_PUBLISH_PROVIDER` | Gateway provider attached to the short-lived publish sandbox, e.g. `joczbox-forgejo-push`. Empty keeps the Job as the credential holder. |
+| `--publish-policy-profile` / `JOCZBOX_PUBLISH_POLICY_PROFILE` | ConfigMap holding the publish-sandbox policy. Default `joczbox-publish-policy`. |
+| `--publish-sandbox-image` / `JOCZBOX_PUBLISH_IMAGE` | Sandbox image; empty uses `--job-image`. |
+
+The policy **must omit** the L4 `forgejo` rule. A credentialed provider for the
+same endpoint is rejected when the base policy declares it L4-only:
+
+```
+credentialed endpoint 'forgejo.example.com:443' in rule 'forgejo' uses L4-only
+```
+
+Create the publish policy ConfigMap from the checked-in profile:
+
+```sh
+kubectl -n joczbox create configmap joczbox-publish-policy \
+  --from-file=policy.yaml=config/bootstrap/policy-publish.yaml \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+With the provider enabled, a publish request follows this flow:
+
+1. the operator creates a short-lived sandbox labelled
+   `joczbox.kieley.io/publish-sandbox=true` with the provider attached and the
+   publish policy;
+2. once the sandbox is `Ready`, the operator creates the gate Job; the Job
+   downloads, sanitises and gates the repository, creates a git bundle and
+   uploads it to `/sandbox/publish` (it never receives `PUSH_TOKEN`);
+3. the operator executes `/usr/local/share/joczbox-publish/push.sh` in the
+   sandbox. The script pushes the branch and opens the PR with the provider
+   placeholder; the gateway substitutes the real token at egress;
+4. the operator records the result and deletes the sandbox and Job.
+
+The provider itself is still an admin hand-off. The custom profile is checked in
+at `config/bootstrap/forgejo-push-profile.yaml`; import and create it once:
 
 ```sh
 openshell profile import --file config/bootstrap/forgejo-push-profile.yaml
@@ -196,12 +232,11 @@ kubectl -n joczbox get secret joczbox-forgejo -o jsonpath='{.data.FORGEJO_TOKEN}
   | base64 -d \
   | openshell provider create --name joczbox-forgejo-push \
       --type joczbox-forgejo-push --credential FORGEJO_TOKEN
-openshell provider update joczbox-forgejo-push --credential FORGEJO_TOKEN
 ```
 
-`openshell profile import` requires workspace admin; the operator credential is
-denied (`insufficient_workspace_role`). Until the hand-off, the publish Job
-remains the credential holder.
+Rotate the token with `openshell provider update joczbox-forgejo-push
+--credential FORGEJO_TOKEN` while `FORGEJO_TOKEN` is exported. The operator only
+attaches the provider by name; it never reads the token.
 
 ## Exposure and pairing
 

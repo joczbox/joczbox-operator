@@ -64,7 +64,7 @@ func BuildJob(workspace *joczboxv1alpha1.Workspace, spec JobSpec) (*batchv1.Job,
 	if spec.ServiceAccount == "" {
 		spec.ServiceAccount = DefaultServiceAccount
 	}
-	if spec.PushSecret == "" {
+	if spec.PushSandbox == "" && spec.PushSecret == "" {
 		spec.PushSecret = DefaultPushSecret
 	}
 	if spec.OIDCSecret == "" {
@@ -117,16 +117,27 @@ func BuildJob(workspace *joczboxv1alpha1.Workspace, spec JobSpec) (*batchv1.Job,
 		{Name: "FORGE_URL", Value: spec.ForgeURL},
 		{Name: "FORGE_API_URL", Value: spec.ForgeAPIURL},
 		{Name: "RESULT_PATH", Value: spec.ResultPath},
-		{Name: "PUSH_TOKEN_SOURCE", Value: "secret"},
-		{
-			Name: "PUSH_TOKEN",
-			ValueFrom: &corev1.EnvVarSource{
-				SecretKeyRef: &corev1.SecretKeySelector{
-					LocalObjectReference: corev1.LocalObjectReference{Name: spec.PushSecret},
-					Key:                  "FORGEJO_TOKEN",
+	}
+	if spec.PushSandbox != "" {
+		// The push runs in the provider sandbox; the Job never sees the
+		// credential and only uploads a validated bundle.
+		env = append(env,
+			corev1.EnvVar{Name: "PUSH_SANDBOX", Value: spec.PushSandbox},
+			corev1.EnvVar{Name: "PUSH_TOKEN_SOURCE", Value: "provider"},
+		)
+	} else {
+		env = append(env,
+			corev1.EnvVar{Name: "PUSH_TOKEN_SOURCE", Value: "secret"},
+			corev1.EnvVar{
+				Name: "PUSH_TOKEN",
+				ValueFrom: &corev1.EnvVarSource{
+					SecretKeyRef: &corev1.SecretKeySelector{
+						LocalObjectReference: corev1.LocalObjectReference{Name: spec.PushSecret},
+						Key:                  "FORGEJO_TOKEN",
+					},
 				},
 			},
-		},
+		)
 	}
 	env = append(env, oidcEnvironment(spec.OIDCSecret)...)
 

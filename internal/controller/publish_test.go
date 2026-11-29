@@ -18,14 +18,17 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
+	"github.com/joczbox/joczbox-operator/internal/gateway"
 	"github.com/joczbox/joczbox-operator/internal/publish"
 	"github.com/joczbox/joczbox-operator/internal/seed"
 )
@@ -243,5 +246,74 @@ var _ = Describe("Workspace publishing (US2)", func() {
 		Expect(runner.Created).To(BeEmpty())
 		got := fetchWorkspace(workspace)
 		Expect(got.Status.Publish.PRURL).To(Equal("https://forgejo.example/pr/1"))
+	})
+})
+
+var _ = Describe("Workspace publishing through the provider sandbox (US3)", func() {
+	It("creates a provider sandbox, prepares a bundle, then pushes with the placeholder", func() {
+		writer := &gateway.FakeWriter{}
+		runner := &publish.FakeRunner{
+			StatusFn: func(context.Context, string) (publish.Phase, error) {
+				return publish.PhaseSucceeded, nil
+			},
+			ResultFn: func(context.Context, string) (publish.Result, error) {
+				return publish.Result{
+					Schema: publish.Schema, Repo: "repo-a", Branch: "task/x", Base: "main",
+					Outcome: publish.OutcomePrepared, Reason: publish.ReasonPrepared, Commit: "abc123",
+				}, nil
+			},
+		}
+		pushed, err := json.Marshal(publish.Result{
+			Schema: publish.Schema, Repo: "repo-a", Branch: "task/x", Base: "main",
+			Outcome: publish.OutcomeSucceeded, Reason: publish.ReasonNone,
+			PRURL: "https://forgejo.example/pr/3", Commit: "abc123", FilesChanged: 1,
+		})
+		Expect(err).NotTo(HaveOccurred())
+		writer.ExecFn = func(context.Context, string, []string) (string, error) {
+			return string(pushed), nil
+		}
+
+		reconciler := publishHarness(runner)
+		reconciler.PublishProvider = "joczbox-forgejo-push"
+		reconciler.UseWriter(writer)
+		Expect(k8sClient.Create(ctx, &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: DefaultPublishPolicyProfile, Namespace: testNamespace},
+			Data:       map[string]string{"policy.yaml": "version: 1\nfilesystem_policy:\n  include_workdir: true\n"},
+		})).To(Succeed())
+		DeferCleanup(func() {
+			_ = k8sClient.Delete(ctx, &corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{Name: DefaultPublishPolicyProfile, Namespace: testNamespace},
+			})
+		})
+
+		workspace := createWorkspace("publishing-provider", publishing("repo-a:task/x"))
+		seedStatus(workspace)
+
+		reconcileOnce(reconciler, workspace)
+
+		Expect(writer.Created).To(HaveLen(1))
+		sandboxName := writer.Created[0].Name
+		Expect(len(sandboxName)).To(BeNumerically("<=", 19))
+		Expect(writer.Created[0].Spec.Providers).To(Equal([]string{"joczbox-forgejo-push"}))
+		Expect(writer.Created[0].Spec.Policy).NotTo(BeNil())
+		got := fetchWorkspace(workspace)
+		Expect(got.Status.Publish.SandboxName).To(Equal(sandboxName))
+
+		reconcileOnce(reconciler, got)
+		Expect(runner.Created).To(HaveLen(1))
+		Expect(runner.Created[0].PushSandbox).To(Equal(sandboxName))
+		Expect(runner.Created[0].PushSecret).To(BeEmpty())
+
+		reconcileOnce(reconciler, fetchWorkspace(workspace))
+
+		Expect(writer.Execs).To(HaveLen(1))
+		Expect(writer.Execs[0].Sandbox).To(Equal(sandboxName))
+		Expect(writer.Deleted).To(ContainElement(sandboxName))
+		Expect(runner.Deleted).NotTo(BeEmpty())
+
+		got = fetchWorkspace(workspace)
+		expectCondition(got, joczboxv1alpha1.ConditionPublished, metav1.ConditionTrue, joczboxv1alpha1.ReasonPublished)
+		Expect(got.Status.Publish.Phase).To(Equal(publishPhaseSucceeded))
+		Expect(got.Status.Publish.PRURL).To(Equal("https://forgejo.example/pr/3"))
 	})
 })

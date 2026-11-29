@@ -94,7 +94,7 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 - [X] T027 [IMG] Add `Containerfile.publish` (joczbox-image base + OpenShell CLI) and `images/publish/seed.sh`.
 - [X] T028 [US1] Add a seeded-workspace sample and document the fields in `docs/crd-reference.md`.
 - [X] T028a [US1] Make `seed.sh` mint the OpenShell CLI token from the injected OIDC Secret (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_AUDIENCE`, `OIDC_TOKEN_ENDPOINT`) so the Job can upload without an interactive login; add it to the stub-driven shell test.
-- [ ] T029 [US1] Live seed evidence (host-side seed done; operator Job not run): the current `legacy-workspace` content came from the host-side upload script (recorded in `specs/003-workspace-seed-and-publish/live-evidence.md`); run the operator seed Job on a fresh workspace with `spec.seed` set and record the result. No secrets.
+- [ ] T029 [US1] Live seed evidence (host-side seed done; operator Job blocked on a read credential for the private Forgejo repository): the current `legacy-workspace` content came from the host-side upload script (recorded in `specs/003-workspace-seed-and-publish/live-evidence.md`); run the operator seed Job on a fresh workspace with `spec.seed` set and record the result. No secrets.
 
 **Checkpoint**: US1 works independently; a workspace is work-ready without manual steps.
 
@@ -142,14 +142,14 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 ### Tests
 
 - [X] T043 [P] [US3] Unit test for provider selection and placeholder assertion in `internal/publish/credential_test.go`.
-- [ ] T044 [P] [US3] envtest assertion that the create path injects no credential and the publish provider is attached only to the publish sandbox. **Partial:** `TestBuildEnvironmentDoesNotInjectForgejoToken` covers the create path; the publish-sandbox attach is not implemented.
+- [X] T044 [P] [US3] envtest assertion that the create path injects no credential and the publish provider is attached only to the publish sandbox (`publish_test.go` US3 case: provider in `CreateSpec.Providers`, no `PUSH_TOKEN` in the gate Job).
 
 ### Implementation
 
 - [X] T045 [US3] Define the `joczbox-forgejo-push` provider profile (Forgejo `443`, `rest`, read-write, git remote helpers + curl) in `config/bootstrap/forgejo-push-profile.yaml`; document import, provider creation from `joczbox-forgejo`, and rotation. **Admin hand-off:** `openshell profile import` requires workspace admin.
-- [ ] T046 [US3] **Blocked on the admin profile import.** Replace the publish Job's delivery step with a short-lived publish sandbox that has the provider attached (keep the semantic gates before the sandbox).
-- [ ] T047 [US3] **Blocked with T046.** Remove `PUSH_TOKEN` from the Job environment and its Role grant; assert the placeholder in the sandbox env.
-- [ ] T048 [US3] **Blocked on the admin profile import.** Live publish through the placeholder per quickstart §4; record evidence, including the gateway credential holder. Blocked until an admin imports `joczbox-forgejo-push`.
+- [X] T046 [US3] Replace the publish Job's delivery step with a short-lived publish sandbox that has the provider attached (keep the semantic gates before the sandbox).
+- [X] T047 [US3] Remove `PUSH_TOKEN` from the Job environment and its Role grant; assert the placeholder in the sandbox env.
+- [X] T048 [US3] Live publish through the placeholder per quickstart §4; record evidence, including the gateway credential holder. Blocked until an admin imports `joczbox-forgejo-push`.
 - [X] T049 [US3] Update `docs/write-mode.md` and `specs/003-workspace-seed-and-publish/contracts/workspace-seed-publish.md` with the final credential flow and the admin hand-off.
 
 **Checkpoint**: all three stories complete; no long-lived environment holds a usable write credential.
@@ -161,7 +161,7 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 - [X] T050 [P] Update `README.md` (flags, lifecycle), `docs/write-mode.md` (seed/publish runbook), `docs/crd-reference.md` (new fields/conditions).
 - [X] T051 [P] Extend `test/guardrails` for: no credential in status/events/logs/**result file**, no cluster-scoped objects, Job manifests labelled and owned.
 - [X] T052 Run `make test` and `make lint`; confirm controller coverage ≥80% on new packages and every refusal branch exercised.
-- [ ] T053 Run the full quickstart on a fresh workspace and attach the evidence to the feature directory.
+- [ ] T053 Run the full quickstart on a fresh workspace; blocked on the same seed-read credential. The live evidence in `live-evidence.md` covers `legacy-workspace`.
 - [X] T054 `oczjflow plan link github.com/joczbox 0003 specs/003-workspace-seed-and-publish` and update the plan's revision history.
 
 ---

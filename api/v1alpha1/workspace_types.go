@@ -398,6 +398,9 @@ type PublishStatus struct {
 	Phase string `json:"phase,omitempty"`
 	// +optional
 	JobName string `json:"jobName,omitempty"`
+	// SandboxName is the short-lived provider sandbox used for the push step.
+	// +optional
+	SandboxName string `json:"sandboxName,omitempty"`
 	// +optional
 	PRURL string `json:"prURL,omitempty"`
 	// +optional

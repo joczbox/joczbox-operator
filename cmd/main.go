@@ -228,6 +228,11 @@ func main() {
 	reconciler.DefaultImage = writes.DefaultImage
 	reconciler.DefaultProviders = append([]string(nil), writes.Providers...)
 	reconciler.JobImage = writes.JobImage
+	reconciler.PublishProvider = writes.PublishProvider
+	if writes.PublishPolicyProfile != "" {
+		reconciler.PublishPolicyProfile = writes.PublishPolicyProfile
+	}
+	reconciler.PublishSandboxImage = writes.PublishSandboxImage
 	reconciler.APIReader = mgr.GetAPIReader()
 	reconciler.Routes = controller.NewClientRouteApplier(mgr.GetClient())
 
@@ -321,6 +326,12 @@ type writeFlags struct {
 	Providers stringList
 	// JobImage is the seed/publish toolchain image (pinned by digest).
 	JobImage string
+	// PublishProvider enables the stage-3 provider sandbox for the push step.
+	PublishProvider string
+	// PublishPolicyProfile is the ConfigMap for the publish sandbox.
+	PublishPolicyProfile string
+	// PublishSandboxImage overrides the publish sandbox image.
+	PublishSandboxImage string
 }
 
 func bindWriteFlags(fs *flag.FlagSet, writes *writeFlags) {
@@ -334,6 +345,12 @@ func bindWriteFlags(fs *flag.FlagSet, writes *writeFlags) {
 		"Image used when the spec declares neither a digest nor a stream.")
 	fs.StringVar(&writes.JobImage, "job-image", os.Getenv("JOCZBOX_JOB_IMAGE"),
 		"Image for the seed and publish Jobs (pin it by digest).")
+	fs.StringVar(&writes.PublishProvider, "publish-provider", os.Getenv("JOCZBOX_PUBLISH_PROVIDER"),
+		"Gateway provider for the short-lived publish sandbox; empty keeps the Job as the credential holder.")
+	fs.StringVar(&writes.PublishPolicyProfile, "publish-policy-profile", os.Getenv("JOCZBOX_PUBLISH_POLICY_PROFILE"),
+		"ConfigMap holding the publish-sandbox policy (no L4 Forgejo rule; the provider supplies L7).")
+	fs.StringVar(&writes.PublishSandboxImage, "publish-sandbox-image", os.Getenv("JOCZBOX_PUBLISH_IMAGE"),
+		"Image for the publish sandbox; empty uses --job-image.")
 	writes.Providers = newStringList(os.Getenv("JOCZBOX_PROVIDERS"))
 	fs.Var(&writes.Providers, "provider",
 		"Gateway credential provider attached to every sandbox, in addition to spec.providers (repeatable; JOCZBOX_PROVIDERS is comma-separated).")

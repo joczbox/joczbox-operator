@@ -86,33 +86,71 @@ credential. The forge repository is private, so an anonymous `git fetch` from
 the sandbox cannot update the clone; that read capability is a separate
 stage-3 provider concern.
 
-## Credential relief (stage 3) — blocked on workspace admin
+## Provider probe
 
-`config/bootstrap/forgejo-push-profile.yaml` defines `joczbox-forgejo-push`
-(Forgejo `443`, `rest`, read-write, `**/git`, `**/git-remote-http`,
-`**/git-remote-https`, `**/curl`, credential `FORGEJO_TOKEN`). The provider
-guardrail is `internal/publish/credential_test.go`.
-
-`openshell profile import` is denied for the operator credential:
+The admin created `joczbox-forgejo-push` from
+`config/bootstrap/forgejo-push-profile.yaml` and `joczbox-forgejo`, in workspace
+`default`. A throwaway sandbox (`forgejo-push-probe`) was created with only the
+provider and `config/bootstrap/policy-publish.yaml`. It reported:
 
 ```
-workspace role 'admin' required in workspace 'default'
+token=openshell:resolve:env:v6
+pushed 54d3385 to agent/provider-probe
+54d33855690a79a224be8bfc9a95ba18bfa097bd  refs/heads/agent/provider-probe
 ```
 
-The hand-off is documented in `docs/write-mode.md#credential-relief-stage-3`.
-Until a workspace admin imports the profile and creates the provider, the
-publish Job remains the credential holder; no placeholder publish was claimed.
+The L4 `forgejo` rule in the base policy had to be omitted: a credentialed
+provider for the same endpoint is rejected as L4-only. The publish policy does
+that, and the provider supplies the L7 read-write rule for git and curl.
+
+## Credential relief (stage 3) — live
+
+Deployment inputs:
+
+```
+JOCZBOX_PUBLISH_PROVIDER=joczbox-forgejo-push
+JOCZBOX_PUBLISH_POLICY_PROFILE=joczbox-publish-policy
+```
+
+`joczbox-publish-policy` was created from
+`config/bootstrap/policy-publish.yaml`. A publish of
+`agent/provider-publish` produced:
+
+```json
+{
+  "request": "example-repo:agent/provider-publish",
+  "phase": "Succeeded",
+  "sandboxName": "publish-sandbox-1",
+  "jobName": "publish-job-1",
+  "prURL": "https://forgejo.example.com/forgejo/example-repo/pulls/3",
+  "message": "published f8e1e19b7e68af0c000e3f5bf08b24545c408cec to https://forgejo.example.com/forgejo/example-repo/pulls/3"
+}
+```
+
+The gate Job's environment contained `PUSH_SANDBOX=publish-sandbox-1` and
+`PUSH_TOKEN_SOURCE=provider`, and **no** `PUSH_TOKEN`. The sandbox was deleted
+after the push (`openshell sandbox list` showed only `legacy-workspace`). The first live
+attempt exposed a bundle-clone bug: the clone exposes the branch as
+`refs/remotes/origin/<branch>`, not `HEAD`; `push.sh` now checks out the explicit
+ref, and `images/publish/test/push-test.sh` pins it.
 
 ## Deployment artifacts
 
 | Artifact | Reference |
 |---|---|
-| Operator commit | `89d3caf` on `003-workspace-seed-and-publish` |
-| Operator image | `registry.example.com/joczbox/joczbox-operator@sha256:05a14f8139025723462415a4f58c188ad593838fff09ddf13ffad2cda4af27c9` |
-| Publish image | `registry.example.com/joczbox/joczbox-publish@sha256:c472d492c0d30cb3c93766a48562cce975a0069d0657961b1f98e9fbd9f63034` (`JOCZBOX_JOB_IMAGE`) |
-| Image commit | `559e2d1` on `joczbox-image` `main` |
+| Operator image | `registry.example.com/joczbox/joczbox-operator@sha256:ac8ff96c4e480557ea26f58ad8808ce8a50813aa5e8ce6285f0befb2c11d4842` |
+| Publish image | `registry.example.com/joczbox/joczbox-publish@sha256:584e3f40c41d1b6bcfc08a57ab20f1e30b59607de24fb3b6c85dc399ceff5c23` (`JOCZBOX_JOB_IMAGE`) |
+| Provider | `joczbox-forgejo-push` (type `joczbox-forgejo-push`, credential key `FORGEJO_TOKEN`) |
+| Publish policy | ConfigMap `joczbox-publish-policy`, key `policy.yaml` |
+| Gate policy | `config/bootstrap/policy-publish.yaml` (no L4 `forgejo` rule) |
 
 The operator GitHub remote push is blocked: the token in
 `.opencode/tmp/gh.env` is rejected (`gh auth status` reports it invalid), so the
-commits are local. Refresh the token and push `003-workspace-seed-and-publish`
-to publish them.
+commits are local. Refresh the token and push `003-workspace-seed-and-publish`.
+
+## Remaining
+
+`T029` (operator seed Job on a fresh workspace) and `T053` (full quickstart on a
+fresh workspace) are not run. The Forgejo repository is private, and the seed Job
+deliberately carries no write token; a read provider for the seed path is the
+next increment.

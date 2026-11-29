@@ -92,6 +92,11 @@ func (r *WorkspaceReconciler) reconcilePublish(ctx context.Context, workspace *j
 		return
 	}
 
+	if r.PublishProvider != "" {
+		r.reconcileProviderPublish(ctx, workspace, sandbox.Name, record, generation, value, repo, branch, base)
+		return
+	}
+
 	if current := workspace.Status.Publish; current != nil && current.Request != value &&
 		(current.Phase == publishPhasePending || current.Phase == publishPhaseRunning) {
 		// Finish observing the in-flight request before refusing the new one;
@@ -179,29 +184,32 @@ func (r *WorkspaceReconciler) reconcilePublish(ctx context.Context, workspace *j
 // applyPublishResult trusts a result only when it names a PR URL. A succeeded
 // Job without one is a failed publish, never a success.
 func (r *WorkspaceReconciler) applyPublishResult(ctx context.Context, workspace *joczboxv1alpha1.Workspace, runner publish.Runner, jobName, value, repo, branch, base string, generation int64) {
-	now := metav1.Now()
-	status := &joczboxv1alpha1.PublishStatus{
-		Request:    value,
-		Repo:       repo,
-		Branch:     branch,
-		Base:       base,
-		JobName:    jobName,
-		FinishedAt: &now,
-	}
-	if current := workspace.Status.Publish; current != nil && current.StartedAt != nil {
-		status.StartedAt = current.StartedAt
-	}
-	workspace.Status.Publish = status
-
 	result, err := runner.Result(ctx, jobName)
 	if err != nil {
-		status.Phase = publishPhaseFailed
-		status.Message = "publish job finished without a readable result: " + err.Error()
-		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionPublished,
-			metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishFailed, status.Message, generation)
-		observePublish("failed", publishElapsed(status))
+		r.applyPublishOutcome(workspace, value, repo, branch, base, publish.Result{
+			Schema:  publish.Schema,
+			Outcome: publish.OutcomeFailed,
+			Reason:  publish.ReasonDownloadFailed,
+			Message: "publish job finished without a readable result: " + err.Error(),
+		}, generation)
 		return
 	}
+	r.applyPublishOutcome(workspace, value, repo, branch, base, result, generation)
+}
+
+// applyPublishOutcome records a result from either a Job or a provider
+// sandbox. It preserves the resource names and start time already recorded.
+func (r *WorkspaceReconciler) applyPublishOutcome(workspace *joczboxv1alpha1.Workspace, request, repo, branch, base string, result publish.Result, generation int64) {
+	now := metav1.Now()
+	status := workspace.Status.Publish
+	if status == nil || status.Request != request {
+		status = &joczboxv1alpha1.PublishStatus{Request: request}
+	}
+	status.Repo = repo
+	status.Branch = branch
+	status.Base = base
+	status.FinishedAt = &now
+	workspace.Status.Publish = status
 
 	switch {
 	case result.Outcome == publish.OutcomeRefused:

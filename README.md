@@ -144,6 +144,9 @@ The manager needs three things to reach the platform:
 | `--default-image` | `$JOCZBOX_DEFAULT_IMAGE` | Image used when the spec declares neither a digest nor a stream |
 | `--provider` | `$JOCZBOX_PROVIDERS` | Gateway credential provider attached to every sandbox, in addition to `spec.providers` (repeatable; the environment form is comma-separated). Attachment is what gives the sandbox placeholders instead of the real credential |
 | `--job-image` | `$JOCZBOX_JOB_IMAGE` | Seed/publish Job image (pinned by digest). Empty reports `Seeded=False` / `PublishFailed` rather than starting an unrunnable Job |
+| `--publish-provider` | `$JOCZBOX_PUBLISH_PROVIDER` | Provider attached to the short-lived publish sandbox (e.g. `joczbox-forgejo-push`). Empty keeps the push credential in the Job |
+| `--publish-policy-profile` | `$JOCZBOX_PUBLISH_POLICY_PROFILE` | ConfigMap for the publish sandbox; default `joczbox-publish-policy` and it must omit the L4 `forgejo` rule |
+| `--publish-sandbox-image` | `$JOCZBOX_PUBLISH_IMAGE` | Publish sandbox image; empty uses `--job-image` |
 | `--resync` | `60s` | Periodic requeue for remote state |
 | `--namespace` | `$POD_NAMESPACE`, else `joczbox` | The single namespace the operator is contained to; must match the Role and the Workspace location |
 
@@ -221,12 +224,15 @@ The write token is never injected into the workspace. The publish Job reads
 `joczbox-forgejo` host-side; the seed Job reads only
 `joczbox-operator-oidc`. Apply `config/bootstrap/publish-rbac.yaml` once.
 
-Stage 3 moves the publish credential into the gateway with the
-`joczbox-forgejo-push` provider
-(`config/bootstrap/forgejo-push-profile.yaml`). Importing a custom provider
-profile requires workspace admin; the operator credential is denied
-(`insufficient_workspace_role`). Until that hand-off, the Job remains the
-credential holder. See [`docs/write-mode.md`](docs/write-mode.md#seed-and-publish).
+Stage 3 moves the push credential into the gateway. With
+`--publish-provider=joczbox-forgejo-push` the operator creates a short-lived
+sandbox with that provider, the gate Job uploads a validated bundle, and the
+operator executes the push there. The sandbox holds only
+`openshell:resolve:env:…`; the gateway substitutes the real token at egress. The
+publish policy (`config/bootstrap/policy-publish.yaml`) must omit the L4
+`forgejo` rule. The provider profile is
+`config/bootstrap/forgejo-push-profile.yaml`; importing it is a workspace-admin
+hand-off. See [`docs/write-mode.md`](docs/write-mode.md#credential-relief-stage-3).
 
 ### Pairing link (OpenCode web login)
 
