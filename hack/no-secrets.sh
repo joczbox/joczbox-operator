@@ -18,11 +18,24 @@ report() {
 
 # Literal credential assignments (a name followed by a value, not a reference).
 if grep -rnE \
-  -e '(^|[^A-Za-z_])(GH_TOKEN|GITHUB_TOKEN|OPENCODE_SERVER_PASSWORD|CLIENT_SECRET|client-secret|password)[[:space:]]*[:=][[:space:]]*[^ "$<{(]' \
+  -e '(^|[^A-Za-z_])(GH_TOKEN|GITHUB_TOKEN|FORGEJO_TOKEN|PUSH_TOKEN|OPENCODE_SERVER_PASSWORD|CLIENT_SECRET|client-secret|password)[[:space:]]*[:=][[:space:]]*[^ "$<{(%]' \
   --include='*.go' --include='*.yaml' --include='*.yml' --include='*.json' --include='*.md' \
   api config internal specs docs hack 2>/dev/null |
-  grep -vE '(KeyClientSecret|KeyClientID|client-secret"|secretKeyRef|_test\.go|no-secrets\.sh)' >&2; then
+  grep -vE '(KeyClientSecret|KeyClientID|client-secret"|secretKeyRef|_test\.go|no-secrets\.sh|openshell:resolve:env:)' >&2; then
   report "possible credential literal"
+fi
+
+# Token-shaped literals must never be committed. Test fixtures build these at
+# runtime; a literal here would trip secret scanning.
+if grep -rnE \
+  -e 'ghp_[A-Za-z0-9]{36}' \
+  -e 'github_pat_[A-Za-z0-9_]{20,}' \
+  -e 'glpat-[A-Za-z0-9_-]{20,}' \
+  -e 'AKIA[0-9A-Z]{16}' \
+  --include='*.go' --include='*.yaml' --include='*.yml' --include='*.json' --include='*.md' \
+  api config internal specs docs hack 2>/dev/null |
+  grep -vE '(no-secrets\.sh|_test\.go|ghp_\$\(|ghp_%s|\[A-Za-z0-9\])' >&2; then
+  report "token-shaped literal"
 fi
 
 # Private keys and bearer tokens must never be committed.

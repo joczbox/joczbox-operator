@@ -126,7 +126,7 @@ The admin created `joczbox-forgejo-push` from
 provider and `config/bootstrap/policy-publish.yaml`. It reported:
 
 ```
-token=openshell:resolve:env:v6
+token=openshell:resolve:env:…
 pushed 54d3385 to agent/provider-probe
 54d33855690a79a224be8bfc9a95ba18bfa097bd  refs/heads/agent/provider-probe
 ```
