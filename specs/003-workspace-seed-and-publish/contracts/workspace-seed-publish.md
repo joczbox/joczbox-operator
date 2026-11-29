@@ -173,8 +173,8 @@ Created by the operator when `spec.seed.repos` differs from the recorded
 | Property | Contract |
 |---|---|
 | Image | The publish image (same toolchain) |
-| Service account | `joczbox-seed`: read the operator OIDC Secret only; repositories are cloned read-only from the declared forge |
-| Environment | `ORG`, `SANDBOX`, `WORKSPACE`, `REPOS` (JSON array of `{name, revision, url, dest}`), `GATEWAY_NAME`, `GATEWAY_ENDPOINT`, `RESULT_PATH`; `OIDC_*` from `joczbox-operator-oidc` |
+| Service account | `joczbox-seed`: read the operator OIDC Secret and the optional read-only `joczbox-forgejo-ro` Secret; repositories are cloned read-only from the declared forge |
+| Environment | `ORG`, `SANDBOX`, `WORKSPACE`, `REPOS` (JSON array of `{name, revision, url, dest}`), `GATEWAY_NAME`, `GATEWAY_ENDPOINT`, `RESULT_PATH`; `OIDC_*` from `joczbox-operator-oidc`; `FORGEJO_TOKEN` from `joczbox-forgejo-ro` when present (sent as `Authorization: token`) |
 | Behaviour | For each repo: clone `url` (the forge-neutral `<forgeURL>/<owner>/<repo>.git`) at the revision and upload to `/sandbox/src/<host>/<org>/<repo>`; write the layout (AGENTS.md, `opencode.json`, worktrees) once; write a result per repo |
 | Result | `joczbox.seed/v1`: `{schema, layoutHash, repos: [{name, revision, result, message}], finishedAt}`, written to `RESULT_PATH` and to the container termination message (the operator reads the message) |
 | Deadline | `activeDeadlineSeconds` 600; `backoffLimit: 1` (a transient registry/forge error may retry once) |

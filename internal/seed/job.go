@@ -33,6 +33,9 @@ const (
 	// DefaultOIDCSecret supplies the operator's client credentials so the Job
 	// can mint an OpenShell CLI token and upload through the gateway.
 	DefaultOIDCSecret = "joczbox-operator-oidc"
+	// DefaultReadSecret holds the optional read-only Forgejo token used to
+	// clone a private repository. The token is not a write credential.
+	DefaultReadSecret = "joczbox-forgejo-ro"
 	// DefaultGatewayName is the CLI gateway name the token bundle is written
 	// under. The endpoint is passed explicitly as well.
 	DefaultGatewayName = "okd"
@@ -54,6 +57,9 @@ func BuildJob(workspace *joczboxv1alpha1.Workspace, spec JobSpec) (*batchv1.Job,
 	}
 	if spec.OIDCSecret == "" {
 		spec.OIDCSecret = DefaultOIDCSecret
+	}
+	if spec.ReadSecret == "" {
+		spec.ReadSecret = DefaultReadSecret
 	}
 	if spec.GatewayName == "" {
 		spec.GatewayName = DefaultGatewayName
@@ -88,6 +94,17 @@ func BuildJob(workspace *joczboxv1alpha1.Workspace, spec JobSpec) (*batchv1.Job,
 		{Name: "GATEWAY_ENDPOINT", Value: spec.GatewayEndpoint},
 		{Name: "RESULT_PATH", Value: spec.ResultPath},
 	}
+	optional := true
+	env = append(env, corev1.EnvVar{
+		Name: "FORGEJO_TOKEN",
+		ValueFrom: &corev1.EnvVarSource{
+			SecretKeyRef: &corev1.SecretKeySelector{
+				LocalObjectReference: corev1.LocalObjectReference{Name: spec.ReadSecret},
+				Key:                  "FORGEJO_TOKEN",
+				Optional:             &optional,
+			},
+		},
+	})
 	env = append(env, oidcEnvironment(spec.OIDCSecret)...)
 
 	backoff := spec.BackoffLimit

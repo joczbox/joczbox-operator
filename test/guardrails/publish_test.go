@@ -43,7 +43,7 @@ type rbacDocument struct {
 func TestPublishJobsReadOnlyTheirCredentials(t *testing.T) {
 	documents := loadRBAC(t)
 	want := map[string][]string{
-		"joczbox-seed":    {"joczbox-operator-oidc"},
+		"joczbox-seed":    {"joczbox-forgejo-ro", "joczbox-operator-oidc"},
 		"joczbox-publish": {"joczbox-forgejo", "joczbox-operator-oidc"},
 	}
 	for _, document := range documents {

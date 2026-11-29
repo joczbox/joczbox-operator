@@ -48,14 +48,18 @@ type RepoSpec struct {
 // JobSpec is everything the seed Job needs. It carries the name of the Secret
 // it reads for the gateway token, never the credential itself.
 type JobSpec struct {
-	Name                    string
-	Org                     string
-	Sandbox                 string
-	Workspace               string
-	Repos                   []RepoSpec
-	Image                   string
-	ServiceAccount          string
-	OIDCSecret              string
+	Name           string
+	Org            string
+	Sandbox        string
+	Workspace      string
+	Repos          []RepoSpec
+	Image          string
+	ServiceAccount string
+	OIDCSecret     string
+	// ReadSecret holds a read-only Forgejo token (key FORGEJO_TOKEN) for
+	// cloning a private repository. It is optional: public repos clone without
+	// it, and a missing Secret leaves the variable unset.
+	ReadSecret              string
 	GatewayName             string
 	GatewayEndpoint         string
 	ResultPath              string

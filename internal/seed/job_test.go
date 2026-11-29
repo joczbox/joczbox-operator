@@ -56,9 +56,15 @@ func TestBuildJobCarriesTheContract(t *testing.T) {
 	container := job.Spec.Template.Spec.Containers[0]
 	env := map[string]string{}
 	oidc := map[string]string{}
+	var readSource string
+	var readOptional bool
 	for _, e := range container.Env {
 		if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil {
 			oidc[e.Name] = e.ValueFrom.SecretKeyRef.Name + "/" + e.ValueFrom.SecretKeyRef.Key
+			if e.Name == "FORGEJO_TOKEN" {
+				readSource = oidc[e.Name]
+				readOptional = e.ValueFrom.SecretKeyRef.Optional != nil && *e.ValueFrom.SecretKeyRef.Optional
+			}
 			continue
 		}
 		env[e.Name] = e.Value
@@ -79,6 +85,9 @@ func TestBuildJobCarriesTheContract(t *testing.T) {
 	}
 	if _, ok := oidc["GH_TOKEN"]; ok {
 		t.Fatal("the seed Job must not receive a forge write credential")
+	}
+	if readSource != DefaultReadSecret+"/FORGEJO_TOKEN" || !readOptional {
+		t.Fatalf("read credential = %q optional=%v, want %s/FORGEJO_TOKEN optional", readSource, readOptional, DefaultReadSecret)
 	}
 
 	var repos []RepoSpec

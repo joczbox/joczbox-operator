@@ -145,7 +145,12 @@ spec:
 The clone URL is `<forgeURL>/<owner>/<repo>.git`; the local layout is always
 `/sandbox/src/<org>/<repo>`, so the forge can change without changing the
 workspace shape. The Job uploads through the gateway using a CLI token minted
-from `joczbox-operator-oidc`; it needs no interactive login. `Seeded=True` with
+from `joczbox-operator-oidc`; it needs no interactive login. A private forge
+repository needs a **read-only** token in Secret `joczbox-forgejo-ro` (key
+`FORGEJO_TOKEN`), which the seed Job reads as `FORGEJO_TOKEN` and sends as an
+`Authorization: token` header. The Secret is optional: a public repository
+clones without it, and a missing Secret leaves the variable unset. This is a
+read credential; the write token is never available to the seed Job. `Seeded=True` with
 `SeedSkipped` means there was nothing to do (no repos, or every requested
 revision already recorded).
 **OpenCode project registration (T026a).** The OpenCode project API requires a
