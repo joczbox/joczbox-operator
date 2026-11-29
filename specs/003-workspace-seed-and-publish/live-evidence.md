@@ -190,8 +190,8 @@ deleted afterwards (sandbox and PVC removed).
 
 | Artifact | Reference |
 |---|---|
-| Operator commit | `78bab39` on `003-workspace-seed-and-publish` |
-| Image commit | `1c2d62e` on `joczbox-image` `main` |
+| Operator commit | `6f38df3` on `003-workspace-seed-and-publish` |
+| Image commit | `d9346a5` on `joczbox-image` `main` |
 | Operator image | `registry.example.com/joczbox/joczbox-operator@sha256:3f99c336131788788b724ed01265830339f2d950212acb0897609bea79cb0c75` |
 | Publish image | `registry.example.com/joczbox/joczbox-publish@sha256:5b11bef67e32d44f3b544d960322914782e439b9d6ef5fab9d9f2cf3b2f3ffee` (`JOCZBOX_JOB_IMAGE`) |
 | Provider | `joczbox-forgejo-push` (type `joczbox-forgejo-push`, credential key `FORGEJO_TOKEN`) |
