@@ -46,7 +46,7 @@ recorded, so the next reconcile is a no-op.
 Two seed-upload defects were found and fixed:
 
 - the upload CLI copies a directory *into* the destination, so the Job uploads
-  the clone to the parent (`dest/<repo>`, not `dest/<repo>/<repo>`);
+  the clone to the parent (`dest/example-repo`, not `dest/example-repo/example-repo`);
 - the upload honours git-ignore by default and dropped `.git`; the Job now uses
   `--no-git-ignore`.
 
@@ -190,10 +190,10 @@ deleted afterwards (sandbox and PVC removed).
 
 | Artifact | Reference |
 |---|---|
-| Operator commit | `0465271` on `main` (fast-forward merge of `003-workspace-seed-and-publish`) |
+| Operator commit | `11df684` on `main` (rewritten `003-workspace-seed-and-publish`; the genericized tree is the final local head) |
 | Image commit | `fb34b67` on `joczbox-image` `main` |
-| Operator image | `registry.example.com/joczbox/joczbox-operator@sha256:567eff880127bf762fd8f410ae924a40a3db9b6e6800d208d943ebe36eb07456` |
-| Publish image | `registry.example.com/joczbox/joczbox-publish@sha256:228d1f024e97d7da93ae0e7dde8f7f10dbc4525d67247af922b4c9042bbf7d63` (`JOCZBOX_JOB_IMAGE`, pinned in the write-mode overlay) |
+| Operator image | `registry.example.com/joczbox/joczbox-operator@sha256:<digest>` |
+| Publish image | `registry.example.com/joczbox/joczbox-publish@sha256:<digest>` (`JOCZBOX_JOB_IMAGE`, pinned in the write-mode overlay) |
 | Provider | `joczbox-forgejo-push` (type `joczbox-forgejo-push`, credential key `FORGEJO_TOKEN`) |
 | Publish policy | ConfigMap `joczbox-publish-policy`, key `policy.yaml` |
 | Gate policy | `config/bootstrap/policy-publish.yaml` (no L4 `forgejo` rule) |
@@ -230,6 +230,9 @@ a legacy exception. New workspaces contain no forge credential. Recreating
 ## Remaining
 
 `T029`, `T053` and `T055`–`T061` are complete. The only outstanding item is
-`T062`, the branch push: the token in `.opencode/tmp/gh.env` is rejected by
-GitHub, so the operator commits remain local. The `joczbox-image` `main` commits
-also need pushing to its gogs remote.
+`T062`, the branch push. The operator `main` is a normal fast-forward to
+`origin` (the old local synthetic-literal commits were never on GitHub), but the
+operator **gogs** remote still has the pre-rewrite `main`; pushing it requires
+`git push --force-with-lease gogs main`. The `joczbox-image` `main` commits also
+need pushing to its gogs remote. Both remotes require credentials: the GitHub
+token is invalid and gogs prompts for a username.

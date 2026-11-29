@@ -84,7 +84,7 @@ transfers content; it is not a repository sanitiser); scanning only the diff
 
 ## R5 — Single-flight and replay
 
-**Decision**: the annotation value (`<repo>:<branch>`) is recorded verbatim in
+**Decision**: the annotation value (`example-repo:<branch>`) is recorded verbatim in
 `status.publish.request`. A reconcile starts a Job only when the annotation
 value differs from the recorded request and no Job for that request is active.
 Re-annotating with the same value does not restart a completed publish; a new

@@ -40,7 +40,7 @@ Validation:
 
 | Annotation | Value | Meaning |
 |---|---|---|
-| `joczbox.kieley.io/publish` | `<repo>:<branch>` | Request publication of one branch of one repository. A new value is a new request; the value is recorded verbatim in status. |
+| `joczbox.kieley.io/publish` | `example-repo:<branch>` | Request publication of one branch of one repository. A new value is a new request; the value is recorded verbatim in status. |
 | `joczbox.kieley.io/reconcile` | any | Existing manual reconcile trigger. |
 | `joczbox.kieley.io/confirm-delete` | workspace name | Existing delete gate. Unchanged. |
 

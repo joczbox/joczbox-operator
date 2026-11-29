@@ -83,7 +83,7 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 ### Implementation
 
 - [X] T022 [US1] Implement the seed planner in `internal/seed/plan.go` (declared vs recorded revision; per-repo plan; record the observed default branch).
-- [X] T022a [US1] Add the forge-neutral clone URL (`<forgeURL>/<owner>/<repo>.git`) to `seed.RepoSpec` and the Job environment.
+- [X] T022a [US1] Add the forge-neutral clone URL (`<forgeURL>/<owner>/example-repo.git`) to `seed.RepoSpec` and the Job environment.
 - [X] T023 [US1] Implement layout generation in `internal/seed/layout.go`.
 - [X] T023a [US1] Implement context staging: in `images/publish/seed.sh` copy `WorkspaceSpec.seed.context.paths` into `/sandbox/context/<task>/` and write `task.json`.
 - [X] T023b [P] [US1] Unit/contract test: declared context paths are present under `/sandbox/context/<task>/` with a valid `task.json`.
@@ -121,7 +121,7 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 - [X] T035 [US2] Implement the gates in `internal/publish/gates.go` (branch, ahead, paths, secret, commit checks), each returning a `reason`.
 - [X] T036 [US2] Implement the publish Job builder in `internal/publish/job.go` per contract §3, retargeted to Forgejo; default push Secret `joczbox-forgejo`.
 - [X] T037 [US2] Implement publish orchestration in `internal/controller/publish.go`: annotation → validation → single-flight → Job → result → status/metrics; invalid values refuse without a Job; record `WorkspaceStatus.publish.base` from the seeded default branch.
-- [X] T038 [IMG] Implement `images/publish/publish.sh`: mint the CLI token from the OIDC env, `openshell sandbox download`, sanitise, gates, push to Forgejo with `FORGEJO_TOKEN`, open the PR through `POST /api/v1/repos/<owner>/<repo>/pulls`, write `RESULT_PATH`; exit non-zero on any refusal. Secret scan covers `base..branch` and the final tree; redact the token.
+- [X] T038 [IMG] Implement `images/publish/publish.sh`: mint the CLI token from the OIDC env, `openshell sandbox download`, sanitise, gates, push to Forgejo with `FORGEJO_TOKEN`, open the PR through `POST /api/v1/repos/<owner>/example-repo/pulls`, write `RESULT_PATH`; exit non-zero on any refusal. Secret scan covers `base..branch` and the final tree; redact the token.
 - [X] T038a [P] [US2] Unit test: a sentinel token passed to the publish script never appears in its stdout/stderr, the result file, events or status.
 - [X] T038b [P] [IMG] Shell test `images/publish/test/publish-test.sh`: a local bare remote + stub gateway/forge API proves the branch gate, the path gate, the push and the PR call.
 - [X] T039 [US2] Wire the reconcile path: publish only when the workspace is `Ready` and seeded; a publish never blocks exposure.
@@ -165,7 +165,7 @@ are P1; US3 (credential relief) is P2. Within each story, tests come first.
 - [X] T059 Amend FR-004/SC-001 for the one-time UI registration fallback and FR-013/SC-005/SC-006 for the seeded-snapshot read model.
 - [X] T060 Rewrite `spec.md`, `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/` and this ledger to the Forgejo/provider design.
 - [X] T061 Merge `003-workspace-seed-and-publish` into `main` locally and run `make test`/`make lint` on `main`.
-- [ ] T062 Push `main` to the operator remote and `joczbox-image` `main` to gogs. Both remotes currently require credentials: the GitHub token is invalid and gogs prompts for a username. The local `main` merges are complete and green.
+- [ ] T062 Push `main` to the operator remote and `joczbox-image` `main` to gogs. The operator `origin` push is a normal fast-forward; the operator **gogs** remote still has the pre-rewrite `main`, so it needs `--force-with-lease`. Both remotes require credentials: the GitHub token is invalid and gogs prompts for a username. The local `main` merges are complete and green.
 
 ## Phase 6: Polish and cross-cutting
 

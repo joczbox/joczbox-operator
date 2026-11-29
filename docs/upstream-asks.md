@@ -33,7 +33,7 @@ through the API, and the operator's platform identity has to be inserted into
 **Evidence.**
 
 ```text
-POST /api/hypershell/v1/gateways/example-client-id…/access
+POST /api/hypershell/v1/gateways/example-client-id/access
 {"username":"service-account-hs-sa-…","role":"user"}
 404 {"code":"not-found","reason":"user \"service-account-…\" was not found in the identity directory …"}
 ```

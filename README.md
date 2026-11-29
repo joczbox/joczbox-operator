@@ -201,8 +201,8 @@ spec:
         revision: main
 ```
 
-The clone URL is `<forgeURL>/<owner>/<repo>.git`; the layout is always
-`/sandbox/src/<org>/<repo>`. The seed Job mints a gateway CLI token from the
+The clone URL is `<forgeURL>/<owner>/example-repo.git`; the layout is always
+`/sandbox/src/<org>/example-repo`. The seed Job mints a gateway CLI token from the
 operator OIDC Secret, so it needs no interactive login.
 
 Publish a validated task branch with an annotation:
@@ -237,7 +237,7 @@ hand-off. See [`docs/write-mode.md`](docs/write-mode.md#credential-relief-stage-
 
 ### Pairing link (OpenCode web login)
 
-`hack/pairing-link.sh <workspace>` mints one, waits for the Secret, and prints
+`hack/pairing-link.sh example-workspace` mints one, waits for the Secret, and prints
 it. The manual form:
 
 The sandbox's OpenCode service mints a one-time link on request. It **works once
@@ -252,7 +252,7 @@ kubectl -n joczbox get secret joczbox-pairing-sandbox-1 \
 ```
 
 Open the printed URL in a browser against the public host
-(`https://<workspace>--<sandbox>--svc.<base-domain>/`). The Secret also carries
+(`https://example-workspace--sandbox-1--svc.<base-domain>/`). The Secret also carries
 `joczbox.kieley.io/refreshed-at` and `joczbox.kieley.io/expires-at` so the
 validity window is visible without reading the value. Inside the sandbox use
 `/usr/local/bin/k8s-pair`, not a bare `opencode pair`: the bare command prints

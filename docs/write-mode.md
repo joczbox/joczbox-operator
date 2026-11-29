@@ -118,8 +118,8 @@ resync; exposure is evaluated regardless.
 Verify from outside the sandbox:
 
 ```sh
-openshell sandbox provider list <sandbox>            # the attached set
-kubectl -n <sandbox-ns> exec <sandbox> -- sh -c \
+openshell sandbox provider list sandbox-1            # the attached set
+kubectl -n <sandbox-ns> exec sandbox-1 -- sh -c \
   'for p in $(pgrep -x opencode); do tr "\0" "\n" < /proc/$p/environ |
      grep "^ENMAAS_API_KEY="; done'                  # a placeholder, not the key
 ```
@@ -142,8 +142,8 @@ spec:
         revision: main
 ```
 
-The clone URL is `<forgeURL>/<owner>/<repo>.git`; the local layout is always
-`/sandbox/src/<org>/<repo>`, so the forge can change without changing the
+The clone URL is `<forgeURL>/<owner>/example-repo.git`; the local layout is always
+`/sandbox/src/<org>/example-repo`, so the forge can change without changing the
 workspace shape. The Job uploads through the gateway using a CLI token minted
 from `joczbox-operator-oidc`; it needs no interactive login. A private forge
 repository needs a **read-only** token in Secret `joczbox-forgejo-ro` (key
@@ -180,7 +180,7 @@ publish Job per annotation value. The Job:
    protected or out-of-allow-list path, a credential shape in `base..branch`
    history or the final tree, and a failing pre-commit hook;
 4. uploads the validated bundle to the provider sandbox; the operator executes
-   `push.sh` there, which pushes to `<forgeURL>/<owner>/<repo>.git` and opens
+   `push.sh` there, which pushes to `<forgeURL>/<owner>/example-repo.git` and opens
    the PR through `POST /api/v1/repos/.../pulls` with the placeholder.
 
 Neither the workspace nor the gate Job receives the write token. `Published=True`
@@ -252,7 +252,7 @@ attaches the provider by name; it never reads the token.
 apply an `HTTPRoute` and `BackendTrafficPolicy` next to the gateway. A route
 failure keeps the sandbox and reports `Exposed=False/RouteNotApplied`.
 
-The public host is `<workspace>--<sandbox>--svc.<base-domain>`. The status
+The public host is `example-workspace--sandbox-1--svc.<base-domain>`. The status
 `exposedServices` URL is the gateway's own view and may carry its internal
 `:8080`; use the route host on 443.
 

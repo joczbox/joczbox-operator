@@ -17,7 +17,7 @@ Add a purpose (`spec.mode`) to a workspace and implement the first purpose —
    install the oczjflow layout (AGENTS.md, `opencode.json`, worktrees) and stage
    the task context, so an agent session starts on the org project. Seeding is
    idempotent and receives no write credential.
-2. **Publish**: a human annotation (`joczbox.kieley.io/publish=<repo>:<branch>`)
+2. **Publish**: a human annotation (`joczbox.kieley.io/publish=example-repo:<branch>`)
    makes the operator create a short-lived sandbox with the
    `joczbox-forgejo-push` provider. A gate Job downloads the repository from
    the workspace, sanitises it, scans for secrets, runs the repository's commit

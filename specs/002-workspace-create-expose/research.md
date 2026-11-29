@@ -18,11 +18,11 @@ from documentation.
 | R8 | A first delete can time out while completing; a retry returns success and the object is gone | cleanup probe: `Unavailable: upstream request timeout`, then `delete attempt 1: err=<nil>`, `sandbox is gone` |
 | R9 | There are no sandbox templates; the only OpenShell workspace is `default` | `SandboxTemplates.ListAll → null`, `Workspaces → [default/Active]` |
 | R10 | `SandboxSpec` has no storage field; the live PVC is 2 Gi on `lvms-vg-md127-1`; sandbox pods have no resource requests | live sandbox spec, PVC, pod |
-| R11 | Image pull is a RoleBinding in the image namespace to `system:serviceaccount:<gateway-ns>-<workspace>:openshell-gateway-sandbox` | puller RoleBindings present; SA exists in both namespaces |
+| R11 | Image pull is a RoleBinding in the image namespace to `system:serviceaccount:<gateway-ns>-example-workspace:openshell-gateway-sandbox` | puller RoleBindings present; SA exists in both namespaces |
 | R12 | Credentials arrive as environment values at create; the runtime password is otherwise generated inside the sandbox and captured from `/sandbox/tokens.env` | `create-sandbox.sh`, `capture-runtime-secret.sh`, live env keys |
 | R13 | The pairing link comes from `Exec` `/usr/local/bin/k8s-pair`; `OPENCODE_PAIR_URL` must be the public `--svc` host set at create | `pair.sh`, live env |
 | R14 | The gateway's `server_sans` includes `*.gw.example.com`; the change is Helm-managed and may be dropped on upgrade | `openshell-gateway-config` |
-| R15 | The gateway record gives namespace, endpoint, version; the workspace namespace is `<gateway-ns>-<workspace>` | live record and namespaces |
+| R15 | The gateway record gives namespace, endpoint, version; the workspace namespace is `<gateway-ns>-example-workspace` | live record and namespaces |
 
 ## Decisions
 

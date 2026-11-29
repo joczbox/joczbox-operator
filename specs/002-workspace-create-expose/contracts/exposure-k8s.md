@@ -9,19 +9,19 @@ record), owned by the `Workspace`:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: <sandbox>-services
-  namespace: <gateway-namespace>
+  name: sandbox-1-services
+  namespace: openshell-example
   labels:
     app.kubernetes.io/part-of: joczbox
     app.kubernetes.io/managed-by: joczbox-operator
     joczbox.kieley.io/workspace: <name>
-    joczbox.kieley.io/sandbox: <sandbox>
+    joczbox.kieley.io/sandbox: sandbox-1
 spec:
   parentRefs:
     - name: example-gateway-listener
       namespace: openshift-ingress
       sectionName: grpc
-  hostnames: ["<workspace>--<sandbox>--svc.<baseDomain>"]
+  hostnames: ["example-workspace--sandbox-1--svc.<baseDomain>"]
   rules:
     - filters:
         - type: RequestHeaderModifier
@@ -38,18 +38,18 @@ spec:
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
 metadata:
-  name: <sandbox>-streaming
-  namespace: <gateway-namespace>
+  name: sandbox-1-streaming
+  namespace: openshell-example
   labels:
     app.kubernetes.io/part-of: joczbox
     app.kubernetes.io/managed-by: joczbox-operator
     joczbox.kieley.io/workspace: <name>
-    joczbox.kieley.io/sandbox: <sandbox>
+    joczbox.kieley.io/sandbox: sandbox-1
 spec:
   targetRefs:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
-      name: <sandbox>-services
+      name: sandbox-1-services
   timeout:
     http:
       requestTimeout: "0s"
@@ -60,7 +60,7 @@ spec:
 ## Rules
 
 1. **Naming** is per sandbox so several workspaces coexist.
-2. **Host** is `<workspace>--<sandbox>--svc.<baseDomain>`; the gateway returns
+2. **Host** is `example-workspace--sandbox-1--svc.<baseDomain>`; the gateway returns
    the same host with its internal `:8080`, which status reports verbatim.
 3. **Server-side apply** with field manager `joczbox-operator`. The objects
    carry ownership labels, not an owner reference: the `Workspace` lives in the

@@ -3,7 +3,7 @@
 Date: 2026-11-25
 Cluster: OKD, single node, Kubernetes v1.35.5 (`api.example.com:6443`)
 Namespace: `joczbox`
-Image: `registry.example.com/joczbox/joczbox-operator@sha256:5ef2652cfa56bbb5e1637d4de629626c678d48a1470f99064f8776fe99b3b346`
+Image: `registry.example.com/joczbox/joczbox-operator@sha256:<digest>`
 Gateway: `example-gateway` (`example-client-id`, namespace `openshell-example`), server `0.1.10`
 Sandbox: `sandbox-1` (namespace `openshell-example-default`), policy version 1
 

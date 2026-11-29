@@ -26,19 +26,19 @@ gateway takes literal environment values).
 |---|---|
 | `OPENCODE_SERVER_PASSWORD` | runtime Secret (generated once) |
 | `GH_TOKEN` | GitHub Secret, when referenced and present |
-| `OPENCODE_PAIR_URL` | `https://<workspace>--<sandbox>--svc.<baseDomain>/` |
-| `OPENCODE_WEB_ORIGIN` | `https://<workspace>--<sandbox>--web.<baseDomain>` (CORS only; the web client is not exposed) |
+| `OPENCODE_PAIR_URL` | `https://example-workspace--sandbox-1--svc.<baseDomain>/` |
+| `OPENCODE_WEB_ORIGIN` | `https://example-workspace--sandbox-1--web.<baseDomain>` (CORS only; the web client is not exposed) |
 | `OPENCODE_PROJECT_DIR` | optional; from spec if added later |
 
 ## Image pull
 
 The sandbox service account lives in the workspace namespace
-(`<gateway-ns>-<workspace>`). The operator ensures:
+(`<gateway-ns>-example-workspace`). The operator ensures:
 
 ```yaml
 kind: RoleBinding
 metadata:
-  name: <workspace>-image-puller
+  name: example-workspace-image-puller
   namespace: <image namespace>       # joczbox
 roleRef:
   kind: ClusterRole
@@ -46,7 +46,7 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: openshell-gateway-sandbox
-    namespace: <gateway-ns>-<workspace>
+    namespace: <gateway-ns>-example-workspace
 ```
 
 The workspace namespace is derived from the gateway record and the OpenShell

@@ -32,8 +32,8 @@ objects only.
 ## Deploy the manager (read-only)
 
 ```sh
-make docker-build docker-push IMG=<registry>/joczbox/joczbox-operator:dev
-make deploy IMG=<registry>/joczbox/joczbox-operator:dev DEPLOY_NAMESPACE=joczbox
+make docker-build docker-push IMG=registry.example.com/joczbox/joczbox-operator:dev
+make deploy IMG=registry.example.com/joczbox/joczbox-operator:dev DEPLOY_NAMESPACE=joczbox
 kubectl -n joczbox rollout status deploy/joczbox-operator-controller-manager
 ```
 

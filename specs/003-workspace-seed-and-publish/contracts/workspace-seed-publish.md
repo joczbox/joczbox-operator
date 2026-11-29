@@ -73,7 +73,7 @@ shape with `observedGeneration`.
 ## 2. Publish annotation contract
 
 ```
-joczbox.kieley.io/publish: <repo>:<branch>
+joczbox.kieley.io/publish: example-repo:<branch>
 ```
 
 - Exactly one `:`. `repo` is a DNS label; `branch` is a valid git ref.
@@ -178,7 +178,7 @@ Created by the operator when `spec.seed.repos` differs from the recorded
 | Image | The publish image (same toolchain) |
 | Service account | `joczbox-seed`: read the operator OIDC Secret and the optional read-only `joczbox-forgejo-ro` Secret; repositories are cloned read-only from the declared forge |
 | Environment | `ORG`, `SANDBOX`, `WORKSPACE`, `REPOS` (JSON array of `{name, revision, url, dest}`), `GATEWAY_NAME`, `GATEWAY_ENDPOINT`, `RESULT_PATH`; `OIDC_*` from `joczbox-operator-oidc`; `FORGEJO_TOKEN` from `joczbox-forgejo-ro` when present (sent as `Authorization: token`) |
-| Behaviour | For each repo: clone `url` (the forge-neutral `<forgeURL>/<owner>/<repo>.git`) at the revision with `Authorization: token` passed via `GIT_CONFIG_*`, and upload with `--no-git-ignore` to the parent of `/sandbox/src/<host>/<org>/<repo>` so `.git` and the directory name are preserved; write the layout and a result per repo |
+| Behaviour | For each repo: clone `url` (the forge-neutral `<forgeURL>/<owner>/example-repo.git`) at the revision with `Authorization: token` passed via `GIT_CONFIG_*`, and upload with `--no-git-ignore` to the parent of `/sandbox/src/<host>/<org>/example-repo` so `.git` and the directory name are preserved; write the layout and a result per repo |
 | Result | `joczbox.seed/v1`: `{schema, layoutHash, repos: [{name, revision, result, message}], finishedAt}`, written to `RESULT_PATH` and to the container termination message (the operator reads the message) |
 | Deadline | `activeDeadlineSeconds` 600; `backoffLimit: 1` (a transient registry/forge error may retry once) |
 

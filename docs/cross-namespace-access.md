@@ -33,7 +33,7 @@ agent-sandbox `Sandbox` CR, and S0 deliberately does not read it.
 | Keycloak token endpoint | `hypershell-keycloak` (route) | HTTPS `443` | Egress + credential | No RBAC |
 | OpenShell gateway | `openshell-<gateway-id>` (route) | HTTPS `443` gRPC | Egress + OIDC client credential | No RBAC |
 | Platform identity | realm `hypershell` | token audiences | Two grants: `platform-*` (API, `aud=hypershell-api`) and `client-*` (gateway, `aud=<gateway client>`) | No RBAC |
-| agent-sandbox `Sandbox` | `openshell-<gateway-id>-<workspace>` | `get` **if** corroboration is enabled | `Role` + `RoleBinding` in that namespace | No (opt-in artifact, not applied) |
+| agent-sandbox `Sandbox` | `openshell-<gateway-id>-example-workspace` | `get` **if** corroboration is enabled | `Role` + `RoleBinding` in that namespace | No (opt-in artifact, not applied) |
 | CRD | cluster | install `workspaces.joczbox.kieley.io` | `make install` by an admin | **Yes, install-time only** |
 
 So the complete runtime privilege set is three rules in one namespace:
@@ -91,7 +91,7 @@ The CR lives in the **workspace namespace**, not the gateway namespace:
 | gateway | `openshell-example` | `hypershell.redhat.io/managed: "true"` |
 | sandbox `sandbox-1` | `openshell-example-default` | `openshell.ai/managed-by: openshell` |
 
-The workspace namespace is derived as `<gateway-namespace>-<workspace>`; the
+The workspace namespace is derived as `openshell-example-example-workspace`; the
 workspace name is `default` in the current adapter (`internal/gateway`). Confirm
 both before relying on it — a gateway re-creation changes the hash.
 
@@ -193,7 +193,7 @@ Note the absence of a rule for the gateway Service: the gateway is reached on
 ## Appendix: observed facts (2026-11-25)
 
 ```text
-hypershell.example.com.hypershell.svc         ClusterIP 10.0.0.10  8000,9000,8434,4433
+hypershell.example.com         ClusterIP 10.0.0.10  8000,9000,8434,4433
 openshell-gateway.openshell-example ClusterIP 10.0.0.10 8080,8090,9090
 sandbox sandbox-1                            openshell-example-default (Ready)
 gateway namespace label                      hypershell.redhat.io/managed=true
