@@ -34,7 +34,7 @@
     },
     "failureKind": {
       "type": "string",
-      "enum": ["none", "model-unavailable", "agent"],
+      "enum": ["none", "model-unavailable", "agent", "missing-change"],
       "description": "Structured substitute for parsing the agent's output: none on success, model-unavailable when the provider rejected the model, agent otherwise."
     },
     "commit": {

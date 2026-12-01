@@ -21,10 +21,12 @@ type TaskSpec struct {
     // +kubebuilder:validation:Pattern=`^[a-z0-9]+(-[a-z0-9]+)*$`
     Change string `json:"change"`
 
-    // TimeoutSeconds bounds the agent run.
+    // TimeoutSeconds bounds the agent run. No CRD default: a default on a
+    // nested field materialises an otherwise-empty `task` block, which would
+    // make every interactive workspace fail the "task fields in interactive
+    // mode" check. The operator applies 1800 s at run time instead.
     // +kubebuilder:validation:Minimum=60
     // +kubebuilder:validation:Maximum=7200
-    // +kubebuilder:default=1800
     // +optional
     TimeoutSeconds int32 `json:"timeoutSeconds,omitempty"`
 }
@@ -48,6 +50,10 @@ type TaskStatus struct {
     Message string `json:"message,omitempty"`
 }
 ```
+
+`Repo` and `Change` are `+optional` in the schema because Kubernetes cannot
+express "required when mode is task" across sibling fields; `validateTask`
+enforces both at reconcile time and reports `Valid=False` instead.
 
 Conditions: `TaskRunning`, `TaskSucceeded`, `TaskFailed`, `NoChanges`, each with
 `observedGeneration`. The pull-request URL stays in `status.publish`.
