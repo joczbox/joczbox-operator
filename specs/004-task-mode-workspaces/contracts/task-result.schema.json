@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://joczbox.kieley.io/contracts/task-result.v1.json",
+  "title": "Task result (joczbox.task-result/v1)",
+  "description": "Written atomically by the sandbox supervisor to /sandbox/task/result.json after every attempt. The operator reads it; a missing, unparsable or version-mismatched result is a terminal failure.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "attempt",
+    "exitCode",
+    "timedOut",
+    "failureKind",
+    "finishedAt"
+  ],
+  "properties": {
+    "schema": {
+      "const": "joczbox.task-result/v1"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4
+    },
+    "exitCode": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "description": "Exit status of the agent process; 124 when the supervisor's timeout fired."
+    },
+    "timedOut": {
+      "type": "boolean",
+      "description": "True when the supervisor's own timeout terminated the run. Takes precedence over failureKind."
+    },
+    "failureKind": {
+      "type": "string",
+      "enum": ["none", "model-unavailable", "agent"],
+      "description": "Structured substitute for parsing the agent's output: none on success, model-unavailable when the provider rejected the model, agent otherwise."
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^(|[a-f0-9]{40})$",
+      "description": "Commit the supervisor created on the change branch; empty when the work tree was unchanged."
+    },
+    "outputTail": {
+      "type": "string",
+      "maxLength": 1024,
+      "description": "Redacted, length-bounded tail of the agent output. Never the full log."
+    },
+    "finishedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

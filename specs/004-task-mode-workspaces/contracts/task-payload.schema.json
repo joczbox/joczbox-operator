@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://joczbox.kieley.io/contracts/task-payload.v1.json",
+  "title": "Task payload (joczbox.task/v1)",
+  "description": "Written by the operator to /sandbox/task/payload.json after seeding and after the change directory is verified. The sandbox supervisor reads it and runs the agent.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "repo",
+    "change",
+    "branch",
+    "attempt",
+    "timeoutSeconds",
+    "payloadHash"
+  ],
+  "properties": {
+    "schema": {
+      "const": "joczbox.task/v1"
+    },
+    "repo": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 63,
+      "description": "Seeded repository name; must match a spec.seed.repos[].name."
+    },
+    "change": {
+      "type": "string",
+      "maxLength": 63,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "OpenSpec change name."
+    },
+    "branch": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^opsx/[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "Derived from change; the supervisor must check the checkout is on it."
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4,
+      "description": "1-based attempt; 4 is the last permitted run (initial + three retries)."
+    },
+    "timeoutSeconds": {
+      "type": "integer",
+      "minimum": 60,
+      "maximum": 7200,
+      "default": 1800
+    },
+    "payloadHash": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$",
+      "description": "SHA-256 of the canonical payload body, so a stale payload is detectable."
+    }
+  }
+}
