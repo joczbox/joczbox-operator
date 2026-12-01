@@ -17,6 +17,7 @@ limitations under the License.
 package controller
 
 import (
+	"reflect"
 	"regexp"
 	"strings"
 
@@ -137,17 +138,54 @@ func validateMode(ws *joczboxv1alpha1.Workspace) error {
 		}
 		return nil
 	case joczboxv1alpha1.WorkspaceModeTask:
-		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
-			"spec.mode %q is not implemented; use %q", joczboxv1alpha1.WorkspaceModeTask, joczboxv1alpha1.WorkspaceModeInteractive)
+		return validateTask(ws)
 	default:
 		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
 			"spec.mode %q is not %q or %q", ws.Spec.Mode, joczboxv1alpha1.WorkspaceModeInteractive, joczboxv1alpha1.WorkspaceModeTask)
 	}
 }
 
-// taskSpecEmpty reports whether the reserved task block is untouched.
+// taskSpecEmpty reports whether the task block is untouched. Comparing the whole
+// struct means a new field cannot silently escape the interactive-mode check.
 func taskSpecEmpty(task joczboxv1alpha1.TaskSpec) bool {
-	return task.Repo == "" && task.Ref == "" && task.SpecPath == "" && task.Branch == ""
+	return reflect.DeepEqual(task, joczboxv1alpha1.TaskSpec{})
+}
+
+// taskChangeRE bounds an OpenSpec change name; the branch derives from it.
+var taskChangeRE = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// validateTask checks a mode: task declaration. The CRD enforces the field
+// shape; this rejects what would only fail later, after a sandbox exists.
+func validateTask(ws *joczboxv1alpha1.Workspace) error {
+	task := ws.Spec.Task
+	if strings.TrimSpace(task.Repo) == "" {
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"spec.task.repo is required with mode %q", joczboxv1alpha1.WorkspaceModeTask)
+	}
+	if strings.TrimSpace(task.Change) == "" {
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"spec.task.change is required with mode %q", joczboxv1alpha1.WorkspaceModeTask)
+	}
+	if len(task.Change) > maxDNSLabel || !taskChangeRE.MatchString(task.Change) {
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"spec.task.change %q is not a kebab-case change name", task.Change)
+	}
+	if task.TimeoutSeconds != 0 && (task.TimeoutSeconds < 60 || task.TimeoutSeconds > 7200) {
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"spec.task.timeoutSeconds %d is outside 60..7200", task.TimeoutSeconds)
+	}
+	declared := false
+	for _, repo := range ws.Spec.Seed.Repos {
+		if repo.Name == task.Repo {
+			declared = true
+			break
+		}
+	}
+	if !declared {
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"spec.task.repo %q is not declared in spec.seed.repos", task.Repo)
+	}
+	return nil
 }
 
 // validateSeed checks the declared repositories and context. The CRD enforces

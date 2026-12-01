@@ -229,18 +229,29 @@ spec:
               task:
                 description: 'Task is reserved for mode: task.'
                 properties:
-                  branch:
-                    maxLength: 128
-                    type: string
-                  ref:
-                    maxLength: 128
+                  change:
+                    description: Change is the OpenSpec change name; the branch is
+                      opsx/<change>.
+                    maxLength: 63
+                    minLength: 1
+                    pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
                     type: string
                   repo:
-                    maxLength: 256
+                    description: Repo names a repository declared in spec.seed.repos.
+                    maxLength: 63
+                    minLength: 1
+                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                     type: string
-                  specPath:
-                    maxLength: 256
-                    type: string
+                  timeoutSeconds:
+                    description: |-
+                      TimeoutSeconds bounds the agent run. No CRD default: a default would
+                      materialise an otherwise-empty task block and make an interactive
+                      workspace look like it carries task fields. The operator applies 1800 at
+                      run time.
+                    format: int32
+                    maximum: 7200
+                    minimum: 60
+                    type: integer
                 type: object
             required:
             - org
@@ -421,18 +432,29 @@ spec:
                   task:
                     description: 'Task is reserved for mode: task.'
                     properties:
-                      branch:
-                        maxLength: 128
-                        type: string
-                      ref:
-                        maxLength: 128
+                      change:
+                        description: Change is the OpenSpec change name; the branch
+                          is opsx/<change>.
+                        maxLength: 63
+                        minLength: 1
+                        pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
                         type: string
                       repo:
-                        maxLength: 256
+                        description: Repo names a repository declared in spec.seed.repos.
+                        maxLength: 63
+                        minLength: 1
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                         type: string
-                      specPath:
-                        maxLength: 256
-                        type: string
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds bounds the agent run. No CRD default: a default would
+                          materialise an otherwise-empty task block and make an interactive
+                          workspace look like it carries task fields. The operator applies 1800 at
+                          run time.
+                        format: int32
+                        maximum: 7200
+                        minimum: 60
+                        type: integer
                     type: object
                 required:
                 - org
@@ -636,6 +658,45 @@ spec:
                       - name
                       type: object
                     type: array
+                type: object
+              task:
+                description: 'Task is the observed state of the current task attempt
+                  (mode: task).'
+                properties:
+                  attempt:
+                    description: Attempt is 1-based and increments only when a retry
+                      is accepted.
+                    format: int32
+                    type: integer
+                  commit:
+                    description: Commit is the commit created on the change branch.
+                    type: string
+                  finishedAt:
+                    format: date-time
+                    type: string
+                  message:
+                    description: Message is a redacted, bounded explanation.
+                    maxLength: 512
+                    type: string
+                  payloadHash:
+                    description: PayloadHash is the hash of the payload actually written.
+                    type: string
+                  phase:
+                    description: TaskPhase is the derived phase of a task workspace.
+                    enum:
+                    - Pending
+                    - Running
+                    - Succeeded
+                    - NoChanges
+                    - Failed
+                    - TimedOut
+                    type: string
+                  reason:
+                    description: Reason is the condition reason for the current phase.
+                    type: string
+                  startedAt:
+                    format: date-time
+                    type: string
                 type: object
             type: object
         type: object

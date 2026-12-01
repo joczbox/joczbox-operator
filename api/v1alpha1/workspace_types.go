@@ -36,6 +36,14 @@ const (
 	ConditionSeeded = "Seeded"
 	// ConditionPublished reports the outcome of the latest publish request.
 	ConditionPublished = "Published"
+	// ConditionTaskRunning reports an attempt in flight.
+	ConditionTaskRunning = "TaskRunning"
+	// ConditionTaskSucceeded reports a finished run with a commit.
+	ConditionTaskSucceeded = "TaskSucceeded"
+	// ConditionTaskFailed reports a terminal failure with a reason.
+	ConditionTaskFailed = "TaskFailed"
+	// ConditionNoChanges reports a clean run that changed nothing.
+	ConditionNoChanges = "NoChanges"
 )
 
 // Condition reasons shared by the S0 reconciler.
@@ -60,8 +68,12 @@ const (
 	ReasonRouteNotApplied        = "RouteNotApplied"
 	ReasonBaseDomainMissing      = "BaseDomainMissing"
 	ReasonWritesDisabled         = "WritesDisabled"
-	ReasonDeleteConfirmation     = "DeleteConfirmationRequired"
-	ReasonImagePullDenied        = "ImagePullDenied"
+	// Task-specific reasons, reported on the task conditions.
+	ReasonTaskTimedOut         = "TimedOut"
+	ReasonTaskModelUnavailable = "ModelUnavailable"
+	ReasonTaskAgentFailed      = "AgentFailed"
+	ReasonDeleteConfirmation   = "DeleteConfirmationRequired"
+	ReasonImagePullDenied      = "ImagePullDenied"
 	// Create and adoption outcomes.
 	ReasonSandboxCreated        = "SandboxCreated"
 	ReasonSandboxAdopted        = "SandboxAdopted"
@@ -113,6 +125,11 @@ const (
 	// branch. Any new value is a new attempt; it is recorded in status so a
 	// reconcile never restarts the same attempt twice.
 	AnnotationPublishRetry = "joczbox.kieley.io/publish-retry"
+	// AnnotationTaskRetry re-runs a terminal task in place: the checkout is
+	// reset, the attempt increments, and the agent runs again. Any new value is
+	// a new attempt and is recorded in status so a reconcile never restarts the
+	// same attempt twice. Refused once the attempt cap is reached.
+	AnnotationTaskRetry = "joczbox.kieley.io/task-retry"
 )
 
 // SandboxRef pins an existing sandbox by name (adoption). When set, a missing
@@ -240,20 +257,33 @@ type SeedSpec struct {
 	Owner string `json:"owner,omitempty"`
 }
 
-// TaskSpec is reserved for mode: task and rejected until implemented.
+// TaskSpec declares the work a task workspace performs. It is only valid with
+// mode: task, and carries no redundant source of truth: the branch and the spec
+// path derive from the change name, and the publication base is whatever the
+// seed observed.
 type TaskSpec struct {
+	// Repo names a repository declared in spec.seed.repos.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
 	// +optional
-	// +kubebuilder:validation:MaxLength=256
 	Repo string `json:"repo,omitempty"`
+
+	// Change is the OpenSpec change name; the branch is opsx/<change>.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]+(-[a-z0-9]+)*$`
 	// +optional
-	// +kubebuilder:validation:MaxLength=128
-	Ref string `json:"ref,omitempty"`
+	Change string `json:"change,omitempty"`
+
+	// TimeoutSeconds bounds the agent run. No CRD default: a default would
+	// materialise an otherwise-empty task block and make an interactive
+	// workspace look like it carries task fields. The operator applies 1800 at
+	// run time.
+	// +kubebuilder:validation:Minimum=60
+	// +kubebuilder:validation:Maximum=7200
 	// +optional
-	// +kubebuilder:validation:MaxLength=256
-	SpecPath string `json:"specPath,omitempty"`
-	// +optional
-	// +kubebuilder:validation:MaxLength=128
-	Branch string `json:"branch,omitempty"`
+	TimeoutSeconds int32 `json:"timeoutSeconds,omitempty"`
 }
 
 // WorkspaceSpec is the declared organization workspace.
@@ -419,6 +449,52 @@ type PublishStatus struct {
 	Message string `json:"message,omitempty"`
 }
 
+// TaskPhase is the derived phase of a task workspace.
+// +kubebuilder:validation:Enum=Pending;Running;Succeeded;NoChanges;Failed;TimedOut
+type TaskPhase string
+
+const (
+	// TaskPhasePending waits for the seed to finish.
+	TaskPhasePending TaskPhase = "Pending"
+	// TaskPhaseRunning is an attempt in flight.
+	TaskPhaseRunning TaskPhase = "Running"
+	// TaskPhaseSucceeded produced a commit and may publish.
+	TaskPhaseSucceeded TaskPhase = "Succeeded"
+	// TaskPhaseNoChanges finished cleanly without touching a file.
+	TaskPhaseNoChanges TaskPhase = "NoChanges"
+	// TaskPhaseFailed ended in a classified failure.
+	TaskPhaseFailed TaskPhase = "Failed"
+	// TaskPhaseTimedOut exceeded its budget.
+	TaskPhaseTimedOut TaskPhase = "TimedOut"
+)
+
+// TaskStatus is the observed state of the current task attempt. The
+// pull-request address stays in status.publish; it is never duplicated here.
+type TaskStatus struct {
+	// +optional
+	Phase TaskPhase `json:"phase,omitempty"`
+	// Reason is the condition reason for the current phase.
+	// +optional
+	Reason string `json:"reason,omitempty"`
+	// Attempt is 1-based and increments only when a retry is accepted.
+	// +optional
+	Attempt int32 `json:"attempt,omitempty"`
+	// +optional
+	StartedAt *metav1.Time `json:"startedAt,omitempty"`
+	// +optional
+	FinishedAt *metav1.Time `json:"finishedAt,omitempty"`
+	// Commit is the commit created on the change branch.
+	// +optional
+	Commit string `json:"commit,omitempty"`
+	// PayloadHash is the hash of the payload actually written.
+	// +optional
+	PayloadHash string `json:"payloadHash,omitempty"`
+	// Message is a redacted, bounded explanation.
+	// +optional
+	// +kubebuilder:validation:MaxLength=512
+	Message string `json:"message,omitempty"`
+}
+
 // WorkspaceStatus is the observed state. It is derived only from reads.
 type WorkspaceStatus struct {
 	// +optional
@@ -449,6 +525,10 @@ type WorkspaceStatus struct {
 	// Publish is the observed state of the latest publish request.
 	// +optional
 	Publish *PublishStatus `json:"publish,omitempty"`
+
+	// Task is the observed state of the current task attempt (mode: task).
+	// +optional
+	Task *TaskStatus `json:"task,omitempty"`
 
 	// BoundSpec is the last validated spec (firewall): downstream changes never
 	// disturb a running sandbox because of an invalid new spec.

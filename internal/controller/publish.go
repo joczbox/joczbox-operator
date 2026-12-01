@@ -34,6 +34,7 @@ import (
 	"github.com/joczbox/joczbox-operator/internal/hypershell"
 	"github.com/joczbox/joczbox-operator/internal/publish"
 	"github.com/joczbox/joczbox-operator/internal/seed"
+	"github.com/joczbox/joczbox-operator/internal/task"
 )
 
 const (
@@ -49,16 +50,8 @@ const (
 // a terminal record is not retried, and a second value is refused while one is
 // in flight. It never blocks readiness or exposure.
 func (r *WorkspaceReconciler) reconcilePublish(ctx context.Context, workspace *joczboxv1alpha1.Workspace, sandbox gateway.Sandbox, record hypershell.Gateway, generation int64) {
-	mode := workspace.Spec.Mode
-	if mode == "" {
-		mode = joczboxv1alpha1.WorkspaceModeInteractive
-	}
-	if mode != joczboxv1alpha1.WorkspaceModeInteractive {
-		return
-	}
-
-	value := strings.TrimSpace(workspace.Annotations[joczboxv1alpha1.AnnotationPublish])
-	if value == "" {
+	value, ok := publishRequestFor(workspace)
+	if !ok {
 		return
 	}
 
@@ -142,6 +135,25 @@ func (r *WorkspaceReconciler) restartTerminalPublish(ctx context.Context, worksp
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionPublished,
 		metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishInProgress,
 		fmt.Sprintf("retrying publish %q", current.Request), generation)
+}
+
+// publishRequestFor returns the publish request for a workspace. Interactive
+// workspaces read the annotation; a task derives its own request once a run has
+// produced a commit, so no manual annotation is needed.
+func publishRequestFor(workspace *joczboxv1alpha1.Workspace) (string, bool) {
+	switch effectiveMode(workspace) {
+	case joczboxv1alpha1.WorkspaceModeInteractive:
+		value := strings.TrimSpace(workspace.Annotations[joczboxv1alpha1.AnnotationPublish])
+		return value, value != ""
+	case joczboxv1alpha1.WorkspaceModeTask:
+		status := workspace.Status.Task
+		if status == nil || status.Phase != joczboxv1alpha1.TaskPhaseSucceeded || status.Commit == "" {
+			return "", false
+		}
+		return fmt.Sprintf("%s:%s", workspace.Spec.Task.Repo, task.BranchFor(workspace.Spec.Task.Change)), true
+	default:
+		return "", false
+	}
 }
 
 // applyPublishOutcome records a result from either a Job or a provider

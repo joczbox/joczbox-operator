@@ -48,7 +48,8 @@ func TestValidateMode(t *testing.T) {
 		{name: "default interactive", mode: ""},
 		{name: "interactive", mode: joczboxv1alpha1.WorkspaceModeInteractive},
 		{name: "interactive with a task block", mode: joczboxv1alpha1.WorkspaceModeInteractive, task: joczboxv1alpha1.TaskSpec{Repo: "x"}, wantErr: true},
-		{name: "task is rejected", mode: joczboxv1alpha1.WorkspaceModeTask, wantErr: true},
+		{name: "task with a seeded repo and change", mode: joczboxv1alpha1.WorkspaceModeTask, task: joczboxv1alpha1.TaskSpec{Repo: "repo-a", Change: "add-x"}},
+		{name: "task without a change", mode: joczboxv1alpha1.WorkspaceModeTask, task: joczboxv1alpha1.TaskSpec{Repo: "repo-a"}, wantErr: true},
 		{name: "unknown mode", mode: "batch", wantErr: true},
 	}
 	for _, tc := range cases {

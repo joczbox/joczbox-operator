@@ -26,14 +26,16 @@ import (
 type FakeWriter struct {
 	mu sync.Mutex
 
-	Created  []CreateCall
-	Deleted  []string
-	Stopped  []string
-	Started  []string
-	Exposed  []ExposeCall
-	Unposed  []string
-	Execs    []ExecCall
-	Attached []AttachCall
+	Created   []CreateCall
+	Deleted   []string
+	Stopped   []string
+	Started   []string
+	Exposed   []ExposeCall
+	Unposed   []string
+	Execs     []ExecCall
+	Uploads   []UploadCall
+	Downloads []DownloadCall
+	Attached  []AttachCall
 	// AttachedProviders is the current attachment set per sandbox.
 	AttachedProviders map[string][]string
 
@@ -44,12 +46,28 @@ type FakeWriter struct {
 	ExposeFn    func(ctx context.Context, sandbox, service string, port uint32) (Service, error)
 	UnexposeFn  func(ctx context.Context, sandbox, service string) error
 	ExecFn      func(ctx context.Context, sandbox string, command []string) (string, error)
+	UploadFn    func(ctx context.Context, sandbox, localPath, remotePath string) error
+	DownloadFn  func(ctx context.Context, sandbox, remotePath, localPath string) error
 	AttachFn    func(ctx context.Context, sandbox, provider string) error
 	ProvidersFn func(ctx context.Context, sandbox string) ([]string, error)
 
 	// Endpoint/Retargets record re-discovery.
 	Endpoint  string
 	Retargets []string
+}
+
+// UploadCall records one file upload.
+type UploadCall struct {
+	Sandbox    string
+	LocalPath  string
+	RemotePath string
+}
+
+// DownloadCall records one file download.
+type DownloadCall struct {
+	Sandbox    string
+	RemotePath string
+	LocalPath  string
 }
 
 // CreateCall records one create.
@@ -133,6 +151,30 @@ func (f *FakeWriter) Unexpose(ctx context.Context, sandbox, service string) erro
 	f.mu.Unlock()
 	if f.UnexposeFn != nil {
 		return f.UnexposeFn(ctx, sandbox, service)
+	}
+	return nil
+}
+
+// Upload records one file upload.
+func (f *FakeWriter) Upload(ctx context.Context, sandbox, localPath, remotePath string) error {
+	f.mu.Lock()
+	f.Uploads = append(f.Uploads, UploadCall{Sandbox: sandbox, LocalPath: localPath, RemotePath: remotePath})
+	fn := f.UploadFn
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, sandbox, localPath, remotePath)
+	}
+	return nil
+}
+
+// Download records one file download.
+func (f *FakeWriter) Download(ctx context.Context, sandbox, remotePath, localPath string) error {
+	f.mu.Lock()
+	f.Downloads = append(f.Downloads, DownloadCall{Sandbox: sandbox, RemotePath: remotePath, LocalPath: localPath})
+	fn := f.DownloadFn
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, sandbox, remotePath, localPath)
 	}
 	return nil
 }

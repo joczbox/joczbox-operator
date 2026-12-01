@@ -55,6 +55,11 @@ type Writer interface {
 	Expose(ctx context.Context, sandbox, service string, targetPort uint32) (Service, error)
 	Unexpose(ctx context.Context, sandbox, service string) error
 	Exec(ctx context.Context, sandbox string, command []string) (string, error)
+	// Upload copies a local file into a sandbox. The task contract uses it to
+	// deliver a payload; the operator never execs into a sandbox for files.
+	Upload(ctx context.Context, sandbox, localPath, remotePath string) error
+	// Download copies a file out of a sandbox.
+	Download(ctx context.Context, sandbox, remotePath, localPath string) error
 	// AttachProvider attaches a configured provider to an existing sandbox.
 	// Attaching an already-attached provider is a no-op.
 	AttachProvider(ctx context.Context, sandbox, provider string) error

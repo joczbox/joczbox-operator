@@ -190,6 +190,22 @@ func (w *SDKWriter) Unexpose(ctx context.Context, sandbox, service string) error
 	return err
 }
 
+// Upload copies a local file into a sandbox through the SDK file client.
+func (w *SDKWriter) Upload(ctx context.Context, sandbox, localPath, remotePath string) error {
+	if err := w.clientSnapshot().Files().Upload(ctx, Workspace, sandbox, localPath, remotePath); err != nil {
+		return w.fail(err)
+	}
+	return nil
+}
+
+// Download copies a file out of a sandbox through the SDK file client.
+func (w *SDKWriter) Download(ctx context.Context, sandbox, remotePath, localPath string) error {
+	if err := w.clientSnapshot().Files().Download(ctx, Workspace, sandbox, remotePath, localPath); err != nil {
+		return w.fail(err)
+	}
+	return nil
+}
+
 func (w *SDKWriter) Exec(ctx context.Context, sandbox string, command []string) (string, error) {
 	return observed("Exec", func() (string, error) {
 		result, err := w.clientSnapshot().Exec().Run(ctx, Workspace, sandbox, command)

@@ -40,7 +40,7 @@ func (r *WorkspaceReconciler) reconcileSeed(ctx context.Context, workspace *jocz
 	if mode == "" {
 		mode = joczboxv1alpha1.WorkspaceModeInteractive
 	}
-	if mode != joczboxv1alpha1.WorkspaceModeInteractive {
+	if mode != joczboxv1alpha1.WorkspaceModeInteractive && mode != joczboxv1alpha1.WorkspaceModeTask {
 		return
 	}
 	if len(workspace.Spec.Seed.Repos) == 0 {

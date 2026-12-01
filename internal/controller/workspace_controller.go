@@ -40,6 +40,7 @@ import (
 	"github.com/joczbox/joczbox-operator/internal/hypershell"
 	"github.com/joczbox/joczbox-operator/internal/publish"
 	"github.com/joczbox/joczbox-operator/internal/seed"
+	"github.com/joczbox/joczbox-operator/internal/task"
 )
 
 // DefaultPublishPolicyProfile is the ConfigMap holding the publish-sandbox
@@ -124,6 +125,10 @@ type WorkspaceReconciler struct {
 	// SeedRunner overrides the Kubernetes-backed seed runner; nil builds one
 	// from Client. Tests set it to drive outcomes deterministically.
 	SeedRunner seed.Runner
+	// TaskRunner delivers task payloads and collects results. It is nil when
+	// writes are disabled, which refuses task workspaces rather than half-runs.
+	TaskRunner task.Runner
+
 	// PublishRunner overrides the Kubernetes-backed publish runner; nil builds
 	// one from Client. Tests set it to drive outcomes deterministically.
 	PublishRunner publish.Runner
@@ -519,6 +524,10 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	// Seeding materialises the declared repositories once the sandbox is ready.
 	// It reports on Seeded only; a seed failure never blocks exposure.
 	r.reconcileSeed(ctx, workspace, sandbox, record, generation)
+
+	// A task workspace runs one bounded agent invocation, then may publish. It
+	// reports on its own conditions and never blocks exposure.
+	r.reconcileTask(ctx, workspace, sandbox, generation)
 
 	// Publishing turns the annotation into at most one Job per request. It
 	// reports on Published only and never blocks exposure.
