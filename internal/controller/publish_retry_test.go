@@ -92,11 +92,18 @@ func TestPublishRetryRequested(t *testing.T) {
 			want:  true,
 		},
 		{
-			name:  "refused is terminal too",
+			name:  "refused is retryable",
 			ws:    retryWorkspace(publishPhaseRefused, ""),
 			value: request,
 			retry: "1",
 			want:  true,
+		},
+		{
+			name:  "succeeded is final",
+			ws:    retryWorkspace(publishPhaseSucceeded, ""),
+			value: request,
+			retry: "1",
+			want:  false,
 		},
 	}
 	for _, tc := range cases {

@@ -105,12 +105,16 @@ func (r *WorkspaceReconciler) reconcilePublish(ctx context.Context, workspace *j
 	r.reconcileProviderPublish(ctx, workspace, sandbox.Name, record, generation, value, repo, branch, base, retry)
 }
 
-// publishRetryRequested reports whether a new retry token asks for a terminal
-// request to run again. The token must differ from the one the record was
-// produced with, so a reconcile never restarts the same attempt.
+// publishRetryRequested reports whether a new retry token asks for a failed or
+// refused request to run again. A succeeded publish is final: retrying it would
+// only re-push an unchanged branch. The token must also differ from the one the
+// record was produced with, so a reconcile never restarts the same attempt.
 func publishRetryRequested(workspace *joczboxv1alpha1.Workspace, value, retry string) bool {
 	current := workspace.Status.Publish
-	if current == nil || current.Request != value || !isTerminalPublishPhase(current.Phase) {
+	if current == nil || current.Request != value {
+		return false
+	}
+	if current.Phase != publishPhaseFailed && current.Phase != publishPhaseRefused {
 		return false
 	}
 	return retry != "" && retry != current.Retry
