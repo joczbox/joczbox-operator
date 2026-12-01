@@ -20,10 +20,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 
+	batchv1 "k8s.io/api/batch/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
 	"github.com/joczbox/joczbox-operator/internal/gateway"
@@ -58,10 +62,14 @@ func (r *WorkspaceReconciler) reconcilePublish(ctx context.Context, workspace *j
 		return
 	}
 
-	// A terminal record for this exact request is final. The annotation must
-	// change (or the request be re-applied as a new value) to retry.
+	// A terminal record for this exact request is final unless a new retry
+	// token asks for another attempt on the same branch.
+	retry := strings.TrimSpace(workspace.Annotations[joczboxv1alpha1.AnnotationPublishRetry])
 	if current := workspace.Status.Publish; current != nil && current.Request == value && isTerminalPublishPhase(current.Phase) {
-		return
+		if !publishRetryRequested(workspace, value, retry) {
+			return
+		}
+		r.restartTerminalPublish(ctx, workspace, current, generation)
 	}
 
 	if err := validatePublishRequest(workspace, value); err != nil {
@@ -94,7 +102,42 @@ func (r *WorkspaceReconciler) reconcilePublish(ctx context.Context, workspace *j
 		r.recordPublishFailure(workspace, value, "no publish provider is configured (--publish-provider)", generation)
 		return
 	}
-	r.reconcileProviderPublish(ctx, workspace, sandbox.Name, record, generation, value, repo, branch, base)
+	r.reconcileProviderPublish(ctx, workspace, sandbox.Name, record, generation, value, repo, branch, base, retry)
+}
+
+// publishRetryRequested reports whether a new retry token asks for a terminal
+// request to run again. The token must differ from the one the record was
+// produced with, so a reconcile never restarts the same attempt.
+func publishRetryRequested(workspace *joczboxv1alpha1.Workspace, value, retry string) bool {
+	current := workspace.Status.Publish
+	if current == nil || current.Request != value || !isTerminalPublishPhase(current.Phase) {
+		return false
+	}
+	return retry != "" && retry != current.Retry
+}
+
+// restartTerminalPublish clears a terminal record and removes that attempt's
+// Job and sandbox, so the same branch can be published again without touching
+// the workspace or the branch.
+func (r *WorkspaceReconciler) restartTerminalPublish(ctx context.Context, workspace *joczboxv1alpha1.Workspace, current *joczboxv1alpha1.PublishStatus, generation int64) {
+	logger := log.FromContext(ctx)
+	if current.JobName != "" {
+		job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: current.JobName, Namespace: workspace.Namespace}}
+		if err := r.Delete(ctx, job); err != nil && !apierrors.IsNotFound(err) {
+			logger.Error(err, "delete previous publish job", "job", current.JobName)
+		}
+	}
+	if current.SandboxName != "" {
+		if writer := r.writerAdapter(); writer != nil {
+			if err := writer.DeleteSandbox(ctx, current.SandboxName); err != nil && !errors.Is(err, gateway.ErrNotFound) {
+				logger.Error(err, "delete previous publish sandbox", "sandbox", current.SandboxName)
+			}
+		}
+	}
+	workspace.Status.Publish = nil
+	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionPublished,
+		metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishInProgress,
+		fmt.Sprintf("retrying publish %q", current.Request), generation)
 }
 
 // applyPublishOutcome records a result from either a Job or a provider
@@ -173,8 +216,8 @@ func isTerminalPublishPhase(phase string) bool {
 
 // publishJobName is stable for one request value, so a resync observes the same
 // Job rather than starting another.
-func publishJobName(workspace *joczboxv1alpha1.Workspace, value string) string {
-	return fmt.Sprintf("%s-publish-%s", workspace.Name, publishRequestHash(value)[:8])
+func publishJobName(workspace *joczboxv1alpha1.Workspace, value, retry string) string {
+	return fmt.Sprintf("%s-publish-%s", workspace.Name, publishRequestHash(value + "\x00" + retry)[:8])
 }
 
 func publishRequestHash(value string) string {

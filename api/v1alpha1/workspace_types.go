@@ -109,6 +109,10 @@ const (
 	// value is `<repo>:<branch>`; a new value is a new request and is recorded
 	// verbatim in status.
 	AnnotationPublish = "joczbox.kieley.io/publish"
+	// AnnotationPublishRetry re-runs a terminal publish request for the same
+	// branch. Any new value is a new attempt; it is recorded in status so a
+	// reconcile never restarts the same attempt twice.
+	AnnotationPublishRetry = "joczbox.kieley.io/publish-retry"
 )
 
 // SandboxRef pins an existing sandbox by name (adoption). When set, a missing
@@ -386,6 +390,10 @@ type PublishStatus struct {
 	// Request is the annotation value handled last; it is the single-flight key.
 	// +optional
 	Request string `json:"request,omitempty"`
+	// Retry is the retry token that produced this record; empty is the first
+	// attempt.
+	// +optional
+	Retry string `json:"retry,omitempty"`
 	// +optional
 	Repo string `json:"repo,omitempty"`
 	// +optional

@@ -46,15 +46,15 @@ const (
 
 // publishSandboxName is a short, stable name for the push sandbox. The gateway
 // limits sandbox names to 19 characters; "pub-" plus 12 hex characters is 16.
-func publishSandboxName(workspace *joczboxv1alpha1.Workspace, value string) string {
-	sum := sha256.Sum256([]byte(workspace.Name + "\x00" + value))
+func publishSandboxName(workspace *joczboxv1alpha1.Workspace, value, retry string) string {
+	sum := sha256.Sum256([]byte(workspace.Name + "\x00" + value + "\x00" + retry))
 	return "pub-" + hex.EncodeToString(sum[:])[:12]
 }
 
 // reconcileProviderPublish drives the stage-3 flow: a short-lived sandbox with
 // the Forgejo push provider, a gate Job that uploads a validated bundle, then
 // an operator-executed push with the provider placeholder.
-func (r *WorkspaceReconciler) reconcileProviderPublish(ctx context.Context, workspace *joczboxv1alpha1.Workspace, workspaceSandbox string, record hypershell.Gateway, generation int64, value, repo, branch, base string) {
+func (r *WorkspaceReconciler) reconcileProviderPublish(ctx context.Context, workspace *joczboxv1alpha1.Workspace, workspaceSandbox string, record hypershell.Gateway, generation int64, value, repo, branch, base, retry string) {
 	current := workspace.Status.Publish
 	if current != nil && current.Request == value {
 		r.advanceProviderPublish(ctx, workspace, workspaceSandbox, record, generation, current)
@@ -72,11 +72,11 @@ func (r *WorkspaceReconciler) reconcileProviderPublish(ctx context.Context, work
 		}
 		return
 	}
-	r.startProviderPublish(ctx, workspace, generation, value, repo, branch, base)
+	r.startProviderPublish(ctx, workspace, generation, value, repo, branch, base, retry)
 }
 
 // startProviderPublish creates the provider sandbox and records the request.
-func (r *WorkspaceReconciler) startProviderPublish(ctx context.Context, workspace *joczboxv1alpha1.Workspace, generation int64, value, repo, branch, base string) {
+func (r *WorkspaceReconciler) startProviderPublish(ctx context.Context, workspace *joczboxv1alpha1.Workspace, generation int64, value, repo, branch, base, retry string) {
 	writer := r.writerAdapter()
 	if writer == nil {
 		r.recordPublishFailure(workspace, value, "the gateway write adapter is not configured (writes disabled)", generation)
@@ -96,7 +96,7 @@ func (r *WorkspaceReconciler) startProviderPublish(ctx context.Context, workspac
 		return
 	}
 
-	name := publishSandboxName(workspace, value)
+	name := publishSandboxName(workspace, value, retry)
 	labels := map[string]string{
 		"app.kubernetes.io/managed-by": "joczbox-operator",
 		"app.kubernetes.io/part-of":    "joczbox",
@@ -119,6 +119,7 @@ func (r *WorkspaceReconciler) startProviderPublish(ctx context.Context, workspac
 	now := metav1.Now()
 	workspace.Status.Publish = &joczboxv1alpha1.PublishStatus{
 		Request:     value,
+		Retry:       retry,
 		Repo:        repo,
 		Branch:      branch,
 		Base:        base,
@@ -177,7 +178,7 @@ func (r *WorkspaceReconciler) advanceProviderPublish(ctx context.Context, worksp
 		return
 	}
 	if current.JobName == "" {
-		jobName := publishJobName(workspace, current.Request)
+		jobName := publishJobName(workspace, current.Request, current.Retry)
 		spec := publish.JobSpec{
 			Name:            jobName,
 			Repo:            current.Repo,

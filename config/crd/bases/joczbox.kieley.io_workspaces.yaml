@@ -578,6 +578,11 @@ spec:
                     description: Request is the annotation value handled last; it
                       is the single-flight key.
                     type: string
+                  retry:
+                    description: |-
+                      Retry is the retry token that produced this record; empty is the first
+                      attempt.
+                    type: string
                   sandboxName:
                     description: SandboxName is the short-lived provider sandbox used
                       for the push step.
