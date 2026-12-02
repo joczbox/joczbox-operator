@@ -38,11 +38,23 @@ a pinned operator keeps reconciling after development upgrades the schema (R6).
 
 ## Provider mapping
 
-| Class | Provider | Egress the sandbox has | Model |
-|---|---|---|---|
-| `local` | `local-llm` | the installation's lab host on the model API, image-model and embeddings ports (`8080`, `8090`, `11434` in the example profile) | `lab/$OPENCODE_LLM_MODEL` |
-| `remote` | `remote-rh-enmaas` | HTTPS to the provider's endpoint, granted by its L7 rule | `hosted/rits/zai-org/glm-5-3` (default) |
-| unclassified | deployment default or none | whatever is attached | image default (`lab/…`) |
+| Class | Provider instance | Profile it is created from | Egress the sandbox has | Model |
+|---|---|---|---|---|
+| `local` | `local-llm` | `joczbox-local-llm` | the installation's lab host on the model API, image-model and embeddings ports (`8080`, `8090`, `11434` in the example profile) | `lab/$OPENCODE_LLM_MODEL` |
+| `remote` | `remote-rh-enmaas` | `joczbox-remote-rh-enmaas` | HTTPS to the provider's endpoint, granted by its L7 rule | `hosted/rits/zai-org/glm-5-3` (default) |
+| unclassified | deployment default or none | — | whatever is attached | image default (`lab/…`) |
+
+Providers and their profiles are both **workspace-scoped** in OpenShell, and a
+provider is created from a profile by name: there is no rename. Each scope the
+operator uses therefore needs both instances created once, before a workspace
+declares a class (R14).
+
+| Bootstrap fact | Value |
+|---|---|
+| existing `local-llm` | instance of `fullsend-local-llm` (`inference=false`, lab port, no credential) — replaced by the joczbox profile |
+| existing `enmaas` | instance of `enmaas` (`inference=true`, `ENMAAS_API_KEY`, port 443) — retired after `remote-rh-enmaas` is in use |
+| rename | not supported: create the new instance, switch, retire the old |
+| verification | `openshell provider get <name>` in the scope, or `Providers().Get` from the operator |
 
 The addresses themselves live in the installation's policy profile and provider
 definition, never in this repository (R12). A provider that is attached without

@@ -68,7 +68,25 @@ The image maps it:
 The task runner MUST derive its `--model` from `JOCZBOX_INFERENCE` and MUST NOT
 emit a `hosted/…` model when the class is `local`. A contract test asserts both.
 
-## 3. Release manifest
+## 3. Provider bootstrap (per OpenShell workspace scope)
+
+A provider is created from a profile by name; there is no rename. Each scope the
+operator uses (`gateway.Workspace`, currently `default`) needs both instances
+before a workspace declares a class.
+
+| Class | Instance | Profile | Credential | Verification |
+|---|---|---|---|---|
+| local | `local-llm` | `joczbox-local-llm` | none | `openshell provider get local-llm` |
+| remote | `remote-rh-enmaas` | `joczbox-remote-rh-enmaas` | `ENMAAS_API_KEY` (secret, stable placeholder) | `openshell provider get remote-rh-enmaas` |
+
+| Rule | Meaning |
+|---|---|
+| create, never rename | `remote-rh-enmaas` is created new; `enmaas` is retired after the switch |
+| profile owns the endpoint | the address lives in the site profile, never in the repository |
+| operator is read-only | `Providers().Get` reports `ProviderMissing`; creating one needs the credential, which the operator does not hold |
+| egress is separate | a created provider without its policy egress fails at the first model call |
+
+## 4. Release manifest
 
 ```yaml
 version: 0.1.0-rc.0

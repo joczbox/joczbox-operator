@@ -14,6 +14,32 @@ Both inference providers must exist on the gateway (`local-llm` and
 site step — see R11 for the migration order). The operator attaches by name; it
 does not create them.
 
+Providers are workspace-scoped and cannot be renamed: create new instances from
+joczbox profiles, switch, then retire the old ones. For each scope the operator
+uses:
+
+```sh
+# profiles first (repository copies carry placeholder endpoints; the site overlay
+# supplies the real ones, so no address enters git)
+openshell profile import --file config/site/joczbox-local-llm.yaml
+openshell profile import --file config/site/joczbox-remote-rh-enmaas.yaml
+
+# local: no credential
+openshell provider create --name local-llm --type joczbox-local-llm
+
+# remote: the key is read from the Secret, never a command argument
+kubectl -n joczbox get secret joczbox-enmaas -o jsonpath='{.data.ENMAAS_API_KEY}' \
+  | base64 -d \
+  | openshell provider create --name remote-rh-enmaas \
+      --type joczbox-remote-rh-enmaas --credential ENMAAS_API_KEY
+
+openshell provider get local-llm
+openshell provider get remote-rh-enmaas
+```
+
+`enmaas` and the fullsend-flavoured `local-llm` are retired only after the new
+instances are verified. See R14 for the evidence and R11 for the switch order.
+
 A provider is only usable when its egress is granted. The installation's policy
 profile must allow the lab host on the model API, image-model and embeddings
 ports for `local-llm`, and the provider's L7 rule must cover the remote endpoint

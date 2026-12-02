@@ -168,15 +168,23 @@ sandbox appears in the gateway.
   answer "which model may this workspace use, and what is attached" without
   reading the image or the gateway.
 - **FR-012**: The inference providers MUST be named `local-llm` and
-  `remote-rh-enmaas`. The egress each class requires MUST be documented by role
-  and port, and the provider endpoints MUST NOT enter the repository or its
-  history.
+  `remote-rh-enmaas`, each created from a profile that declares its own endpoint,
+  ports, binaries and credentials. The egress each class requires MUST be
+  documented by role and port, and the provider endpoints MUST NOT enter the
+  repository or its history.
+- **FR-013**: Every OpenShell workspace scope the operator uses MUST contain the
+  allowed inference providers. A missing provider, or one that does not declare
+  the class's endpoint, MUST be reported as a condition before any model call,
+  and MUST NOT leave a half-configured sandbox.
 
 ### Key Entities
 
 - **Inference class**: `local` or `remote`; selects the provider and the model.
 - **Provider allowlist**: installation-level set of provider names a workspace
-  may name (`local-llm`, `remote-rh-enmaas`).
+  may name (`local-llm`, `remote-rh-enmaas`), each an instance of a joczbox
+  profile that describes the class.
+- **Provider profile**: the workspace-scoped definition a provider instance is
+  created from (`joczbox-local-llm`, `joczbox-remote-rh-enmaas`).
 - **Release manifest**: the digest tuple that defines one installation's software.
 - **Installation**: one namespace, one operator deployment, one gateway binding.
 
@@ -200,10 +208,10 @@ sandbox appears in the gateway.
 
 ## Assumptions
 
-- Both inference providers are defined on the gateway (`local-llm` and, after the
-  rename, `remote-rh-enmaas`); the operator attaches by name and does not create
-  providers. A provider is usable only when its egress is granted in the
-  installation's policy profile.
+- Both inference providers are created in each scope the operator uses, from
+  joczbox profiles; the operator attaches by name and does not create providers
+  (creating one needs the credential). A provider is usable only when its egress
+  is granted in the installation's policy profile.
 - The interactive workspace's image keeps working without a declared class
   (unclassified, treated as remote for backwards compatibility) until it is
   updated.

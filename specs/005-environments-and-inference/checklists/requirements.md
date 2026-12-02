@@ -36,7 +36,11 @@
 - [x] `status` carries both the class and the attached provider list (R13)
 - [x] Confirmed: production publishes too, interactive and task (publish flags in
       its installation)
-- [ ] Rename `enmaas` to `remote-rh-enmaas` on the gateway before a workspace
-      declares `remote` (R11)
+- [ ] Recreate `remote-rh-enmaas` from the `enmaas` profile (no rename) and retire
+      `enmaas` after the switch (R11, R14)
+- [ ] Recreate `local-llm` from `joczbox-local-llm`: the current instance is a
+      fullsend profile marked `inference=false` (R14)
 - [ ] Confirm the installation profile grants the lab egress the local provider
       needs, on all three ports
+- [ ] Verify whether two `inference=true` profiles may share one scope before
+      marking the local profile as inference

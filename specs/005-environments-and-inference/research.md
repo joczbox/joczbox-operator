@@ -162,3 +162,35 @@ continues the project's pattern; spec 004 used R1–R14.
   Attach is asynchronous (it converges an adopted sandbox), so the two can differ.
 - **Consequence**: two additive status fields; the list is bounded by the
   existing 16-provider maximum.
+
+## R14 — Inference providers are recreated per scope from joczbox profiles
+
+- **Evidence** (gateway `default` scope, 2026-12-02):
+  - `local-llm` is an instance of the `fullsend-local-llm` profile, which is
+    `category=Inference` but **`inference=false`**, declares the lab model port and
+    carries no credential.
+  - `enmaas` is an instance of the `enmaas` profile: `inference=true`, credential
+    `ENMAAS_API_KEY` (secret, stable placeholder), endpoint on port 443.
+  - Profiles and provider instances are both `scope=workspace`, and a provider is
+    created from a profile by name — there is no rename.
+- **Decision**: both classes are served by **joczbox-owned profiles**
+  (`joczbox-local-llm`, `joczbox-remote-rh-enmaas`), each declaring the endpoint,
+  ports, binaries and credentials the class needs, with instances named
+  `local-llm` and `remote-rh-enmaas`. `remote-rh-enmaas` is created new; `enmaas`
+  is retired once it is in use. The fullsend-flavoured `local-llm` instance is
+  replaced by one created from the joczbox profile, so the class does not inherit
+  a profile that does not describe it.
+- **Rationale**: the provider name is part of the allowlist contract, and its
+  profile decides which endpoint is reachable and how the credential is injected.
+  A local class built on a profile marked `inference=false` is exactly the kind of
+  drift that reads as "works until it does not".
+- **Bootstrap, not operator, creates providers**: creating one needs the
+  credential value; the operator must not read it. The operator checks existence
+  through `Providers().Get` (read-only) and reports a condition.
+- **Consequence**: the repository carries **placeholder** profile files, in the
+  same style as `forgejo-push-profile.yaml`; a site overlay supplies the real
+  endpoints, so no address enters the public history.
+- **Open**: whether two `inference=true` profiles may coexist in one scope.
+  Verified on the gateway before marking the local profile `inference=true`; if
+  the flag is exclusive, the local profile stays `inference=false` and the class
+  depends on explicit attachment (or the environments get separate scopes).
