@@ -14,7 +14,9 @@
 # Usage:
 #   hack/bootstrap-providers.sh                 # Secret-backed (default)
 #   hack/bootstrap-providers.sh --from-env      # explicit opt-in, key in env
-#   hack/bootstrap-providers.sh --replace       # delete and recreate a retyped provider
+#   hack/bootstrap-providers.sh --replace       # delete and re-import a profile,
+#                                               # and recreate a provider whose
+#                                               # type changed
 #   hack/bootstrap-providers.sh --dry-run       # print what would run
 set -uo pipefail
 
@@ -102,12 +104,21 @@ import_profile() { # file
   id=$(profile_id "$1")
   [[ -n $id ]] || fail "$(basename "$1") has no id"
   say "profile: $(basename "$1") ($id)"
-  if ! run openshell -g "$gateway" profile import --file "$1"; then
-    # A second import of the same id is refused; update is the refresh path and
-    # takes the id as a positional argument.
-    run openshell -g "$gateway" profile update --file "$1" "$id" ||
-      fail "cannot import or update $(basename "$1")"
+  if run openshell -g "$gateway" profile import --file "$1"; then
+    return 0
   fi
+  # The profile already exists. Refreshing it in place needs the current
+  # resource_version, which only `profile export` provides, so the deterministic
+  # path is delete-and-import — and that is only safe when told to.
+  if [[ $replace -eq 0 ]]; then
+    say "  exists; not refreshed (pass --replace to delete and re-import it)"
+    return 0
+  fi
+  say "  exists; replacing the profile (--replace)"
+  run openshell -g "$gateway" profile delete "$id" ||
+    fail "cannot delete profile $id (a provider may still reference it)"
+  run openshell -g "$gateway" profile import --file "$1" ||
+    fail "cannot import $(basename "$1") after deleting it"
 }
 
 provider_type() { # name
