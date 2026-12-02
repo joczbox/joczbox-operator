@@ -80,8 +80,11 @@ credential() {
   command -v kubectl >/dev/null || fail "kubectl is not on PATH (needed to read $secret)"
   local value
   value=$(kubectl -n "$namespace" get secret "$name" -o "jsonpath={.data.$secret_key}" 2>/dev/null | base64 -d) ||
-    fail "cannot read $namespace/$name key $secret_key"
-  [[ -n $value ]] || fail "$namespace/$name has no $secret_key"
+    fail "cannot read Secret $namespace/$name (is it created?); or pass --from-env with $secret_key in the environment"
+  if [[ -z $value ]]; then
+    # A Secret created with an unset variable looks healthy and is not.
+    fail "Secret $namespace/$name has an EMPTY $secret_key; write the key into it, or pass --from-env with $secret_key set"
+  fi
   printf '%s' "$value"
 }
 
