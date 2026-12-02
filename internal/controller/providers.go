@@ -96,6 +96,16 @@ func (r *WorkspaceReconciler) reconcileProviders(ctx context.Context, workspace 
 	if len(desired) == 0 || sandbox.Phase != sandboxPhaseReady {
 		return ctrl.Result{}, true
 	}
+	if err := r.requireInferenceProvider(ctx, workspace); err != nil {
+		reason := joczboxv1alpha1.ReasonProviderAttachFailed
+		if conditionErr, ok := AsConditionError(err); ok {
+			reason = conditionErr.ConditionReason()
+		}
+		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionReady,
+			metav1.ConditionFalse, reason, err.Error(), generation)
+		workspace.Status.Phase = joczboxv1alpha1.WorkspacePhaseDegraded
+		return ctrl.Result{RequeueAfter: r.resync()}, false
+	}
 	// Providers are attached through the write path. A read-only deployment
 	// reports what it observes and writes nothing; there is no gap to report
 	// when it never declared a provider.

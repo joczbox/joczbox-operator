@@ -1,0 +1,18 @@
+# Release manifest: the exact software an installation runs.
+#
+# These are the digests that were deployed and verified live on 2026-12-02, not
+# digests rebuilt from the tag: the sandbox and publish images were rebuilt after
+# v0.1.0-rc.0 was tagged (provider naming, push refusal, task identity), so the
+# deployed set is the honest record. Apply with hack/apply-release.sh.
+version: 0.1.0-rc.0
+verified_at: "2026-12-02"
+crd: v1alpha1
+operator: image-registry.openshift-image-registry.svc:5000/joczbox/joczbox-operator@sha256:baf4fab5cf076be629246be866511b9b899eceab89a8303f1599181db95f787e
+sandbox: image-registry.openshift-image-registry.svc:5000/joczbox/joczbox-image@sha256:3ebb30949a32fb3e90283638b350d6edce03a88c4d17fd924c86b6d8afa99cfe
+publish: image-registry.openshift-image-registry.svc:5000/joczbox/joczbox-publish@sha256:aca8fe5607c9f10cf84fc9dbc003038163b13a4f5191b0664c9d7846b90c3c81
+sdk: github.com/ai-openshell/sdk-go v0.1.7
+contracts:
+  task: joczbox.task/v1
+  taskResult: joczbox.task-result/v1
+  publish: joczbox.publish/v1
+  seed: joczbox.seed/v1

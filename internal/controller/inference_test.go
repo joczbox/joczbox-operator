@@ -17,12 +17,14 @@ limitations under the License.
 package controller
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
+	"github.com/joczbox/joczbox-operator/internal/gateway"
 )
 
 // inferenceWorkspace is a valid workspace that declares nothing about inference.
@@ -247,4 +249,51 @@ func TestSandboxNameLimit(t *testing.T) {
 	if err := ValidateSpec(pinned); err != nil {
 		t.Fatalf("a short pinned name must validate: %v", err)
 	}
+}
+
+// TestRequireInferenceProvider pins the preflight: a gap is reported, never a
+// half-configured sandbox.
+func TestRequireInferenceProvider(t *testing.T) {
+	workspace := inferenceWorkspace()
+
+	t.Run("present", func(t *testing.T) {
+		reconciler := NewWorkspaceReconciler(nil, nil)
+		reconciler.UseAdapters(nil, &gateway.Fake{}, gatewayRecord)
+		if err := reconciler.requireInferenceProvider(context.Background(), workspace); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("missing", func(t *testing.T) {
+		gw := &gateway.Fake{ProviderExistsFn: func(context.Context, string) (bool, error) { return false, nil }}
+		reconciler := NewWorkspaceReconciler(nil, nil)
+		reconciler.UseAdapters(nil, gw, gatewayRecord)
+		err := reconciler.requireInferenceProvider(context.Background(), workspace)
+		if err == nil {
+			t.Fatal("expected a missing-provider error")
+		}
+		conditionErr, ok := AsConditionError(err)
+		if !ok || conditionErr.ConditionReason() != joczboxv1alpha1.ReasonProviderMissing {
+			t.Fatalf("reason = %v, want %q", err, joczboxv1alpha1.ReasonProviderMissing)
+		}
+		if !strings.Contains(err.Error(), "bootstrap-providers.sh") {
+			t.Fatalf("the message must name the remedy: %v", err)
+		}
+	})
+
+	t.Run("read failure is transient", func(t *testing.T) {
+		gw := &gateway.Fake{ProviderExistsFn: func(context.Context, string) (bool, error) {
+			return false, gateway.ErrUnavailable
+		}}
+		reconciler := NewWorkspaceReconciler(nil, nil)
+		reconciler.UseAdapters(nil, gw, gatewayRecord)
+		err := reconciler.requireInferenceProvider(context.Background(), workspace)
+		if err == nil {
+			t.Fatal("expected an error")
+		}
+		conditionErr, ok := AsConditionError(err)
+		if !ok || conditionErr.ConditionReason() != joczboxv1alpha1.ReasonGatewayUnreachable {
+			t.Fatalf("reason = %v, want %q", err, joczboxv1alpha1.ReasonGatewayUnreachable)
+		}
+	})
 }

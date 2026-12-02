@@ -31,12 +31,13 @@ type Fake struct {
 	// ListProviders.
 	Providers map[string][]string
 
-	StatusFn        func(ctx context.Context) (Status, error)
-	GetSandboxFn    func(ctx context.Context, name string) (Sandbox, error)
-	ListSandboxesFn func(ctx context.Context) ([]Sandbox, error)
-	ListServicesFn  func(ctx context.Context, sandbox string) ([]Service, error)
-	ListProvidersFn func(ctx context.Context, sandbox string) ([]string, error)
-	PolicyStatusFn  func(ctx context.Context, sandbox string) (PolicyStatus, error)
+	StatusFn         func(ctx context.Context) (Status, error)
+	GetSandboxFn     func(ctx context.Context, name string) (Sandbox, error)
+	ListSandboxesFn  func(ctx context.Context) ([]Sandbox, error)
+	ListServicesFn   func(ctx context.Context, sandbox string) ([]Service, error)
+	ListProvidersFn  func(ctx context.Context, sandbox string) ([]string, error)
+	ProviderExistsFn func(ctx context.Context, name string) (bool, error)
+	PolicyStatusFn   func(ctx context.Context, sandbox string) (PolicyStatus, error)
 }
 
 func (f *Fake) Status(ctx context.Context) (Status, error) {
@@ -58,6 +59,15 @@ func (f *Fake) ListSandboxes(ctx context.Context) ([]Sandbox, error) {
 		return f.ListSandboxesFn(ctx)
 	}
 	return nil, nil
+}
+
+// ProviderExists reports whether a provider is defined. Absent a hook, a
+// provider is assumed to exist so existing fixtures do not need to declare one.
+func (f *Fake) ProviderExists(ctx context.Context, name string) (bool, error) {
+	if f.ProviderExistsFn != nil {
+		return f.ProviderExistsFn(ctx, name)
+	}
+	return true, nil
 }
 
 // ListProviders returns the attached providers recorded for a sandbox.

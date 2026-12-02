@@ -200,6 +200,10 @@ func (r *WorkspaceReconciler) createSandbox(ctx context.Context, workspace *jocz
 		return reportBlocked(workspace, generation, err, r.resync()), nil
 	}
 
+	if err := r.requireInferenceProvider(ctx, workspace); err != nil {
+		observeSandboxCreate("failed")
+		return reportBlocked(workspace, generation, err, r.resync()), nil
+	}
 	providers := r.desiredProviders(workspace)
 	created, err := writer.CreateSandbox(ctx, sandboxName, gateway.CreateSpec{
 		Image:         image,

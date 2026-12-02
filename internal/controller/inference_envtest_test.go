@@ -17,6 +17,8 @@ limitations under the License.
 package controller
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -155,6 +157,20 @@ var _ = Describe("Inference classes (US1/US2)", func() {
 		got := fetchWorkspace(workspace)
 		expectCondition(got, joczboxv1alpha1.ConditionValid, metav1.ConditionFalse, joczboxv1alpha1.ReasonInferenceImmutable)
 		Expect(got.Status.Inference).To(Equal("local"), "status keeps describing the sandbox that exists")
+	})
+
+	It("does not create a sandbox when the class provider is missing", func() {
+		harness := newCreateHarness()
+		harness.gw.ProviderExistsFn = func(context.Context, string) (bool, error) { return false, nil }
+		reconciler := harness.reconciler()
+		workspace := createWorkspace("inf-no-provider", classOf(joczboxv1alpha1.InferenceRemote))
+
+		reconcileOnce(reconciler, workspace)
+
+		created, _ := harness.writer.Snapshot()
+		Expect(created).To(BeEmpty(), "a missing provider must not produce a half-configured sandbox")
+		got := fetchWorkspace(workspace)
+		expectCondition(got, joczboxv1alpha1.ConditionReady, metav1.ConditionFalse, joczboxv1alpha1.ReasonProviderMissing)
 	})
 
 	It("refuses a workspace name that exceeds the sandbox limit", func() {

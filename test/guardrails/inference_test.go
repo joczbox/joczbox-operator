@@ -23,6 +23,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"sigs.k8s.io/yaml"
 )
 
 // bootstrapNamespace holds the remote inference credential. The operator must
@@ -64,5 +66,78 @@ func TestNoAccessToBootstrapNamespace(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("walk %s: %v", root, err)
+	}
+}
+
+// inferenceProfile is the subset of a provider profile the guardrail checks.
+type inferenceProfile struct {
+	Category         string `json:"category"`
+	InferenceCapable bool   `json:"inference_capable"`
+	Credentials      []struct {
+		EnvVars           []string `json:"env_vars"`
+		Secret            bool     `json:"secret"`
+		StablePlaceholder bool     `json:"stable_placeholder"`
+	} `json:"credentials"`
+	Endpoints []struct {
+		Host string `json:"host"`
+		Port int    `json:"port"`
+	} `json:"endpoints"`
+}
+
+// TestInferenceProfilesDescribeTheirClass asserts the committed profiles are the
+// ones the design expects: an inference-capable local profile with the lab ports
+// and no credential, and a remote profile with exactly the one secret
+// credential. Neither may carry a real address.
+func TestInferenceProfilesDescribeTheirClass(t *testing.T) {
+	private := regexp.MustCompile(`(?:^|[^0-9])(?:10\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.)`)
+	for _, name := range []string{"joczbox-local-llm-profile.yaml", "joczbox-remote-rh-enmaas-profile.yaml"} {
+		path := filepath.Join("..", "..", "config", "bootstrap", name)
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		if private.Match(raw) {
+			t.Errorf("%s carries a private address; the endpoint belongs in the site overlay", name)
+		}
+		if strings.Contains(strings.ToLower(string(raw)), "devshift") {
+			t.Errorf("%s carries a real hosted endpoint", name)
+		}
+		var profile inferenceProfile
+		if err := yaml.Unmarshal(raw, &profile); err != nil {
+			t.Fatalf("parse %s: %v", path, err)
+		}
+		if profile.Category != "Inference" || !profile.InferenceCapable {
+			t.Errorf("%s: category=%q inference_capable=%v, want Inference/true", name, profile.Category, profile.InferenceCapable)
+		}
+
+		switch {
+		case strings.Contains(name, "local"):
+			if len(profile.Credentials) != 0 {
+				t.Errorf("%s declares a credential; the lab host needs none", name)
+			}
+			ports := map[int]bool{}
+			for _, endpoint := range profile.Endpoints {
+				if endpoint.Host != "lab.example.com" {
+					t.Errorf("%s: endpoint host %q is not the placeholder", name, endpoint.Host)
+				}
+				ports[endpoint.Port] = true
+			}
+			for _, want := range []int{8080, 8090, 11434} {
+				if !ports[want] {
+					t.Errorf("%s: the model, image-model and embedding ports are required; %d is missing", name, want)
+				}
+			}
+		default:
+			if len(profile.Credentials) != 1 ||
+				len(profile.Credentials[0].EnvVars) != 1 ||
+				profile.Credentials[0].EnvVars[0] != "ENMAAS_API_KEY" ||
+				!profile.Credentials[0].Secret ||
+				!profile.Credentials[0].StablePlaceholder {
+				t.Errorf("%s: want exactly one secret ENMAAS_API_KEY credential with a stable placeholder", name)
+			}
+			if len(profile.Endpoints) != 1 || profile.Endpoints[0].Port != 443 {
+				t.Errorf("%s: want exactly one HTTPS endpoint", name)
+			}
+		}
 	}
 }

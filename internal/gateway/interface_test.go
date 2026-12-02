@@ -29,12 +29,13 @@ func TestInterfaceHasNoWriteMethods(t *testing.T) {
 	gatewayType := reflect.TypeOf((*Gateway)(nil)).Elem()
 
 	allowed := map[string]bool{
-		"Status":        true,
-		"GetSandbox":    true,
-		"ListSandboxes": true,
-		"ListProviders": true,
-		"ListServices":  true,
-		"PolicyStatus":  true,
+		"Status":         true,
+		"GetSandbox":     true,
+		"ListSandboxes":  true,
+		"ProviderExists": true,
+		"ListProviders":  true,
+		"ListServices":   true,
+		"PolicyStatus":   true,
 	}
 
 	for i := 0; i < gatewayType.NumMethod(); i++ {

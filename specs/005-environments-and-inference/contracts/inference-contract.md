@@ -64,7 +64,7 @@ The image maps it:
 | Class | Default model | Notes |
 |---|---|---|
 | `local` | `lab/$OPENCODE_LLM_MODEL` | the pre-existing default |
-| `remote` | `hosted/rits/zai-org/glm-5-3` | overridable with `TASK_MODEL` for a task run |
+| `remote` | `hosted/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017` | overridable with `TASK_MODEL` for a task run |
 
 The task runner MUST derive its `--model` from `JOCZBOX_INFERENCE` and MUST NOT
 emit a `hosted/…` model when the class is `local`. A contract test asserts both.

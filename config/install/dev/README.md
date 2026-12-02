@@ -1,0 +1,28 @@
+# Development installation
+
+One namespace, one operator, one gateway. Development moves daily; it is not
+pinned to a release manifest.
+
+| Item | Value |
+|---|---|
+| Namespace | `joczbox-dev` |
+| Operator flags | `--enable-writes`, `--gateway-listener=grpc`, `--provider=<extras>`, `--publish-provider=...`, `--publish-policy-profile=...`, `--job-image=<publish>`, `--allowed-inference-providers=local-llm,remote-rh-enmaas` |
+| Inference lock | none — both classes available |
+| Secrets | `joczbox-runtime`, `joczbox-operator-oidc`, `joczbox-forgejo-ro`, `joczbox-forgejo` (write, publish path only) |
+| Provider credential | `joczbox-bootstrap/joczbox-enmaas` (outside the operator's namespace) |
+| Sandbox names | `d-` prefix, ≤19 characters (the gateway shares one name space with production) |
+
+Workspaces declare their class: `spec.inference: local|remote`; absent means
+local. Both `interactive` and `task` work on either class, and tasks publish.
+
+Bootstrap once per cluster and gateway:
+
+```sh
+hack/bootstrap-providers.sh --gateway <name> --workspace default
+```
+
+Deploy the latest operator build directly (no manifest):
+
+```sh
+make deploy-write-mode IMG=<image>
+```

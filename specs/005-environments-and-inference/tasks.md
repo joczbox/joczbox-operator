@@ -38,19 +38,19 @@ parallel.
 
 ## Phase 5: User Story 3 — pin an installation (P2)
 
-- [ ] T021 [US3] Define the release manifest schema and a checked-in `releases/0.1.0-rc.0.yaml`
-- [ ] T022 [US3] `hack/apply-release.sh`: CRD → operator → job image → verify, idempotent, refuses a digest the registry does not serve
-- [ ] T023 [P] [US3] Document the two-namespace layout in `config/install/{dev,prod}/README.md` (flags, secrets, naming) and that production carries the publish flags, policy profile and job image
-- [ ] T024 [P] [US3] Test: applying the manifest twice makes no change, and the recorded digests match the deployment
+- [x] T021 [US3] Define the release manifest schema and a checked-in `releases/0.1.0-rc.0.yaml`
+- [x] T022 [US3] `hack/apply-release.sh`: CRD → operator → job image → verify, idempotent, refuses a digest the registry does not serve
+- [x] T023 [P] [US3] Document the two-namespace layout in `config/install/{dev,prod}/README.md` (flags, secrets, naming) and that production carries the publish flags, policy profile and job image
+- [x] T024 [P] [US3] Test: applying the manifest twice makes no change, and the recorded digests match the deployment
 
 ## Phase 6: User Story 4 — refuse what is not allowed (P2)
 
-- [ ] T025 [US4] Surface a gateway provider rejection as a condition instead of a half-configured sandbox, in `internal/controller/providers.go`
-- [ ] T026 [P] [US4] Guardrail: a local-class policy has no hosted endpoint and a remote-class policy has no lab endpoint, in `test/guardrails/inference_test.go`
+- [x] T025 [US4] Surface a gateway provider rejection as a condition instead of a half-configured sandbox, in `internal/controller/providers.go`
+- [x] T026 [P] [US4] Guardrail: a local-class policy has no hosted endpoint and a remote-class policy has no lab endpoint, in `test/guardrails/inference_test.go`
 
 ## Phase 7: Polish and release
 
-- [ ] T027 `hack/crd-compat.sh` with the four rules (removed property, type change, new required, nested default) plus fixtures; wire into `ci.yaml`
+- [x] T027 `hack/crd-compat.sh` with the four rules (removed property, type change, new required, nested default) plus fixtures; wire into `ci.yaml`
 - [x] T028 Naming validation: reject a resolved sandbox name over 19 characters (`SandboxNameTooLong`) and document the `d-`/`p-` convention
 - [ ] T029 Run `make generate manifests && make test && make test-race && make lint && hack/coverage.sh`; image `hack/test.sh`
 - [ ] T030 Update the plan and spec status, add the release note for the stream that carries the feature, and tag the pair
@@ -79,8 +79,8 @@ T018 entrypoint | T019 task runner | T020 contract test
 - [ ] T031 Create `remote-rh-enmaas` from the `enmaas` profile in every scope the operator uses (credential from the `joczbox-enmaas` Secret via `hack/bootstrap-providers.sh`), switch the installation flag and the specs, then retire `enmaas` (R11, R14, R16)
 - [ ] T033 Replace the fullsend-flavoured `local-llm` instance with one created from `joczbox-local-llm`, so the local class does not inherit a profile marked `inference=false`; the admin probe (two throwaway profiles) decides whether the profile may also be marked inference-capable — the split does not depend on the answer
 - [x] T034 Checked-in profile templates with placeholder endpoints plus a site overlay for the real ones; `hack/verify-providers.sh` asserts both instances exist in every scope and declares the expected endpoint
-- [ ] T035 Operator preflight: `Providers().Get` reports `ProviderMissing` (or `ProviderMisconfigured`) before a model call instead of a late attach error. The operator identity has no workspace admin role, so read-only is the whole of its provider responsibility
-- [ ] T032 Document the required egress per class by role and port in the installation README and the quickstart; assert the profile contains both and the repository contains neither address
+- [x] T035 Operator preflight: `Providers().Get` reports `ProviderMissing` (or `ProviderMisconfigured`) before a model call instead of a late attach error. The operator identity has no workspace admin role, so read-only is the whole of its provider responsibility
+- [x] T032 Document the required egress per class by role and port in the installation README and the quickstart; assert the profile contains both and the repository contains neither address
 - [x] T036 `hack/bootstrap-providers.sh`: default to `joczbox-bootstrap/joczbox-enmaas` (creating the namespace if absent), accept `--from-env` only as an explicit opt-in, create or refresh both providers idempotently, verify each with `provider get`, and refuse to print the credential
 - [x] T037 Reject a resolved sandbox name over 19 characters in validation and cover it with a unit test and an envtest
 - [x] T038 `InferenceImplicit` condition on a workspace whose class was inferred as local, with an envtest

@@ -287,7 +287,7 @@ request, so a human decides whether to close it first.
 
 The agent runs on the hosted provider the image configures
 (`HOSTED_LLM_BASE_URL`, key `ENMAAS_API_KEY`); the runner selects the model with
-`--model`, default `hosted/rits/zai-org/glm-5-3`. The lab endpoint is shared and
+`--model`, default `hosted/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017`. The lab endpoint is shared and
 is not used for unattended runs.
 
 ### Inference classes
@@ -299,7 +299,7 @@ inference cannot leak work off the installation's lab host.
 | Class | Provider | Model | Egress |
 |---|---|---|---|
 | `local` (default) | `local-llm` | `lab/<OPENCODE_LLM_MODEL>` | the lab host on the model, image-model and embedding ports |
-| `remote` | `remote-rh-enmaas` | `hosted/rits/zai-org/glm-5-3` | the provider's endpoint over HTTPS |
+| `remote` | `remote-rh-enmaas` | `hosted/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017` | the provider's endpoint over HTTPS |
 
 The operator passes the class to the sandbox as `JOCZBOX_INFERENCE`, so the image
 selects the matching model; `TASK_MODEL` still overrides it for a one-off.

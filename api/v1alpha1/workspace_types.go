@@ -86,6 +86,9 @@ const (
 	ReasonInferenceImmutable = "InferenceImmutable"
 	ReasonProviderNotAllowed = "ProviderNotAllowed"
 	ReasonSandboxNameTooLong = "SandboxNameTooLong"
+	// ReasonProviderMissing means the class's provider is not defined in the
+	// workspace scope; an admin must run the bootstrap.
+	ReasonProviderMissing = "ProviderMissing"
 	// ReasonTaskInvalidResult means the supervisor's result document was
 	// unreadable or did not match the contract; retrying cannot fix it.
 	ReasonTaskInvalidResult  = "InvalidResult"

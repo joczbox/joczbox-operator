@@ -49,7 +49,7 @@ continues the project's pattern; spec 004 used R1–R14.
 - **Decision**: the operator sets `JOCZBOX_INFERENCE=local|remote` in
   `CreateSpec.Environment`. The image maps it to a model: `local` selects
   `lab/$OPENCODE_LLM_MODEL`, `remote` selects `hosted/<model>` (default
-  `hosted/rits/zai-org/glm-5-3`). The task runner reads the same value instead of
+  `hosted/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017`). The task runner reads the same value instead of
   hardcoding `hosted/…`; `TASK_MODEL` remains the escape hatch for a specific
   model.
 - **Rationale**: the sandbox environment is the only per-sandbox channel the

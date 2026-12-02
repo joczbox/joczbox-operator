@@ -1,11 +1,14 @@
 package controller
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/joczbox/joczbox-operator/internal/gateway"
 
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
 )
@@ -133,6 +136,29 @@ func contains(list []string, value string) bool {
 		}
 	}
 	return false
+}
+
+// requireInferenceProvider checks that the class's provider exists in the scope
+// before a sandbox is created or converged. Creating one needs the workspace
+// admin role, which the operator does not have, so a gap is reported for an
+// admin to close rather than left to a late attach failure.
+func (r *WorkspaceReconciler) requireInferenceProvider(ctx context.Context, workspace *joczboxv1alpha1.Workspace) error {
+	gw, _ := r.adapters()
+	if gw == nil {
+		return nil
+	}
+	name := ProviderFor(Effective(workspace))
+	exists, err := gw.ProviderExists(ctx, name)
+	if err != nil {
+		return NewTransientErrorWithCause(joczboxv1alpha1.ReasonGatewayUnreachable, err,
+			"read provider %q", name)
+	}
+	if !exists {
+		return NewTransientError(joczboxv1alpha1.ReasonProviderMissing,
+			"inference provider %q is not defined in workspace scope %q; an admin must run hack/bootstrap-providers.sh",
+			name, gateway.Workspace)
+	}
+	return nil
 }
 
 // applyInferenceStatus records the effective class, the condition that explains

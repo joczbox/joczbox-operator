@@ -42,7 +42,7 @@ a pinned operator keeps reconciling after development upgrades the schema (R6).
 | Class | Provider instance | Profile it is created from | Egress the sandbox has | Model |
 |---|---|---|---|---|
 | `local` | `local-llm` | `joczbox-local-llm` | the installation's lab host on the model API, image-model and embeddings ports (`8080`, `8090`, `11434` in the example profile) | `lab/$OPENCODE_LLM_MODEL` |
-| `remote` | `remote-rh-enmaas` | `joczbox-remote-rh-enmaas` | HTTPS to the provider's endpoint, granted by its L7 rule | `hosted/rits/zai-org/glm-5-3` (default) |
+| `remote` | `remote-rh-enmaas` | `joczbox-remote-rh-enmaas` | HTTPS to the provider's endpoint, granted by its L7 rule | `hosted/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017` (default) |
 | unclassified | deployment default or none | — | whatever is attached | image default (`lab/…`) |
 
 Providers and their profiles are both **workspace-scoped** in OpenShell, and a
