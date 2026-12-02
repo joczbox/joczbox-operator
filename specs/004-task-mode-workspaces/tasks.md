@@ -234,3 +234,16 @@ against the written contract without waiting for the controller.
 - Commit after each task or logical group; `make generate manifests test lint`
   before any commit that claims a task.
 - T025/T026 touch `joczbox-image`; everything else is in this repository.
+
+## Post-review corrections (2026-12-02)
+
+The review after the live proof found three behaviour gaps and three records that
+had drifted. All are delivered and tested.
+
+- [x] G1 FR-017: an unreadable or unknown-version result is `Failed(InvalidResult)` at once; a missing result still waits for the deadline and a transport error stays transient
+- [x] G2 FR-012: a failure with attempt budget left names `joczbox.kieley.io/task-retry`; the last attempt does not
+- [x] G3 SC-011: operator deadline slack is 30s, so a wedged run is reported within a minute of its budget
+- [x] G4 T040 made true: the write-mode overlay pins a real publish digest
+- [x] G5 data model and contract: `retryToken`, `InvalidResult`, `MissingChange`, `RetryRefused`, refusal at attempt 4
+- [x] G6 plan delivery table and open questions rewritten (revision 7)
+- [x] Rerun policy: an open PR tracking a different commit is refused before the push (`existing-pull-request`, naming the PR); identical content republishes with no push
