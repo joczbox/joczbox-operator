@@ -10,7 +10,8 @@ pinned to a release manifest.
 | Inference lock | none — both classes available |
 | Secrets | `joczbox-runtime`, `joczbox-operator-oidc`, `joczbox-forgejo-ro`, `joczbox-forgejo` (write, publish path only) |
 | Provider credential | `joczbox-bootstrap/joczbox-enmaas` (outside the operator's namespace) |
-| Sandbox names | `d-` prefix, ≤19 characters (the gateway shares one name space with production) |
+| OpenShell scope | `dev` (created at bootstrap; the name is permanent) |
+| Sandbox names | the workspace name, ≤19 characters; independent of the other environment |
 
 Workspaces declare their class: `spec.inference: local|remote`; absent means
 local. Both `interactive` and `task` work on either class, and tasks publish.

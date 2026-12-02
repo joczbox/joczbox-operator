@@ -102,6 +102,10 @@ type WorkspaceReconciler struct {
 	GatewayListener string
 	// DefaultImage is used when the spec declares neither a digest nor a stream.
 	DefaultImage string
+	// OpenShellWorkspace is the gateway scope this installation owns. Empty
+	// means the gateway default, so an installation that declares none is
+	// unchanged.
+	OpenShellWorkspace string
 	// AllowedInferenceProviders bounds which inference providers a workspace
 	// may end up with. Empty means the built-in pair.
 	AllowedInferenceProviders []string
@@ -394,6 +398,20 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	generation := workspace.Generation
 	previousGatewayNamespace := workspace.Status.Gateway.Namespace
 	workspace.Status.SandboxName = ResolveSandboxName(workspace)
+	// The scope is configuration, not an observation: it is known before any
+	// gateway call, so every path (including the create path that returns early)
+	// reports it.
+	workspace.Status.OpenShellWorkspace = r.openshellWorkspace()
+
+	if err := r.requireOpenShellWorkspace(ctx); err != nil {
+		reason := joczboxv1alpha1.ReasonGatewayUnreachable
+		if conditionErr, ok := AsConditionError(err); ok {
+			reason = conditionErr.ConditionReason()
+		}
+		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionReady,
+			metav1.ConditionFalse, reason, err.Error(), generation)
+		return ctrl.Result{RequeueAfter: r.resync()}, nil
+	}
 
 	if err := r.inferencePolicy().ValidateInference(workspace); err != nil {
 		reason := joczboxv1alpha1.ReasonValidationFailed

@@ -1,0 +1,5 @@
+# This installation's OpenShell workspace scope. The name is permanent: the
+# gateway has no rename, and it appears in every exposed hostname.
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --openshell-workspace=dev

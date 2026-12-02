@@ -147,3 +147,34 @@ func TestFakeRunnerRecordsCalls(t *testing.T) {
 		t.Fatalf("records = %+v / %+v", runner.Created, runner.Deleted)
 	}
 }
+
+// TestBuildJobCarriesTheScope pins that a Job targets the installation's gateway
+// scope, and the default when none is configured.
+func TestBuildJobCarriesTheScope(t *testing.T) {
+	cases := map[string]struct{ configured, want string }{
+		"configured": {"prod", "prod"},
+		"default":    {"", "default"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			job, err := BuildJob(seedWorkspace(), JobSpec{
+				Name: "acme-seed-1", Org: "github.com/acme", Sandbox: "acme", Workspace: "acme",
+				Image: "img@sha256:abc", GatewayEndpoint: "grpcs://gw:443",
+				OpenShellWorkspace: tc.configured,
+				Repos:              []RepoSpec{{Name: "repo-a", Dest: "/sandbox/src/github.com/acme/repo-a"}},
+			})
+			if err != nil {
+				t.Fatalf("BuildJob: %v", err)
+			}
+			for _, e := range job.Spec.Template.Spec.Containers[0].Env {
+				if e.Name == "OPENSHELL_WORKSPACE" {
+					if e.Value != tc.want {
+						t.Fatalf("OPENSHELL_WORKSPACE = %q, want %q", e.Value, tc.want)
+					}
+					return
+				}
+			}
+			t.Fatal("OPENSHELL_WORKSPACE is missing from the Job environment")
+		})
+	}
+}

@@ -111,3 +111,36 @@ func TestToSandboxCopiesObservedState(t *testing.T) {
 		t.Fatalf("labels not copied: %+v", sandbox.Labels)
 	}
 }
+
+// TestSDKScope pins the workspace scope: configured, or the default when an
+// installation declares none.
+func TestSDKScope(t *testing.T) {
+	base := SDKConfig{Endpoint: "grpcs://gateway.example:443", Issuer: "https://issuer.example",
+		ClientID: "id", ClientSecret: "secret"}
+
+	def, err := NewSDK(base)
+	if err != nil {
+		t.Fatalf("NewSDK: %v", err)
+	}
+	if def.workspace != DefaultWorkspace {
+		t.Fatalf("workspace = %q, want %q", def.workspace, DefaultWorkspace)
+	}
+
+	configured := base
+	configured.Workspace = "dev"
+	scoped, err := NewSDK(configured)
+	if err != nil {
+		t.Fatalf("NewSDK: %v", err)
+	}
+	if scoped.workspace != "dev" {
+		t.Fatalf("workspace = %q, want dev", scoped.workspace)
+	}
+
+	writer, err := NewSDKWriter(configured)
+	if err != nil {
+		t.Fatalf("NewSDKWriter: %v", err)
+	}
+	if writer.workspace != "dev" {
+		t.Fatalf("writer workspace = %q, want dev", writer.workspace)
+	}
+}

@@ -108,6 +108,7 @@ func BuildJob(workspace *joczboxv1alpha1.Workspace, spec JobSpec) (*batchv1.Job,
 		{Name: "SANDBOX", Value: spec.Sandbox},
 		{Name: "WORKSPACE", Value: spec.Workspace},
 		{Name: "GATEWAY_NAME", Value: spec.GatewayName},
+		{Name: "OPENSHELL_WORKSPACE", Value: workspaceScope(spec.OpenShellWorkspace)},
 		{Name: "GATEWAY_ENDPOINT", Value: spec.GatewayEndpoint},
 		{Name: "FORGE_URL", Value: spec.ForgeURL},
 		{Name: "FORGE_API_URL", Value: spec.ForgeAPIURL},
@@ -223,4 +224,13 @@ func oidcEnvironment(secret string) []corev1.EnvVar {
 		})
 	}
 	return env
+}
+
+// workspaceScope is the CLI scope, defaulted so a Job for an installation that
+// declares none targets the gateway default.
+func workspaceScope(scope string) string {
+	if scope = strings.TrimSpace(scope); scope != "" {
+		return scope
+	}
+	return "default"
 }

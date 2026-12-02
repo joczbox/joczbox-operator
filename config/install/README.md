@@ -12,12 +12,33 @@ The CRD is cluster-scoped and genuinely shared, so the compatibility gate
 (`hack/crd-compat.sh`) is what keeps a development upgrade safe for the pinned
 installation.
 
-Both installations act on the **same OpenShell workspace scope** (`default`), so
-sandbox names must be unique across them: prefix development names with `d-` and
-production names with `p-`, and keep them within the gateway's 19-character
-limit.
+Each installation owns its **own** OpenShell workspace scope, so sandbox names
+are independent: two environments may use the same workspace name without
+colliding. The 19-character limit still applies.
 
 ## Steps, per environment
+
+### 0. The OpenShell workspace scope (once per environment, as admin)
+
+Each installation owns one gateway scope. It must exist before the operator runs,
+and the operator must be admitted to it:
+
+```sh
+openshell -g <gateway> workspace create --name dev        # DNS label, ≤19 chars
+openshell -g <gateway> workspace member add --workspace dev \
+  --subject <operator-subject> --role user                # lifecycle + attach only
+hack/bootstrap-providers.sh --gateway <gateway> --workspace dev
+```
+
+- **A scope name is permanent.** The gateway has no rename, and the name prefixes
+  every exposed hostname; changing it means a new scope and recreated sandboxes.
+- **A scope may carry no inference provider.** That is a deliberate no-model
+  environment: a workspace declaring a class there is refused with
+  `ProviderMissing`, naming the provider.
+- The operator needs only `user`; creating scopes and providers stays with the
+  admin identity.
+- The install overlay already sets `--openshell-workspace=<env>`; a missing scope
+  reports `Ready=False/GatewayScopeMissing`.
 
 ### 1. The namespace
 
@@ -111,7 +132,7 @@ that installation's args patch.
 |---|---|---|
 | CRD `workspaces.joczbox.kieley.io` | cluster | no — shared, additive only |
 | Gateway (`dev-gateway`) | cluster | no |
-| OpenShell workspace scope (`default`) | gateway | no — therefore unique sandbox names |
+| OpenShell workspace scope | gateway | **yes** — one per installation, named for it |
 | Inference providers (`local-llm`, `remote-rh-enmaas`) | gateway | no — created once by `hack/bootstrap-providers.sh` |
 | Operator, Role, ConfigMaps, Secrets, ServiceAccounts | namespace | **yes** |
 | Route RBAC in the gateway namespace | gateway namespace | **yes**, per installation |

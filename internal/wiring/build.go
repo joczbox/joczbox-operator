@@ -39,6 +39,9 @@ type Config struct {
 	CredentialRef types.NamespacedName
 	// GatewayName is the platform Gateway name (or namespace) to resolve.
 	GatewayName string
+	// OpenShellWorkspace is the gateway scope this installation owns. Empty
+	// means the gateway default.
+	OpenShellWorkspace string
 	// EnableWrites constructs the gateway write adapter. False keeps the
 	// operator read-only even though the flag exists.
 	EnableWrites bool
@@ -95,6 +98,7 @@ func Build(ctx context.Context, reader client.Reader, cfg Config) (*Adapters, er
 	// gateway, never the management API.
 	gw, err := gateway.NewSDK(gateway.SDKConfig{
 		Endpoint:     record.Address,
+		Workspace:    cfg.OpenShellWorkspace,
 		Issuer:       creds.Gateway.Issuer,
 		ClientID:     creds.Gateway.ClientID,
 		ClientSecret: creds.Gateway.ClientSecret,
@@ -110,6 +114,7 @@ func Build(ctx context.Context, reader client.Reader, cfg Config) (*Adapters, er
 	if cfg.EnableWrites {
 		writer, err = gateway.NewSDKWriter(gateway.SDKConfig{
 			Endpoint:     record.Address,
+			Workspace:    cfg.OpenShellWorkspace,
 			Issuer:       creds.Gateway.Issuer,
 			ClientID:     creds.Gateway.ClientID,
 			ClientSecret: creds.Gateway.ClientSecret,

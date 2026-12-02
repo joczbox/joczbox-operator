@@ -59,9 +59,12 @@ type JobSpec struct {
 	// ReadSecret holds a read-only Forgejo token (key FORGEJO_TOKEN) for
 	// cloning a private repository. It is optional: public repos clone without
 	// it, and a missing Secret leaves the variable unset.
-	ReadSecret              string
-	GatewayName             string
-	GatewayEndpoint         string
+	ReadSecret      string
+	GatewayName     string
+	GatewayEndpoint string
+	// OpenShellWorkspace is the gateway scope the Job's CLI calls target.
+	// Empty means the gateway default.
+	OpenShellWorkspace      string
 	ResultPath              string
 	LayoutHash              string
 	ActiveDeadlineSeconds   int64

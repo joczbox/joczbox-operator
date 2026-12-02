@@ -64,13 +64,16 @@ const (
 	ReasonGatewayUnreachable     = "GatewayUnreachable"
 	ReasonGatewayUnauthenticated = "GatewayUnauthenticated"
 	ReasonGatewayReady           = "GatewayReady"
-	ReasonReconciled             = "Reconciled"
-	ReasonExposureReady          = "ExposureReady"
-	ReasonExposureDisabled       = "ExposureDisabled"
-	ReasonGatewayExposeFailed    = "GatewayExposeFailed"
-	ReasonRouteNotApplied        = "RouteNotApplied"
-	ReasonBaseDomainMissing      = "BaseDomainMissing"
-	ReasonWritesDisabled         = "WritesDisabled"
+	// ReasonGatewayScopeMissing means the installation's OpenShell workspace
+	// scope does not exist; an admin creates it and admits the operator.
+	ReasonGatewayScopeMissing = "GatewayScopeMissing"
+	ReasonReconciled          = "Reconciled"
+	ReasonExposureReady       = "ExposureReady"
+	ReasonExposureDisabled    = "ExposureDisabled"
+	ReasonGatewayExposeFailed = "GatewayExposeFailed"
+	ReasonRouteNotApplied     = "RouteNotApplied"
+	ReasonBaseDomainMissing   = "BaseDomainMissing"
+	ReasonWritesDisabled      = "WritesDisabled"
 	// Task-specific reasons, reported on the task conditions.
 	ReasonTaskTimedOut         = "TimedOut"
 	ReasonTaskModelUnavailable = "ModelUnavailable"
@@ -563,6 +566,11 @@ type WorkspaceStatus struct {
 	// local when the workspace declares none.
 	// +optional
 	Inference string `json:"inference,omitempty"`
+
+	// OpenShellWorkspace is the gateway scope this workspace lives in. Together
+	// with status.gateway.name it names the full location.
+	// +optional
+	OpenShellWorkspace string `json:"openshellWorkspace,omitempty"`
 
 	// Providers lists the providers the sandbox actually carries, sorted.
 	// +optional

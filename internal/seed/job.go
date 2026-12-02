@@ -19,6 +19,7 @@ package seed
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -91,6 +92,7 @@ func BuildJob(workspace *joczboxv1alpha1.Workspace, spec JobSpec) (*batchv1.Job,
 		{Name: "WORKSPACE", Value: spec.Workspace},
 		{Name: "REPOS", Value: string(repos)},
 		{Name: "GATEWAY_NAME", Value: spec.GatewayName},
+		{Name: "OPENSHELL_WORKSPACE", Value: workspaceScope(spec.OpenShellWorkspace)},
 		{Name: "GATEWAY_ENDPOINT", Value: spec.GatewayEndpoint},
 		{Name: "RESULT_PATH", Value: spec.ResultPath},
 	}
@@ -197,4 +199,13 @@ func oidcEnvironment(secret string) []corev1.EnvVar {
 		})
 	}
 	return env
+}
+
+// workspaceScope is the CLI scope, defaulted so a Job for an installation that
+// declares none targets the gateway default.
+func workspaceScope(scope string) string {
+	if scope = strings.TrimSpace(scope); scope != "" {
+		return scope
+	}
+	return "default"
 }

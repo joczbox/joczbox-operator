@@ -25,24 +25,24 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	joczboxv1alpha1 "github.com/joczbox/joczbox-operator/api/v1alpha1"
-	"github.com/joczbox/joczbox-operator/internal/gateway"
 	"github.com/joczbox/joczbox-operator/internal/hypershell"
 )
 
-// sandboxNamespace is the namespace OpenShell creates for a workspace:
-// <gateway-namespace>-<workspace>.
-func sandboxNamespace(record hypershell.Gateway) string {
+// sandboxNamespace is the namespace OpenShell creates for a scope:
+// <gateway-namespace>-<scope>. The scope is part of it, so the pull grant must
+// name the installation's scope.
+func (r *WorkspaceReconciler) sandboxNamespace(record hypershell.Gateway) string {
 	if record.Namespace == "" {
 		return ""
 	}
-	return record.Namespace + "-" + gateway.Workspace
+	return record.Namespace + "-" + r.openshellWorkspace()
 }
 
 // ensureImagePull grants the image namespace's pull permission to the sandbox
 // service account. The grant is a RoleBinding in the operator's own namespace,
 // referencing the built-in system:image-puller ClusterRole.
 func (r *WorkspaceReconciler) ensureImagePull(ctx context.Context, workspace *joczboxv1alpha1.Workspace, record hypershell.Gateway) error {
-	namespace := sandboxNamespace(record)
+	namespace := r.sandboxNamespace(record)
 	if namespace == "" {
 		return NewTransientError(joczboxv1alpha1.ReasonGatewayUnreachable,
 			"gateway namespace is unknown; cannot resolve the sandbox service account")

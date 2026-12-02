@@ -232,6 +232,7 @@ func main() {
 	reconciler.GatewayListener = writes.Listener
 	reconciler.DefaultImage = writes.DefaultImage
 	reconciler.DefaultProviders = append([]string(nil), writes.Providers...)
+	reconciler.OpenShellWorkspace = writes.OpenShellWorkspace
 	reconciler.AllowedInferenceProviders = append([]string(nil), writes.AllowedInferenceProviders...)
 	reconciler.RequireInference = joczboxv1alpha1.InferenceClass(writes.RequireInference)
 	reconciler.JobImage = writes.JobImage
@@ -245,10 +246,11 @@ func main() {
 
 	if hypershellURL != "" && gatewayName != "" {
 		cfg := wiring.Config{
-			HypershellURL: hypershellURL,
-			CredentialRef: reconciler.CredentialRef,
-			GatewayName:   gatewayName,
-			EnableWrites:  writes.Enable,
+			HypershellURL:      hypershellURL,
+			CredentialRef:      reconciler.CredentialRef,
+			GatewayName:        gatewayName,
+			OpenShellWorkspace: writes.OpenShellWorkspace,
+			EnableWrites:       writes.Enable,
 		}
 		// Resolve in the background. Startup must not wait for the platform: the
 		// health endpoints answer immediately, and an unavailable platform shows
@@ -332,6 +334,8 @@ type writeFlags struct {
 	// in addition to the workspace's own. An inference provider named here is
 	// ignored: the workspace's inference class selects it.
 	Providers stringList
+	// OpenShellWorkspace is the gateway scope this installation owns.
+	OpenShellWorkspace string
 	// AllowedInferenceProviders bounds which inference providers a workspace may
 	// use.
 	AllowedInferenceProviders stringList
@@ -371,6 +375,8 @@ func bindWriteFlags(fs *flag.FlagSet, writes *writeFlags) {
 	writes.AllowedInferenceProviders = newStringList(os.Getenv("JOCZBOX_ALLOWED_INFERENCE_PROVIDERS"))
 	fs.Var(&writes.AllowedInferenceProviders, "allowed-inference-providers",
 		"Inference providers a workspace may use (comma-separated; default "+controller.DefaultAllowedInferenceProviders+").")
+	fs.StringVar(&writes.OpenShellWorkspace, "openshell-workspace", os.Getenv("JOCZBOX_OPENSHELL_WORKSPACE"),
+		"OpenShell workspace scope this installation owns (default: the gateway default). Scope names are permanent.")
 	fs.StringVar(&writes.RequireInference, "require-inference", os.Getenv("JOCZBOX_REQUIRE_INFERENCE"),
 		"Lock the installation to one inference class: local or remote (empty permits both).")
 }

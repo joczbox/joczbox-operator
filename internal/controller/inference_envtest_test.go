@@ -159,6 +159,38 @@ var _ = Describe("Inference classes (US1/US2)", func() {
 		Expect(got.Status.Inference).To(Equal("local"), "status keeps describing the sandbox that exists")
 	})
 
+	It("names the scope in status and in the sandbox environment", func() {
+		harness := newCreateHarness()
+		reconciler := harness.reconciler()
+		reconciler.OpenShellWorkspace = "dev"
+		workspace := createWorkspace("inf-scoped", classOf(joczboxv1alpha1.InferenceLocal))
+
+		reconcileOnce(reconciler, workspace)
+
+		created, _ := harness.writer.Snapshot()
+		Expect(created).To(HaveLen(1))
+		Expect(created[0].Spec.Environment["OPENCODE_PAIR_URL"]).To(ContainSubstring("dev--"),
+			"an exposed URL names its environment")
+
+		got := fetchWorkspace(workspace)
+		Expect(got.Status.OpenShellWorkspace).To(Equal("dev"))
+	})
+
+	It("reports a missing scope before creating anything", func() {
+		harness := newCreateHarness()
+		harness.gw.WorkspaceExistsFn = func(context.Context, string) (bool, error) { return false, nil }
+		reconciler := harness.reconciler()
+		reconciler.OpenShellWorkspace = "prod"
+		workspace := createWorkspace("inf-no-scope", classOf(joczboxv1alpha1.InferenceLocal))
+
+		reconcileOnce(reconciler, workspace)
+
+		created, _ := harness.writer.Snapshot()
+		Expect(created).To(BeEmpty())
+		got := fetchWorkspace(workspace)
+		expectCondition(got, joczboxv1alpha1.ConditionReady, metav1.ConditionFalse, joczboxv1alpha1.ReasonGatewayScopeMissing)
+	})
+
 	It("does not create a sandbox when the class provider is missing", func() {
 		harness := newCreateHarness()
 		harness.gw.ProviderExistsFn = func(context.Context, string) (bool, error) { return false, nil }

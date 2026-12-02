@@ -199,7 +199,7 @@ var _ = Describe("Sandbox creation (US1)", func() {
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: testNamespace, Name: "fresh-image-puller"}, binding)).To(Succeed())
 		Expect(binding.RoleRef.Name).To(Equal("system:image-puller"))
 		Expect(binding.Subjects).To(HaveLen(1))
-		Expect(binding.Subjects[0].Namespace).To(Equal(gatewayRecord.Namespace + "-" + gateway.Workspace))
+		Expect(binding.Subjects[0].Namespace).To(Equal(gatewayRecord.Namespace + "-" + gateway.DefaultWorkspace))
 		Expect(binding.Subjects[0].Name).To(Equal("openshell-gateway-sandbox"))
 	})
 
@@ -495,7 +495,7 @@ var _ = Describe("Credentials across a recreate (US3)", func() {
 		Expect(k8sClient.Get(ctx, key, binding)).To(Succeed())
 		Expect(binding.Subjects).To(HaveLen(1))
 		Expect(binding.Subjects[0].Name).To(Equal("openshell-gateway-sandbox"))
-		Expect(binding.Subjects[0].Namespace).To(Equal(gatewayRecord.Namespace + "-" + gateway.Workspace))
+		Expect(binding.Subjects[0].Namespace).To(Equal(gatewayRecord.Namespace + "-" + gateway.DefaultWorkspace))
 
 		// Drift: someone repointed the grant. The recreate path re-ensures it.
 		binding.Subjects = []rbacv1.Subject{{Kind: "ServiceAccount", Name: "someone-else", Namespace: "elsewhere"}}
@@ -506,6 +506,6 @@ var _ = Describe("Credentials across a recreate (US3)", func() {
 		Expect(k8sClient.Get(ctx, key, binding)).To(Succeed())
 		Expect(binding.Subjects).To(HaveLen(1))
 		Expect(binding.Subjects[0].Name).To(Equal("openshell-gateway-sandbox"))
-		Expect(binding.Subjects[0].Namespace).To(Equal(gatewayRecord.Namespace + "-" + gateway.Workspace))
+		Expect(binding.Subjects[0].Namespace).To(Equal(gatewayRecord.Namespace + "-" + gateway.DefaultWorkspace))
 	})
 })
