@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-02
 
-**Status**: Implemented — live-verified 2026-12-02 (release version pending)
+**Status**: Delivered in `v0.5.0-rc.0` (live-verified 2026-12-02; live sandbox-recreate proof deferred to unit/envtest)
 
 **Input**: User description: "Deliver the provider credential placeholder to the app at boot so hosted inference works in a fresh sandbox without a manual service restart, while the real key remains in the gateway/Vault."
 

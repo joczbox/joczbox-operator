@@ -30,7 +30,7 @@
 
 - [x] T013 Update the image/operator contract notes and the runbook
 - [x] T014 Gates: `make generate manifests`, `make test`, `make test-race`, `make lint`, coverage, CRD gate, release test
-- [ ] T015 Release note/version at the version decision
+- [x] T015 Release note/version at the version decision
 
 ## Dependencies
 
