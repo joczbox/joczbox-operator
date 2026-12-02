@@ -156,25 +156,22 @@ func TestSetConditionIsStable(t *testing.T) {
 }
 
 func TestExposedServicesAreOrdered(t *testing.T) {
-	got := exposedServices([]gateway.Service{
-		{Name: "web", TargetPort: 15000},
-		{Name: "api", TargetPort: 8080},
-	})
-	if len(got) != 2 || got[0].Name != "api" || got[1].Name != "web" {
-		t.Fatalf("exposedServices = %v, want api then web", got)
+	status := &joczboxv1alpha1.WorkspaceStatus{}
+	mergeExposedService(status, gateway.Service{Name: "web", TargetPort: 15000}, "https://host/web")
+	mergeExposedService(status, gateway.Service{Name: "api", TargetPort: 8080}, "https://host/api")
+	if len(status.ExposedServices) != 2 || status.ExposedServices[0].Name != "api" || status.ExposedServices[1].Name != "web" {
+		t.Fatalf("exposedServices = %v, want api then web", status.ExposedServices)
 	}
-	second := exposedServices([]gateway.Service{
-		{Name: "api", TargetPort: 8080},
-		{Name: "web", TargetPort: 15000},
-	})
-	if !reflect.DeepEqual(got, second) {
-		t.Fatalf("exposedServices is not order-stable: %v vs %v", got, second)
+	second := &joczboxv1alpha1.WorkspaceStatus{}
+	mergeExposedService(second, gateway.Service{Name: "api", TargetPort: 8080}, "https://host/api")
+	mergeExposedService(second, gateway.Service{Name: "web", TargetPort: 15000}, "https://host/web")
+	if !reflect.DeepEqual(status.ExposedServices, second.ExposedServices) {
+		t.Fatalf("exposedServices is not order-stable: %v vs %v", status.ExposedServices, second.ExposedServices)
 	}
-	if exposedServices(nil) != nil {
+	if (&joczboxv1alpha1.WorkspaceStatus{}).ExposedServices != nil {
 		t.Fatal("no services must report nil, not an empty slice")
 	}
 }
-
 func expectValidationReason(t *testing.T, err error, want string) {
 	t.Helper()
 	if err == nil {

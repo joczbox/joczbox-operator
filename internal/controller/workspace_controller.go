@@ -98,8 +98,17 @@ type WorkspaceReconciler struct {
 	// GatewayBaseDomain is the public service domain used when the spec does
 	// not set one.
 	GatewayBaseDomain string
-	// GatewayListener is the Gateway API parent listener for exposed routes.
-	GatewayListener string
+	// RouteGateway is the Gateway API Gateway name exposed routes attach to.
+	// Empty fails closed with RouteNotConfigured.
+	RouteGateway string
+	// RouteGatewayNamespace is the namespace of that Gateway.
+	RouteGatewayNamespace string
+	// RouteSection is the listener section exposed routes attach to.
+	RouteSection string
+	// PublicScheme is the scheme of the published URL (https by default).
+	PublicScheme string
+	// PublicPort is the edge port of the published URL (443 by default).
+	PublicPort int32
 	// DefaultImage is used when the spec declares neither a digest nor a stream.
 	DefaultImage string
 	// OpenShellWorkspace is the gateway scope this installation owns. Empty
@@ -146,6 +155,10 @@ type WorkspaceReconciler struct {
 	// Routes applies the exposure objects in the gateway namespace. Nil
 	// reports RouteNotApplied: a deployment without it cannot publish.
 	Routes RouteApplier
+	// RouteStatus reads an exposure object's acceptance status. It must be
+	// uncached: the object lives in the gateway namespace, outside the
+	// manager's installation-scoped cache.
+	RouteStatus RouteStatusReader
 	// CredentialRef names the Secret holding the platform credential. It is
 	// used by startup wiring, not by a reconcile.
 	CredentialRef types.NamespacedName
@@ -397,6 +410,7 @@ func (r *WorkspaceReconciler) writeStatus(ctx context.Context, workspace *joczbo
 func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv1alpha1.Workspace) (ctrl.Result, error) {
 	generation := workspace.Generation
 	previousGatewayNamespace := workspace.Status.Gateway.Namespace
+	previousOpenShellWorkspace := workspace.Status.OpenShellWorkspace
 	workspace.Status.SandboxName = ResolveSandboxName(workspace)
 	// The scope is configuration, not an observation: it is known before any
 	// gateway call, so every path (including the create path that returns early)
@@ -477,7 +491,7 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionGatewayReachable,
 		metav1.ConditionTrue, joczboxv1alpha1.ReasonGatewayReady, "gateway responded", generation)
 
-	if result, done := r.cleanupPreviousRoutes(ctx, workspace, previousGatewayNamespace, record, generation); done {
+	if result, done := r.cleanupPreviousRoutes(ctx, workspace, previousGatewayNamespace, previousOpenShellWorkspace, record, generation); done {
 		return result, nil
 	}
 
@@ -543,7 +557,6 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	if err != nil {
 		return r.reportGatewayFailure(ctx, workspace, generation, record, err), nil
 	}
-	workspace.Status.ExposedServices = exposedServices(services)
 
 	workspace.Status.PolicyVersion = sandbox.PolicyVersion
 	if policy, err := gw.PolicyStatus(ctx, sandbox.Name); err == nil && policy.Version > workspace.Status.PolicyVersion {
@@ -761,15 +774,25 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// firstNonZero returns the first non-zero value, or the fallback.
+func firstNonZero(values ...int32) int32 {
+	for _, v := range values {
+		if v != 0 {
+			return v
+		}
+	}
+	return 0
+}
+
 // exposedServices converts gateway services into reported endpoints, ordered by
 // name so repeated reads produce identical status.
 // mergeExposedService reports a service the operator just observed, so the
 // endpoint appears in the same reconcile that exposed it.
-func mergeExposedService(status *joczboxv1alpha1.WorkspaceStatus, service gateway.Service) {
+func mergeExposedService(status *joczboxv1alpha1.WorkspaceStatus, service gateway.Service, url string) {
 	entry := joczboxv1alpha1.ExposedService{
 		Name: service.Name,
 		Port: int32(service.TargetPort), //nolint:gosec // a TCP port is validated at the CRD and in ValidateSpec
-		URL:  service.URL,
+		URL:  url,
 	}
 	for i := range status.ExposedServices {
 		if status.ExposedServices[i].Name == entry.Name {
@@ -796,20 +819,4 @@ func removeExposedService(status *joczboxv1alpha1.WorkspaceStatus, name string) 
 		return
 	}
 	status.ExposedServices = kept
-}
-
-func exposedServices(services []gateway.Service) []joczboxv1alpha1.ExposedService {
-	if len(services) == 0 {
-		return nil
-	}
-	out := make([]joczboxv1alpha1.ExposedService, 0, len(services))
-	for _, service := range services {
-		out = append(out, joczboxv1alpha1.ExposedService{
-			Name: service.Name,
-			Port: int32(service.TargetPort), //nolint:gosec // a TCP port is validated at the CRD and in ValidateSpec
-			URL:  service.URL,
-		})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
 }

@@ -76,6 +76,70 @@ func (f *fakeRouteApplier) appliedNames() []string {
 	return names
 }
 
+// fakeRouteStatusReader answers route status reads without the Gateway API
+// CRDs. The default is an accepted, resolved route.
+type fakeRouteStatusReader struct {
+	AcceptAll bool
+	Pending   bool
+	Accepted  *bool
+	Resolved  *bool
+	Message   string
+	Err       error
+	Gateway   string
+	Namespace string
+	Section   string
+	Objects   map[string]*unstructured.Unstructured
+}
+
+func boolPointer(value bool) *bool { return &value }
+
+func (f *fakeRouteStatusReader) Get(_ context.Context, gvk schema.GroupVersionKind, namespace, name string) (*unstructured.Unstructured, error) {
+	if f.Err != nil {
+		return nil, f.Err
+	}
+	if f.Objects != nil {
+		if object, ok := f.Objects[gvk.Kind+"/"+namespace+"/"+name]; ok {
+			return object, nil
+		}
+	}
+	if f.Pending {
+		return nil, apierrors.NewNotFound(schema.GroupResource{Group: gvk.Group, Resource: gvk.Kind}, name)
+	}
+	accepted := f.Accepted == nil || *f.Accepted
+	resolved := f.Resolved == nil || *f.Resolved
+	gateway := firstNonEmpty(f.Gateway, "openshell-grpc-gateway")
+	gatewayNamespace := firstNonEmpty(f.Namespace, "openshift-ingress")
+	section := firstNonEmpty(f.Section, "grpc")
+	status := func(ok bool) string {
+		if ok {
+			return "True"
+		}
+		return "False"
+	}
+	object := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": gvk.Group + "/" + gvk.Version,
+		"kind":       gvk.Kind,
+		"metadata": map[string]any{
+			"name":      name,
+			"namespace": namespace,
+		},
+		"status": map[string]any{
+			"parents": []any{map[string]any{
+				"parentRef": map[string]any{
+					"name":        gateway,
+					"namespace":   gatewayNamespace,
+					"sectionName": section,
+				},
+				"conditions": []any{
+					map[string]any{"type": "Accepted", "status": status(accepted), "message": f.Message},
+					map[string]any{"type": "ResolvedRefs", "status": status(resolved), "message": f.Message},
+				},
+			}},
+		},
+	}}
+	return object, nil
+}
+
 // TestRouteBackendIsTheGatewayHTTPPort pins the route's backend to the gateway
 // Service's `http` port, never its `grpc` port. Sandbox-service traffic carries
 // plain HTTP and WebSocket, and Envoy speaks HTTP/2 to an `appProtocol: grpc`
@@ -109,7 +173,9 @@ func TestRouteBackendIsTheGatewayHTTPPort(t *testing.T) {
 
 func TestRouteObjectsShape(t *testing.T) {
 	reconciler := NewWorkspaceReconciler(nil, nil)
-	reconciler.GatewayListener = "gw-listener"
+	reconciler.RouteGateway = "openshell-grpc-gateway"
+	reconciler.RouteGatewayNamespace = "openshift-ingress"
+	reconciler.RouteSection = "grpc"
 	workspace := testWorkspace()
 	workspace.Spec.Exposure = joczboxv1alpha1.Exposure{
 		Mode: joczboxv1alpha1.ExposureModeService, Port: 15000, BaseDomain: "gw.example",
@@ -129,14 +195,15 @@ func TestRouteObjectsShape(t *testing.T) {
 	}
 	route, policy := objects[0], objects[1]
 
-	if route.GetKind() != "HTTPRoute" || route.GetName() != "acme-services" || route.GetNamespace() != "openshell-abc" {
+	if route.GetKind() != "HTTPRoute" || route.GetName() != "default--acme--svc" || route.GetNamespace() != "openshell-abc" {
 		t.Fatalf("route = %s/%s in %s", route.GetKind(), route.GetName(), route.GetNamespace())
 	}
 	if len(route.GetOwnerReferences()) != 0 {
 		t.Fatal("a cross-namespace owner reference would be orphaned by garbage collection")
 	}
 	labels := route.GetLabels()
-	if labels[labelWorkspace] != "acme" || labels[labelManagedBy] != managedByOperator || labels[labelPartOf] != partOfValue {
+	if labels[labelWorkspace] != "acme" || labels[labelManagedBy] != managedByOperator || labels[labelPartOf] != partOfValue ||
+		labels[labelOpenShellWorkspace] != "default" {
 		t.Fatalf("route labels = %v", labels)
 	}
 	hosts, _, _ := unstructured.NestedStringSlice(route.Object, "spec", "hostnames")
@@ -148,7 +215,7 @@ func TestRouteObjectsShape(t *testing.T) {
 		t.Fatalf("parentRefs = %v", parents)
 	}
 	parent := parents[0].(map[string]any)
-	if parent["name"] != "gw-listener" || parent["namespace"] != routeParentNamespace || parent["sectionName"] != routeParentSection {
+	if parent["name"] != "openshell-grpc-gateway" || parent["namespace"] != "openshift-ingress" || parent["sectionName"] != "grpc" {
 		t.Fatalf("parentRef = %v", parent)
 	}
 	rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
@@ -173,7 +240,7 @@ func TestRouteObjectsShape(t *testing.T) {
 		t.Fatalf("header = %v", header)
 	}
 
-	if policy.GetKind() != "BackendTrafficPolicy" || policy.GetName() != "acme-streaming" || policy.GetNamespace() != "openshell-abc" {
+	if policy.GetKind() != "BackendTrafficPolicy" || policy.GetName() != "default--acme--svc-streaming" || policy.GetNamespace() != "openshell-abc" {
 		t.Fatalf("policy = %s/%s in %s", policy.GetKind(), policy.GetName(), policy.GetNamespace())
 	}
 	timeout, _, _ := unstructured.NestedStringMap(policy.Object, "spec", "timeout", "http")
@@ -181,7 +248,7 @@ func TestRouteObjectsShape(t *testing.T) {
 		t.Fatalf("timeout = %v", timeout)
 	}
 	targets, _, _ := unstructured.NestedSlice(policy.Object, "spec", "targetRefs")
-	if len(targets) != 1 || targets[0].(map[string]any)["name"] != "acme-services" {
+	if len(targets) != 1 || targets[0].(map[string]any)["name"] != "default--acme--svc" {
 		t.Fatalf("targetRefs = %v", targets)
 	}
 }
@@ -361,7 +428,7 @@ var _ = Describe("Exposure (US2)", func() {
 		Expect(harness.writer.Exposed[0].Port).To(BeEquivalentTo(15000))
 
 		names := harness.routes.appliedNames()
-		Expect(names).To(ConsistOf("HTTPRoute/exposed-services", "BackendTrafficPolicy/exposed-streaming"))
+		Expect(names).To(ConsistOf("HTTPRoute/default--exposed--svc", "BackendTrafficPolicy/default--exposed--svc-streaming"))
 		for _, object := range harness.routes.Applied {
 			Expect(object.GetNamespace()).To(Equal(gatewayRecord.Namespace))
 			Expect(object.GetOwnerReferences()).To(BeEmpty())
@@ -422,8 +489,8 @@ var _ = Describe("Exposure (US2)", func() {
 
 		Expect(harness.writer.Unposed).To(ConsistOf("unexposed/svc"))
 		Expect(harness.routes.Deleted).To(ConsistOf(
-			"HTTPRoute/"+gatewayRecord.Namespace+"/unexposed-services",
-			"BackendTrafficPolicy/"+gatewayRecord.Namespace+"/unexposed-streaming",
+			"HTTPRoute/"+gatewayRecord.Namespace+"/default--unexposed--svc",
+			"BackendTrafficPolicy/"+gatewayRecord.Namespace+"/default--unexposed--svc-streaming",
 		))
 		expectCondition(fetchWorkspace(workspace), joczboxv1alpha1.ConditionExposed,
 			metav1.ConditionFalse, joczboxv1alpha1.ReasonExposureDisabled)
@@ -459,8 +526,8 @@ var _ = Describe("Exposure (US2)", func() {
 		reconcileOnce(reconciler, latest)
 
 		Expect(harness.routes.Deleted).To(ConsistOf(
-			"HTTPRoute/openshell-previous/gw-move-services",
-			"BackendTrafficPolicy/openshell-previous/gw-move-streaming",
+			"HTTPRoute/openshell-previous/default--gw-move--svc",
+			"BackendTrafficPolicy/openshell-previous/default--gw-move--svc-streaming",
 		))
 	})
 
@@ -837,6 +904,10 @@ func unitReconcilerWith(t *testing.T, funcs interceptor.Funcs, objects ...client
 	reconciler := NewWorkspaceReconciler(reader, scheme)
 	writer := &gateway.FakeWriter{}
 	reconciler.UseWriter(writer)
+	reconciler.RouteGateway = "openshell-grpc-gateway"
+	reconciler.RouteGatewayNamespace = "openshift-ingress"
+	reconciler.RouteSection = "grpc"
+	reconciler.RouteStatus = &fakeRouteStatusReader{}
 	return reconciler, writer
 }
 
@@ -862,9 +933,273 @@ func TestExposureHostCarriesTheScope(t *testing.T) {
 			if target.Host != tc.want {
 				t.Fatalf("host = %q, want %q", target.Host, tc.want)
 			}
-			if wantWeb := "https://" + tc.scope + "--acme--web.gw.example"; tc.scope != "" && target.WebOrigin != wantWeb {
-				t.Fatalf("web origin = %q, want %q", target.WebOrigin, wantWeb)
+			if wantURL := "https://" + tc.want + "/"; target.PairURL != wantURL {
+				t.Fatalf("pair URL = %q, want %q", target.PairURL, wantURL)
 			}
 		})
+	}
+}
+
+func TestExposureMultiService(t *testing.T) {
+	reconciler, writer := unitReconciler(t)
+	routes := &fakeRouteApplier{}
+	reconciler.Routes = routes
+	workspace := exposureWorkspace()
+	workspace.Spec.Exposure.Services = []joczboxv1alpha1.ExposureService{
+		{Name: "svc", Port: 15000},
+		{Name: "zellij", Port: 8082, AuthorizationMode: "bearer"},
+	}
+
+	result := reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), hypershellGateway(), 1, nil)
+	if result.RequeueAfter == 0 {
+		t.Fatal("a ready exposure must still resync")
+	}
+	if len(writer.Exposed) != 2 {
+		t.Fatalf("Expose calls = %d, want 2", len(writer.Exposed))
+	}
+	if writer.Exposed[0].AuthorizationMode != "strip" || writer.Exposed[1].AuthorizationMode != "bearer" {
+		t.Fatalf("authorization modes = %q/%q", writer.Exposed[0].AuthorizationMode, writer.Exposed[1].AuthorizationMode)
+	}
+	wantNames := []string{
+		"HTTPRoute/default--acme--svc",
+		"BackendTrafficPolicy/default--acme--svc-streaming",
+		"HTTPRoute/default--acme--zellij",
+		"BackendTrafficPolicy/default--acme--zellij-streaming",
+	}
+	if got := routes.appliedNames(); !sameStrings(got, wantNames) {
+		t.Fatalf("applied = %v, want %v", got, wantNames)
+	}
+	if len(workspace.Status.ExposedServices) != 2 {
+		t.Fatalf("exposedServices = %+v", workspace.Status.ExposedServices)
+	}
+	urls := map[string]string{}
+	for _, service := range workspace.Status.ExposedServices {
+		urls[service.Name] = service.URL
+	}
+	if urls["svc"] != "https://default--acme--svc.gw.example/" ||
+		urls["zellij"] != "https://default--acme--zellij.gw.example/" {
+		t.Fatalf("urls = %v", urls)
+	}
+	condition := conditionAt(workspace, joczboxv1alpha1.ConditionExposed)
+	if condition == nil || condition.Reason != joczboxv1alpha1.ReasonExposureReady || condition.Status != metav1.ConditionTrue {
+		t.Fatalf("Exposed = %+v", condition)
+	}
+}
+
+func TestExposureWithdrawsUndeclaredService(t *testing.T) {
+	reconciler, writer := unitReconciler(t)
+	routes := &fakeRouteApplier{}
+	reconciler.Routes = routes
+	workspace := exposureWorkspace()
+	workspace.Spec.Exposure.Services = []joczboxv1alpha1.ExposureService{{Name: "svc", Port: 15000}}
+	workspace.Status.ExposedServices = []joczboxv1alpha1.ExposedService{
+		{Name: "svc", Port: 15000, URL: "https://default--acme--svc.gw.example/"},
+		{Name: "zellij", Port: 8082, URL: "https://default--acme--zellij.gw.example/"},
+	}
+	published := []gateway.Service{
+		{Name: "svc", TargetPort: 15000},
+		{Name: "zellij", TargetPort: 8082},
+	}
+
+	reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), hypershellGateway(), 1, published)
+
+	if len(writer.Unposed) != 1 || writer.Unposed[0] != "acme/zellij" {
+		t.Fatalf("unexposed = %v", writer.Unposed)
+	}
+	if len(routes.Deleted) != 2 ||
+		!strings.Contains(strings.Join(routes.Deleted, " "), "default--acme--zellij") {
+		t.Fatalf("deleted = %v", routes.Deleted)
+	}
+	if len(workspace.Status.ExposedServices) != 1 || workspace.Status.ExposedServices[0].Name != "svc" {
+		t.Fatalf("exposedServices = %+v", workspace.Status.ExposedServices)
+	}
+}
+
+func TestExposureAcceptanceGating(t *testing.T) {
+	cases := []struct {
+		name       string
+		reader     *fakeRouteStatusReader
+		wantReason string
+		wantQueue  time.Duration
+	}{
+		{
+			name:       "pending status is not ready",
+			reader:     &fakeRouteStatusReader{Pending: true},
+			wantReason: joczboxv1alpha1.ReasonRoutePending,
+			wantQueue:  routeStatusRequeue,
+		},
+		{
+			name:       "a rejected route names the gateway message",
+			reader:     &fakeRouteStatusReader{Accepted: boolPointer(false), Message: "NoMatchingParent"},
+			wantReason: joczboxv1alpha1.ReasonRouteNotAccepted,
+		},
+		{
+			name:       "an unresolved backend is distinct",
+			reader:     &fakeRouteStatusReader{Resolved: boolPointer(false), Message: "backend missing"},
+			wantReason: joczboxv1alpha1.ReasonRouteBackendUnresolved,
+		},
+		{
+			name:       "a route accepted by another gateway does not count",
+			reader:     &fakeRouteStatusReader{Gateway: "other-gateway"},
+			wantReason: joczboxv1alpha1.ReasonRouteNotAccepted,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			reconciler, _ := unitReconciler(t)
+			reconciler.Routes = &fakeRouteApplier{}
+			reconciler.RouteStatus = tc.reader
+			workspace := exposureWorkspace()
+
+			result := reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), hypershellGateway(), 1, nil)
+
+			condition := conditionAt(workspace, joczboxv1alpha1.ConditionExposed)
+			if condition == nil || condition.Status != metav1.ConditionFalse || condition.Reason != tc.wantReason {
+				t.Fatalf("Exposed = %+v, want reason %s", condition, tc.wantReason)
+			}
+			if tc.wantQueue != 0 && result.RequeueAfter != tc.wantQueue {
+				t.Fatalf("RequeueAfter = %s, want %s", result.RequeueAfter, tc.wantQueue)
+			}
+		})
+	}
+}
+
+func TestRouteNotConfiguredFailsClosed(t *testing.T) {
+	reconciler, writer := unitReconciler(t)
+	reconciler.RouteGateway = ""
+	routes := &fakeRouteApplier{}
+	reconciler.Routes = routes
+	workspace := exposureWorkspace()
+
+	reconciler.reconcileExposure(context.Background(), workspace, readySandbox(), hypershellGateway(), 1, nil)
+
+	condition := conditionAt(workspace, joczboxv1alpha1.ConditionExposed)
+	if condition == nil || condition.Reason != joczboxv1alpha1.ReasonRouteNotConfigured {
+		t.Fatalf("Exposed = %+v", condition)
+	}
+	if len(writer.Exposed) != 0 || len(routes.Applied) != 0 {
+		t.Fatal("an unset Gateway must not expose or apply a placeholder route")
+	}
+}
+
+func TestPublicURL(t *testing.T) {
+	cases := []struct {
+		scheme string
+		port   int32
+		want   string
+	}{
+		{"", 0, "https://host.example/"},
+		{"https", 443, "https://host.example/"},
+		{"https", 8443, "https://host.example:8443/"},
+		{"http", 80, "http://host.example/"},
+		{"http", 8080, "http://host.example:8080/"},
+	}
+	for _, tc := range cases {
+		reconciler := NewWorkspaceReconciler(nil, nil)
+		reconciler.PublicScheme = tc.scheme
+		reconciler.PublicPort = tc.port
+		if got := reconciler.publicURL("host.example"); got != tc.want {
+			t.Fatalf("%q/%d = %q, want %q", tc.scheme, tc.port, got, tc.want)
+		}
+	}
+}
+
+func TestExposureServicesDefaults(t *testing.T) {
+	workspace := exposureWorkspace()
+	workspace.Spec.Exposure = joczboxv1alpha1.Exposure{
+		Mode: joczboxv1alpha1.ExposureModeService, Port: 0,
+	}
+	services := exposureServices(workspace)
+	if len(services) != 1 || services[0].Name != "svc" || services[0].Port != defaultExposurePort {
+		t.Fatalf("services = %+v", services)
+	}
+
+	workspace.Spec.Exposure = joczboxv1alpha1.Exposure{
+		Mode:        joczboxv1alpha1.ExposureModeService,
+		Port:        9999,
+		ServiceName: "ignored",
+		Services:    []joczboxv1alpha1.ExposureService{{Name: "zellij", Port: 8082}},
+	}
+	services = exposureServices(workspace)
+	if len(services) != 1 || services[0].Name != "zellij" || services[0].Port != 8082 {
+		t.Fatalf("services = %+v, want the explicit list to win", services)
+	}
+}
+
+func TestValidateExposureServices(t *testing.T) {
+	valid := joczboxv1alpha1.Exposure{Services: []joczboxv1alpha1.ExposureService{
+		{Name: "svc", Port: 15000},
+		{Name: "zellij", Port: 8082},
+	}}
+	if err := validateExposureServices(valid); err != nil {
+		t.Fatalf("valid services rejected: %v", err)
+	}
+	cases := map[string]joczboxv1alpha1.Exposure{
+		"duplicate": {Services: []joczboxv1alpha1.ExposureService{
+			{Name: "svc", Port: 15000}, {Name: "svc", Port: 15001},
+		}},
+		"invalid name": {Services: []joczboxv1alpha1.ExposureService{{Name: "Bad_Name", Port: 15000}}},
+		"long name":    {Services: []joczboxv1alpha1.ExposureService{{Name: strings.Repeat("a", maxServiceName+1), Port: 15000}}},
+		"bad port":     {Services: []joczboxv1alpha1.ExposureService{{Name: "svc", Port: 0}}},
+		"bad origin":   {Services: []joczboxv1alpha1.ExposureService{{Name: "svc", Port: 15000, Origin: "ftp://host"}}},
+		"bad auth":     {Services: []joczboxv1alpha1.ExposureService{{Name: "svc", Port: 15000, AuthorizationMode: "other"}}},
+	}
+	for name, exposure := range cases {
+		t.Run(name, func(t *testing.T) {
+			if err := validateExposureServices(exposure); err == nil {
+				t.Fatal("invalid services accepted")
+			}
+		})
+	}
+	if err := validateExposureServices(joczboxv1alpha1.Exposure{ServiceName: "svc"}); err != nil {
+		t.Fatalf("valid sugar rejected: %v", err)
+	}
+}
+
+func sameStrings(got, want []string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestCleanupPreviousScope(t *testing.T) {
+	reconciler, _ := unitReconciler(t)
+	routes := &fakeRouteApplier{}
+	reconciler.Routes = routes
+	reconciler.OpenShellWorkspace = "new-scope"
+	workspace := exposureWorkspace()
+	workspace.Status.SandboxName = "acme"
+	workspace.Status.OpenShellWorkspace = "old-scope"
+	workspace.Status.ExposedServices = []joczboxv1alpha1.ExposedService{{Name: "svc", Port: 15000}}
+	record := hypershellGateway()
+
+	result, done := reconciler.cleanupPreviousRoutes(context.Background(), workspace, record.Namespace, "old-scope", record, 1)
+	if done || result.RequeueAfter != 0 {
+		t.Fatalf("cleanup reported done=%v requeue=%s", done, result.RequeueAfter)
+	}
+	want := []string{
+		"HTTPRoute/openshell-abc/old-scope--acme--svc",
+		"BackendTrafficPolicy/openshell-abc/old-scope--acme--svc-streaming",
+	}
+	if !sameStrings(routes.Deleted, want) {
+		t.Fatalf("deleted = %v, want %v", routes.Deleted, want)
+	}
+}
+
+func TestRouteAcceptanceNoStatusIsPending(t *testing.T) {
+	route := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "gateway.networking.k8s.io/v1",
+		"kind":       "HTTPRoute",
+		"metadata":   map[string]any{"name": "route", "namespace": "gw"},
+	}}
+	failure := routeAcceptanceFailure(route, "gw", "gw", "grpc")
+	if failure == nil || failure.reason != joczboxv1alpha1.ReasonRoutePending {
+		t.Fatalf("failure = %+v, want RoutePending", failure)
 	}
 }

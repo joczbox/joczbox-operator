@@ -82,6 +82,7 @@ func newTestReconciler(gw gateway.Gateway) *WorkspaceReconciler {
 	reconciler := NewWorkspaceReconciler(k8sClient, k8sClient.Scheme())
 	reconciler.GatewayName = gatewayRecord.Name
 	reconciler.UseAdapters(nil, gw, gatewayRecord)
+	reconciler.GatewayBaseDomain = testBaseDomain
 	reconciler.Resync = time.Minute
 	return reconciler
 }
@@ -182,7 +183,7 @@ var _ = Describe("Workspace status (US1)", func() {
 		Expect(got.Status.ExposedServices).To(HaveLen(1))
 		Expect(got.Status.ExposedServices[0].Name).To(Equal("svc"))
 		Expect(got.Status.ExposedServices[0].Port).To(Equal(int32(15000)))
-		Expect(got.Status.ExposedServices[0].URL).To(Equal(serviceURL))
+		Expect(got.Status.ExposedServices[0].URL).To(Equal("https://default--sandbox-1--svc.gw.example/"))
 		Expect(got.Status.BoundSpec).NotTo(BeNil())
 		Expect(got.Status.BoundSpec.Sandbox.Name).To(Equal(adoptedSandbox))
 		Expect(got.Status.BoundGeneration).To(Equal(got.Generation))

@@ -43,10 +43,6 @@ const (
 	// routeFieldManager is the server-side-apply field owner. It is how a later
 	// apply recognises the fields this operator owns.
 	routeFieldManager = "joczbox-operator"
-	// routeParentNamespace/-Section identify the Gateway listener the route
-	// attaches to.
-	routeParentNamespace = "openshift-ingress"
-	routeParentSection   = "grpc"
 	// routeBackendName/-Port are the gateway's own Service. The port is the
 	// Service's `http` port (chart service.httpPort, appProtocol http), not its
 	// `grpc` port (8080). Sandbox-service traffic carries plain HTTP and
@@ -58,6 +54,15 @@ const (
 	routeBackendPort = 8090
 	// defaultExposurePort is the OpenCode server port.
 	defaultExposurePort = 15000
+	// defaultPublicScheme/-Port are the edge defaults for the published URL.
+	defaultPublicScheme = "https"
+	defaultPublicPort   = 443
+	// routeStatusRequeue is how soon an applied-but-unaccepted route is read
+	// again, so Exposed becomes true promptly after the Gateway controller
+	// programs it.
+	routeStatusRequeue = 5 * time.Second
+	// labelOpenShellWorkspace is the scope label on exposure objects.
+	labelOpenShellWorkspace = "joczbox.kieley.io/openshell-workspace"
 	// PairingSecretPrefix names the Secret that holds the one-time link.
 	PairingSecretPrefix        = "joczbox-pairing-"
 	PairingKeyURL              = "url"
@@ -131,7 +136,34 @@ func (a *ClientRouteApplier) Delete(ctx context.Context, gvk schema.GroupVersion
 	return nil
 }
 
-// exposureTarget is the resolved intent: where the service is published.
+// RouteStatusReader reads an exposure object's status. The manager cache is
+// scoped to the installation namespace, so this must be an uncached reader.
+type RouteStatusReader interface {
+	Get(ctx context.Context, gvk schema.GroupVersionKind, namespace, name string) (*unstructured.Unstructured, error)
+}
+
+// ClientRouteStatusReader is the uncached implementation used by the manager.
+type ClientRouteStatusReader struct {
+	Reader client.Reader
+}
+
+// NewClientRouteStatusReader builds the reader used by the manager. The caller
+// passes mgr.GetAPIReader().
+func NewClientRouteStatusReader(reader client.Reader) *ClientRouteStatusReader {
+	return &ClientRouteStatusReader{Reader: reader}
+}
+
+// Get returns the object or a NotFound error.
+func (r *ClientRouteStatusReader) Get(ctx context.Context, gvk schema.GroupVersionKind, namespace, name string) (*unstructured.Unstructured, error) {
+	object := &unstructured.Unstructured{}
+	object.SetGroupVersionKind(gvk)
+	if err := r.Reader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, object); err != nil {
+		return nil, err
+	}
+	return object, nil
+}
+
+// exposureTarget is the resolved intent: where one service is published.
 type exposureTarget struct {
 	// Mode is the normalised exposure mode.
 	Mode joczboxv1alpha1.ExposureMode
@@ -143,9 +175,14 @@ type exposureTarget struct {
 	Port int32
 	// Host is the public hostname without scheme.
 	Host string
-	// PairURL and WebOrigin are the values the sandbox receives at create.
-	PairURL   string
-	WebOrigin string
+	// PairURL is the derived public URL (the browser URL).
+	PairURL string
+	// Origin is the Origin header the gateway sends to the service.
+	Origin string
+	// AuthorizationMode is passed to the gateway expose call.
+	AuthorizationMode string
+	// Streaming keeps the SSE/WebSocket timeouts.
+	Streaming bool
 }
 
 // exposureMode normalises the mode, applying the CRD default in memory.
@@ -156,19 +193,57 @@ func exposureMode(workspace *joczboxv1alpha1.Workspace) joczboxv1alpha1.Exposure
 	return workspace.Spec.Exposure.Mode
 }
 
-// exposureTarget resolves the public host and the create-time environment
-// values. The host shapes come from the published contract: the gateway serves
-// <workspace>--<sandbox>--<service> under the base domain.
-func (r *WorkspaceReconciler) exposureTarget(workspace *joczboxv1alpha1.Workspace, sandboxName string) (exposureTarget, error) {
-	mode := exposureMode(workspace)
-	port := workspace.Spec.Exposure.Port
-	if port == 0 {
-		port = defaultExposurePort
+// exposureServices returns the declared services, or the single-service sugar
+// when the list is empty. Port/ServiceName are ignored when Services is set.
+func exposureServices(workspace *joczboxv1alpha1.Workspace) []joczboxv1alpha1.ExposureService {
+	if len(workspace.Spec.Exposure.Services) > 0 {
+		out := make([]joczboxv1alpha1.ExposureService, len(workspace.Spec.Exposure.Services))
+		copy(out, workspace.Spec.Exposure.Services)
+		return out
 	}
+	return []joczboxv1alpha1.ExposureService{{
+		Name: firstNonEmpty(workspace.Spec.Exposure.ServiceName, defaultServiceName),
+		Port: firstNonZero(workspace.Spec.Exposure.Port, defaultExposurePort),
+	}}
+}
+
+// streamingEnabled applies the default true for an omitted streaming flag.
+func streamingEnabled(service joczboxv1alpha1.ExposureService) bool {
+	return service.Streaming == nil || *service.Streaming
+}
+
+// exposureTarget resolves the default (first) service's target.
+func (r *WorkspaceReconciler) exposureTarget(workspace *joczboxv1alpha1.Workspace, sandboxName string) (exposureTarget, error) {
+	return r.exposureTargetFor(workspace, sandboxName, exposureServices(workspace)[0])
+}
+
+// exposureTargets resolves every declared service's target.
+func (r *WorkspaceReconciler) exposureTargets(workspace *joczboxv1alpha1.Workspace, sandboxName string) ([]exposureTarget, error) {
+	declared := exposureServices(workspace)
+	out := make([]exposureTarget, 0, len(declared))
+	for _, service := range declared {
+		target, err := r.exposureTargetFor(workspace, sandboxName, service)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, target)
+	}
+	return out, nil
+}
+
+// exposureTargetFor resolves one service's public host and create-time values.
+// The host shapes come from the published contract: the gateway serves
+// <scope>--<sandbox>--<service> under the base domain.
+func (r *WorkspaceReconciler) exposureTargetFor(workspace *joczboxv1alpha1.Workspace, sandboxName string, service joczboxv1alpha1.ExposureService) (exposureTarget, error) {
+	mode := exposureMode(workspace)
+	port := firstNonZero(service.Port, defaultExposurePort)
 	target := exposureTarget{
-		Mode:    mode,
-		Service: firstNonEmpty(workspace.Spec.Exposure.ServiceName, defaultServiceName),
-		Port:    port,
+		Mode:              mode,
+		Service:           firstNonEmpty(service.Name, defaultServiceName),
+		Port:              port,
+		Origin:            firstNonEmpty(service.Origin, fmt.Sprintf("http://127.0.0.1:%d", port)),
+		AuthorizationMode: firstNonEmpty(service.AuthorizationMode, "strip"),
+		Streaming:         streamingEnabled(service),
 	}
 	if mode != joczboxv1alpha1.ExposureModeService {
 		return target, nil
@@ -180,45 +255,74 @@ func (r *WorkspaceReconciler) exposureTarget(workspace *joczboxv1alpha1.Workspac
 			"spec.exposure.baseDomain is required when exposure mode is %q (or set --gateway-base-domain)",
 			joczboxv1alpha1.ExposureModeService)
 	}
+	label := fmt.Sprintf("%s--%s--%s", r.openshellWorkspace(), sandboxName, target.Service)
+	if len(label) > maxDNSLabel {
+		return target, NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"exposed host label %q is %d characters; the DNS label limit is %d",
+			label, len(label), maxDNSLabel)
+	}
 	target.BaseDomain = baseDomain
-	target.Host = fmt.Sprintf("%s--%s--%s.%s", r.openshellWorkspace(), sandboxName, target.Service, baseDomain)
-	target.PairURL = "https://" + target.Host + "/"
-	target.WebOrigin = fmt.Sprintf("https://%s--%s--web.%s", r.openshellWorkspace(), sandboxName, baseDomain)
+	target.Host = label + "." + baseDomain
+	target.PairURL = r.publicURL(target.Host)
 	return target, nil
 }
 
-// exposureEnvironment is the create-time view of the target.
-func (r *WorkspaceReconciler) exposureEnvironment(workspace *joczboxv1alpha1.Workspace, sandboxName string) (pairURL, webOrigin string, err error) {
-	target, err := r.exposureTarget(workspace, sandboxName)
-	if err != nil {
-		return "", "", err
+// publicURL is the single source of truth for the browser-visible URL.
+func (r *WorkspaceReconciler) publicURL(host string) string {
+	scheme := firstNonEmpty(r.PublicScheme, defaultPublicScheme)
+	port := r.PublicPort
+	if port == 0 {
+		port = defaultPublicPort
 	}
-	return target.PairURL, target.WebOrigin, nil
+	if (scheme == "https" && port == 443) || (scheme == "http" && port == 80) {
+		return scheme + "://" + host + "/"
+	}
+	return fmt.Sprintf("%s://%s:%d/", scheme, host, port)
 }
 
-// routeObjects builds both exposure objects in their desired state.
+// exposureEnvironment is the create-time view of the default service. The web
+// origin is deliberately empty: 4096 is not exposed, and the operator must not
+// name a host it does not publish.
+func (r *WorkspaceReconciler) exposureEnvironment(workspace *joczboxv1alpha1.Workspace, sandboxName string) (string, error) {
+	target, err := r.exposureTarget(workspace, sandboxName)
+	if err != nil {
+		return "", err
+	}
+	return target.PairURL, nil
+}
+
+// routeObjectName is the scope-qualified exposure object name.
+func routeObjectName(scope, sandboxName, service string) string {
+	return scope + "--" + sandboxName + "--" + service
+}
+
+// routeObjects builds the exposure objects for one service in their desired
+// state. A service with streaming disabled gets only the route.
 func (r *WorkspaceReconciler) routeObjects(workspace *joczboxv1alpha1.Workspace, sandboxName, namespace string, target exposureTarget) []*unstructured.Unstructured {
 	labels := map[string]any{
 		labelPartOf:                 partOfValue,
 		labelManagedBy:              managedByOperator,
 		labelWorkspace:              workspace.Name,
+		labelOpenShellWorkspace:     r.openshellWorkspace(),
 		"joczbox.kieley.io/sandbox": sandboxName,
 	}
-	listener := firstNonEmpty(r.GatewayListener, "example-gateway-listener")
+	name := routeObjectName(r.openshellWorkspace(), sandboxName, target.Service)
 
 	route := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": HTTPRouteGVK.Group + "/" + HTTPRouteGVK.Version,
 		"kind":       HTTPRouteGVK.Kind,
 		"metadata": map[string]any{
-			"name":      sandboxName + "-services",
+			"name":      name,
 			"namespace": namespace,
 			"labels":    labels,
 		},
 		"spec": map[string]any{
 			"parentRefs": []any{map[string]any{
-				"name":        listener,
-				"namespace":   routeParentNamespace,
-				"sectionName": routeParentSection,
+				"group":       "gateway.networking.k8s.io",
+				"kind":        "Gateway",
+				"name":        r.RouteGateway,
+				"namespace":   r.RouteGatewayNamespace,
+				"sectionName": r.RouteSection,
 			}},
 			"hostnames": []any{target.Host},
 			"rules": []any{map[string]any{
@@ -227,7 +331,7 @@ func (r *WorkspaceReconciler) routeObjects(workspace *joczboxv1alpha1.Workspace,
 					"requestHeaderModifier": map[string]any{
 						"set": []any{map[string]any{
 							"name":  "Origin",
-							"value": fmt.Sprintf("http://127.0.0.1:%d", target.Port),
+							"value": target.Origin,
 						}},
 					},
 				}},
@@ -241,43 +345,69 @@ func (r *WorkspaceReconciler) routeObjects(workspace *joczboxv1alpha1.Workspace,
 		},
 	}}
 
-	policy := &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": BackendTrafficPolicyGVK.Group + "/" + BackendTrafficPolicyGVK.Version,
-		"kind":       BackendTrafficPolicyGVK.Kind,
-		"metadata": map[string]any{
-			"name":      sandboxName + "-streaming",
-			"namespace": namespace,
-			"labels":    labels,
-		},
-		"spec": map[string]any{
-			"targetRefs": []any{map[string]any{
-				"group": HTTPRouteGVK.Group,
-				"kind":  HTTPRouteGVK.Kind,
-				"name":  sandboxName + "-services",
-			}},
-			"timeout": map[string]any{
-				"http": map[string]any{
-					"requestTimeout":        "0s",
-					"connectionIdleTimeout": "1h",
-					"maxStreamDuration":     "0s",
+	objects := []*unstructured.Unstructured{route}
+	if target.Streaming {
+		policy := &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": BackendTrafficPolicyGVK.Group + "/" + BackendTrafficPolicyGVK.Version,
+			"kind":       BackendTrafficPolicyGVK.Kind,
+			"metadata": map[string]any{
+				"name":      name + "-streaming",
+				"namespace": namespace,
+				"labels":    labels,
+			},
+			"spec": map[string]any{
+				"targetRefs": []any{map[string]any{
+					"group": HTTPRouteGVK.Group,
+					"kind":  HTTPRouteGVK.Kind,
+					"name":  name,
+				}},
+				"timeout": map[string]any{
+					"http": map[string]any{
+						"requestTimeout":        "0s",
+						"connectionIdleTimeout": "1h",
+						"maxStreamDuration":     "0s",
+					},
 				},
 			},
-		},
-	}}
-	return []*unstructured.Unstructured{route, policy}
+		}}
+		objects = append(objects, policy)
+	}
+	return objects
+}
+
+// exposureFailure is one service's acceptance failure.
+type exposureFailure struct {
+	reason  string
+	message string
 }
 
 // reconcileExposure makes the declared exposure true. It never fails the
 // reconcile: a route problem leaves the sandbox running and reports Exposed.
 func (r *WorkspaceReconciler) reconcileExposure(ctx context.Context, workspace *joczboxv1alpha1.Workspace, sandbox gateway.Sandbox, record hypershell.Gateway, generation int64, services []gateway.Service) ctrl.Result {
 	sandboxName := sandbox.Name
-	target, err := r.exposureTarget(workspace, sandboxName)
+	targets, err := r.exposureTargets(workspace, sandboxName)
 	if err != nil {
 		return r.reportExposure(workspace, generation, err)
 	}
 
-	if target.Mode != joczboxv1alpha1.ExposureModeService {
+	if len(targets) == 0 || targets[0].Mode != joczboxv1alpha1.ExposureModeService {
 		r.removeExposure(ctx, workspace, sandboxName, record, generation, services)
+		return ctrl.Result{RequeueAfter: r.resync()}
+	}
+
+	// Report the services the gateway already carries, even when this
+	// deployment cannot write or verify them. The condition still says why the
+	// exposure is not ready.
+	for _, target := range targets {
+		if service, found := findExposedService(services, target.Service); found && service.TargetPort == uint32(target.Port) {
+			mergeExposedService(&workspace.Status, service, target.PairURL)
+		}
+	}
+
+	if r.RouteGateway == "" {
+		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+			metav1.ConditionFalse, joczboxv1alpha1.ReasonRouteNotConfigured,
+			"no --route-gateway is configured; the route cannot attach to a Gateway", generation)
 		return ctrl.Result{RequeueAfter: r.resync()}
 	}
 
@@ -294,64 +424,143 @@ func (r *WorkspaceReconciler) reconcileExposure(ctx context.Context, workspace *
 			metav1.ConditionFalse, joczboxv1alpha1.ReasonRouteNotApplied, message, generation)
 		return ctrl.Result{RequeueAfter: r.resync()}
 	}
-
-	// Expose only when the service is absent or its port differs. A steady
-	// workspace must not issue gateway writes (SC-002), and Expose is a write
-	// request even when the gateway treats it as a no-op.
-	service, found := findExposedService(services, target.Service)
-	if !found || service.TargetPort != uint32(target.Port) {
-		var err error
-		service, err = writer.Expose(ctx, sandboxName, target.Service, uint32(target.Port))
-		if err != nil {
-			SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
-				metav1.ConditionFalse, joczboxv1alpha1.ReasonGatewayExposeFailed,
-				fmt.Sprintf("expose service %q: %v", target.Service, err), generation)
-			return ctrl.Result{RequeueAfter: r.resync()}
-		}
-	}
-	// Report what is published, whether it was just created or already there.
-	mergeExposedService(&workspace.Status, service)
-
-	for _, object := range r.routeObjects(workspace, sandboxName, record.Namespace, target) {
-		if err := r.Routes.Apply(ctx, object); err != nil {
-			SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
-				metav1.ConditionFalse, joczboxv1alpha1.ReasonRouteNotApplied,
-				fmt.Sprintf("apply %s %s: %v", object.GetKind(), object.GetName(), err), generation)
-			return ctrl.Result{RequeueAfter: r.resync()}
-		}
+	if r.RouteStatus == nil {
+		message := "no route status reader is configured; exposure cannot be verified"
+		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+			metav1.ConditionFalse, joczboxv1alpha1.ReasonRouteNotApplied, message, generation)
+		return ctrl.Result{RequeueAfter: r.resync()}
 	}
 
+	desired := make(map[string]exposureTarget, len(targets))
+	for _, target := range targets {
+		desired[target.Service] = target
+	}
+	if result, done := r.withdrawUndeclared(ctx, workspace, sandboxName, desired, record, generation, services); done {
+		return result
+	}
+
+	for _, target := range targets {
+		// Expose only when the service is absent or its port differs. A steady
+		// workspace must not issue gateway writes, and Expose is a write
+		// request even when the gateway treats it as a no-op.
+		service, found := findExposedService(services, target.Service)
+		if !found || service.TargetPort != uint32(target.Port) {
+			service, err = writer.ExposeWithOptions(ctx, sandboxName, target.Service, uint32(target.Port), gateway.ExposeOptions{AuthorizationMode: target.AuthorizationMode})
+			if err != nil {
+				SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+					metav1.ConditionFalse, joczboxv1alpha1.ReasonGatewayExposeFailed,
+					fmt.Sprintf("expose service %q: %v", target.Service, err), generation)
+				return ctrl.Result{RequeueAfter: r.resync()}
+			}
+		}
+		mergeExposedService(&workspace.Status, service, target.PairURL)
+
+		for _, object := range r.routeObjects(workspace, sandboxName, record.Namespace, target) {
+			if err := r.Routes.Apply(ctx, object); err != nil {
+				SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+					metav1.ConditionFalse, joczboxv1alpha1.ReasonRouteNotApplied,
+					fmt.Sprintf("apply %s %s: %v", object.GetKind(), object.GetName(), err), generation)
+				return ctrl.Result{RequeueAfter: r.resync()}
+			}
+		}
+	}
+
+	if failure := r.exposureAcceptance(ctx, record.Namespace, sandboxName, targets); failure != nil {
+		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+			metav1.ConditionFalse, failure.reason, failure.message, generation)
+		requeue := r.resync()
+		if failure.reason == joczboxv1alpha1.ReasonRoutePending {
+			requeue = routeStatusRequeue
+		}
+		return ctrl.Result{RequeueAfter: requeue}
+	}
+
+	urls := make([]string, 0, len(targets))
+	for _, target := range targets {
+		urls = append(urls, target.PairURL)
+	}
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
 		metav1.ConditionTrue, joczboxv1alpha1.ReasonExposureReady,
-		fmt.Sprintf("service exposed at %s", firstNonEmpty(service.URL, "https://"+target.Host)), generation)
+		fmt.Sprintf("services exposed at %s", strings.Join(urls, ", ")), generation)
 
 	r.ensurePairingLink(ctx, workspace, sandbox)
 	return ctrl.Result{RequeueAfter: r.resync()}
 }
 
-// removeExposure withdraws the service and the route objects. It is idempotent.
-func (r *WorkspaceReconciler) removeExposure(ctx context.Context, workspace *joczboxv1alpha1.Workspace, sandboxName string, record hypershell.Gateway, generation int64, services []gateway.Service) {
-	serviceName := firstNonEmpty(workspace.Spec.Exposure.ServiceName, defaultServiceName)
-	if writer := r.writerAdapter(); writer != nil {
-		// Withdraw only when something is published; a steady `none` workspace
-		// must not issue a gateway write per resync.
-		if _, found := findExposedService(services, serviceName); found {
-			if err := writer.Unexpose(ctx, sandboxName, serviceName); err != nil {
-				SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
-					metav1.ConditionFalse, joczboxv1alpha1.ReasonGatewayExposeFailed,
-					fmt.Sprintf("withdraw service: %v", err), generation)
-				return
+// withdrawUndeclared removes gateway services and route objects that are no
+// longer declared. It uses the gateway's service list as well as status, so a
+// lost status entry still withdraws the service.
+func (r *WorkspaceReconciler) withdrawUndeclared(ctx context.Context, workspace *joczboxv1alpha1.Workspace, sandboxName string, desired map[string]exposureTarget, record hypershell.Gateway, generation int64, services []gateway.Service) (ctrl.Result, bool) {
+	names := make(map[string]struct{})
+	for _, service := range services {
+		names[service.Name] = struct{}{}
+	}
+	for _, service := range workspace.Status.ExposedServices {
+		names[service.Name] = struct{}{}
+	}
+	writer := r.writerAdapter()
+	for name := range names {
+		if _, keep := desired[name]; keep {
+			continue
+		}
+		if writer != nil {
+			if _, found := findExposedService(services, name); found {
+				if err := writer.Unexpose(ctx, sandboxName, name); err != nil {
+					SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+						metav1.ConditionFalse, joczboxv1alpha1.ReasonGatewayExposeFailed,
+						fmt.Sprintf("withdraw service %q: %v", name, err), generation)
+					return ctrl.Result{RequeueAfter: r.resync()}, true
+				}
 			}
-			removeExposedService(&workspace.Status, serviceName)
+		}
+		removeExposedService(&workspace.Status, name)
+		if r.Routes != nil && record.Namespace != "" {
+			for _, ref := range routeRefs(r.openshellWorkspace(), sandboxName, name) {
+				if err := r.Routes.Delete(ctx, ref.gvk, record.Namespace, ref.name); err != nil {
+					SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+						metav1.ConditionFalse, joczboxv1alpha1.ReasonRouteNotApplied,
+						fmt.Sprintf("delete %s %s: %v", ref.gvk.Kind, ref.name, err), generation)
+					return ctrl.Result{RequeueAfter: r.resync()}, true
+				}
+			}
 		}
 	}
-	if r.Routes != nil && record.Namespace != "" {
-		for _, ref := range routeRefs(sandboxName) {
-			if err := r.Routes.Delete(ctx, ref.gvk, record.Namespace, ref.name); err != nil {
-				SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
-					metav1.ConditionFalse, joczboxv1alpha1.ReasonRouteNotApplied,
-					fmt.Sprintf("delete %s %s: %v", ref.gvk.Kind, ref.name, err), generation)
-				return
+	return ctrl.Result{}, false
+}
+
+// removeExposure withdraws every service and route object. It is idempotent.
+func (r *WorkspaceReconciler) removeExposure(ctx context.Context, workspace *joczboxv1alpha1.Workspace, sandboxName string, record hypershell.Gateway, generation int64, services []gateway.Service) {
+	names := make(map[string]struct{})
+	for _, service := range services {
+		names[service.Name] = struct{}{}
+	}
+	for _, service := range workspace.Status.ExposedServices {
+		names[service.Name] = struct{}{}
+	}
+	for _, service := range exposureServices(workspace) {
+		names[service.Name] = struct{}{}
+	}
+	writer := r.writerAdapter()
+	for name := range names {
+		if writer != nil {
+			if _, found := findExposedService(services, name); found {
+				if err := writer.Unexpose(ctx, sandboxName, name); err != nil {
+					SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+						metav1.ConditionFalse, joczboxv1alpha1.ReasonGatewayExposeFailed,
+						fmt.Sprintf("withdraw service %q: %v", name, err), generation)
+					return
+				}
+			}
+		}
+		removeExposedService(&workspace.Status, name)
+		if r.Routes != nil && record.Namespace != "" {
+			for _, ref := range routeRefs(r.openshellWorkspace(), sandboxName, name) {
+				if err := r.Routes.Delete(ctx, ref.gvk, record.Namespace, ref.name); err != nil {
+					SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+						metav1.ConditionFalse, joczboxv1alpha1.ReasonRouteNotApplied,
+						fmt.Sprintf("delete %s %s: %v", ref.gvk.Kind, ref.name, err), generation)
+					return
+				}
 			}
 		}
 	}
@@ -365,33 +574,185 @@ type routeRef struct {
 	name string
 }
 
-// routeRefs are the two objects that make up an exposure for one sandbox.
-func routeRefs(sandboxName string) []routeRef {
+// routeRefs are the two objects that make up one service's exposure.
+func routeRefs(scope, sandboxName, service string) []routeRef {
+	name := routeObjectName(scope, sandboxName, service)
 	return []routeRef{
-		{HTTPRouteGVK, sandboxName + "-services"},
-		{BackendTrafficPolicyGVK, sandboxName + "-streaming"},
+		{HTTPRouteGVK, name},
+		{BackendTrafficPolicyGVK, name + "-streaming"},
 	}
 }
 
-// cleanupPreviousRoutes removes the exposure objects from the gateway namespace
-// this workspace used before the gateway was reprovisioned. The routes live
-// beside the gateway, not with the Workspace, so they cannot move themselves.
-func (r *WorkspaceReconciler) cleanupPreviousRoutes(ctx context.Context, workspace *joczboxv1alpha1.Workspace, previousNamespace string, record hypershell.Gateway, generation int64) (ctrl.Result, bool) {
+// exposureAcceptance reads every declared service's route and returns the first
+// failure. A missing status is pending, not a terminal failure.
+func (r *WorkspaceReconciler) exposureAcceptance(ctx context.Context, namespace, sandboxName string, targets []exposureTarget) *exposureFailure {
+	for _, target := range targets {
+		name := routeObjectName(r.openshellWorkspace(), sandboxName, target.Service)
+		route, err := r.RouteStatus.Get(ctx, HTTPRouteGVK, namespace, name)
+		if apierrors.IsNotFound(err) {
+			return &exposureFailure{
+				reason:  joczboxv1alpha1.ReasonRoutePending,
+				message: fmt.Sprintf("service %q: HTTPRoute %s has not been created yet", target.Service, name),
+			}
+		}
+		if err != nil {
+			return &exposureFailure{
+				reason:  joczboxv1alpha1.ReasonRouteNotApplied,
+				message: fmt.Sprintf("service %q: read HTTPRoute %s: %v", target.Service, name, err),
+			}
+		}
+		if failure := routeAcceptanceFailure(route, r.RouteGateway, r.RouteGatewayNamespace, r.RouteSection); failure != nil {
+			failure.message = fmt.Sprintf("service %q: %s", target.Service, failure.message)
+			return failure
+		}
+	}
+	return nil
+}
+
+// routeAcceptanceFailure interprets one HTTPRoute's status for the configured
+// parent.
+func routeAcceptanceFailure(route *unstructured.Unstructured, gateway, namespace, section string) *exposureFailure {
+	parents, found, _ := unstructured.NestedSlice(route.Object, "status", "parents")
+	if !found || len(parents) == 0 {
+		return &exposureFailure{
+			reason:  joczboxv1alpha1.ReasonRoutePending,
+			message: fmt.Sprintf("HTTPRoute %s has no parent status yet", route.GetName()),
+		}
+	}
+	for _, raw := range parents {
+		parent, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		ref, _ := parent["parentRef"].(map[string]any)
+		if name, _ := ref["name"].(string); name != gateway {
+			continue
+		}
+		if ns, _ := ref["namespace"].(string); ns != "" && ns != namespace {
+			continue
+		}
+		if sec, _ := ref["sectionName"].(string); sec != "" && sec != section {
+			continue
+		}
+		conditions, _ := parent["conditions"].([]any)
+		accepted, acceptedMessage := routeCondition(conditions, "Accepted")
+		resolved, resolvedMessage := routeCondition(conditions, "ResolvedRefs")
+		if accepted == "" {
+			return &exposureFailure{
+				reason:  joczboxv1alpha1.ReasonRoutePending,
+				message: fmt.Sprintf("HTTPRoute %s has no Accepted condition yet", route.GetName()),
+			}
+		}
+		if accepted != "True" {
+			return &exposureFailure{
+				reason:  joczboxv1alpha1.ReasonRouteNotAccepted,
+				message: fmt.Sprintf("Gateway %s/%s rejected the route: %s", namespace, gateway, firstNonEmpty(acceptedMessage, accepted)),
+			}
+		}
+		if resolved == "" {
+			return &exposureFailure{
+				reason:  joczboxv1alpha1.ReasonRoutePending,
+				message: fmt.Sprintf("HTTPRoute %s has no ResolvedRefs condition yet", route.GetName()),
+			}
+		}
+		if resolved != "True" {
+			return &exposureFailure{
+				reason:  joczboxv1alpha1.ReasonRouteBackendUnresolved,
+				message: fmt.Sprintf("Gateway %s/%s did not resolve the route's backend: %s", namespace, gateway, firstNonEmpty(resolvedMessage, resolved)),
+			}
+		}
+		return nil
+	}
+	if len(parents) > 0 {
+		return &exposureFailure{
+			reason: joczboxv1alpha1.ReasonRouteNotAccepted,
+			message: fmt.Sprintf("HTTPRoute %s is not accepted by Gateway %s/%s (section %s); its status names a different parent",
+				route.GetName(), namespace, gateway, section),
+		}
+	}
+	return &exposureFailure{
+		reason:  joczboxv1alpha1.ReasonRoutePending,
+		message: fmt.Sprintf("HTTPRoute %s has not been accepted by Gateway %s/%s (section %s)", route.GetName(), namespace, gateway, section),
+	}
+}
+
+// routeCondition returns a condition's status and message.
+func routeCondition(conditions []any, kind string) (status, message string) {
+	for _, raw := range conditions {
+		condition, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if condition["type"] != kind {
+			continue
+		}
+		status, _ = condition["status"].(string)
+		message, _ = condition["message"].(string)
+		return status, message
+	}
+	return "", ""
+}
+
+// cleanupPreviousRoutes removes exposure objects from the gateway namespace and
+// scope this workspace used before the gateway or scope changed. The routes
+// live beside the gateway, not with the Workspace, so they cannot move
+// themselves.
+func (r *WorkspaceReconciler) cleanupPreviousRoutes(ctx context.Context, workspace *joczboxv1alpha1.Workspace, previousNamespace, previousScope string, record hypershell.Gateway, generation int64) (ctrl.Result, bool) {
 	sandboxName := workspace.Status.SandboxName
-	if previousNamespace == "" || previousNamespace == record.Namespace || sandboxName == "" || r.Routes == nil {
+	if sandboxName == "" || r.Routes == nil {
 		return ctrl.Result{}, false
 	}
-	for _, ref := range routeRefs(sandboxName) {
-		if err := r.Routes.Delete(ctx, ref.gvk, previousNamespace, ref.name); err != nil {
+	currentScope := r.openshellWorkspace()
+	previousScope = firstNonEmpty(previousScope, currentScope)
+	namespaceChanged := previousNamespace != "" && previousNamespace != record.Namespace
+	scopeChanged := previousScope != currentScope
+	if !namespaceChanged && !scopeChanged {
+		return ctrl.Result{}, false
+	}
+
+	names := make(map[string]struct{})
+	for _, service := range workspace.Status.ExposedServices {
+		names[service.Name] = struct{}{}
+	}
+	for _, service := range exposureServices(workspace) {
+		names[service.Name] = struct{}{}
+	}
+	if len(names) == 0 {
+		names[defaultServiceName] = struct{}{}
+	}
+
+	remove := func(namespace, scope string) error {
+		if namespace == "" {
+			return nil
+		}
+		for name := range names {
+			for _, ref := range routeRefs(scope, sandboxName, name) {
+				if err := r.Routes.Delete(ctx, ref.gvk, namespace, ref.name); err != nil {
+					return fmt.Errorf("delete %s %s from %s: %w", ref.gvk.Kind, ref.name, namespace, err)
+				}
+			}
+		}
+		return nil
+	}
+
+	if namespaceChanged {
+		if err := remove(previousNamespace, previousScope); err != nil {
 			SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
 				metav1.ConditionFalse, joczboxv1alpha1.ReasonRouteNotApplied,
-				fmt.Sprintf("delete %s %s from the previous gateway namespace %s: %v",
-					ref.gvk.Kind, ref.name, previousNamespace, err), generation)
+				fmt.Sprintf("clean previous gateway namespace: %v", err), generation)
 			return ctrl.Result{RequeueAfter: r.resync()}, true
 		}
 	}
-	log.FromContext(ctx).Info("removed exposure objects from the previous gateway namespace",
-		"namespace", previousNamespace, "sandbox", sandboxName)
+	if scopeChanged && record.Namespace != "" {
+		if err := remove(record.Namespace, previousScope); err != nil {
+			SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionExposed,
+				metav1.ConditionFalse, joczboxv1alpha1.ReasonRouteNotApplied,
+				fmt.Sprintf("clean previous OpenShell scope: %v", err), generation)
+			return ctrl.Result{RequeueAfter: r.resync()}, true
+		}
+	}
+	log.FromContext(ctx).Info("removed exposure objects from the previous location",
+		"namespace", previousNamespace, "scope", previousScope, "sandbox", sandboxName)
 	return ctrl.Result{}, false
 }
 

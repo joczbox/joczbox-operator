@@ -47,12 +47,19 @@ type CreateSpec struct {
 // Writer is the operator's only path to gateway mutations. It is separate from
 // the read-only Gateway interface and is constructed only when writes are
 // enabled, so "read-only" stays structural rather than conditional.
+// ExposeOptions carries the per-service exposure settings. Empty
+// AuthorizationMode means strip, the gateway default.
+type ExposeOptions struct {
+	AuthorizationMode string
+}
+
 type Writer interface {
 	CreateSandbox(ctx context.Context, name string, spec CreateSpec) (Sandbox, error)
 	DeleteSandbox(ctx context.Context, name string) error
 	StopSandbox(ctx context.Context, name string) error
 	StartSandbox(ctx context.Context, name string) error
 	Expose(ctx context.Context, sandbox, service string, targetPort uint32) (Service, error)
+	ExposeWithOptions(ctx context.Context, sandbox, service string, targetPort uint32, opts ExposeOptions) (Service, error)
 	Unexpose(ctx context.Context, sandbox, service string) error
 	Exec(ctx context.Context, sandbox string, command []string) (string, error)
 	// Upload copies a local file into a sandbox. The task contract uses it to

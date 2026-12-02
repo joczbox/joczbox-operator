@@ -173,8 +173,17 @@ func (w *SDKWriter) StartSandbox(ctx context.Context, name string) error {
 }
 
 func (w *SDKWriter) Expose(ctx context.Context, sandbox, service string, targetPort uint32) (Service, error) {
+	return w.ExposeWithOptions(ctx, sandbox, service, targetPort, ExposeOptions{})
+}
+
+func (w *SDKWriter) ExposeWithOptions(ctx context.Context, sandbox, service string, targetPort uint32, opts ExposeOptions) (Service, error) {
 	return observed("Expose", func() (Service, error) {
-		endpoint, err := w.clientSnapshot().Services().Expose(ctx, w.workspace, sandbox, service, targetPort, true)
+		mode, err := exposeAuthorizationMode(opts.AuthorizationMode)
+		if err != nil {
+			return Service{}, err
+		}
+		endpoint, err := w.clientSnapshot().Services().Expose(ctx, w.workspace, sandbox, service, targetPort, true,
+			osdk.ExposeServiceOptions{AuthorizationMode: mode})
 		if err != nil {
 			return Service{}, w.fail(err)
 		}
@@ -185,6 +194,18 @@ func (w *SDKWriter) Expose(ctx context.Context, sandbox, service string, targetP
 			AuthorizationMode: authMode(endpoint.AuthorizationMode),
 		}, nil
 	})
+}
+
+// exposeAuthorizationMode maps the CRD value to the SDK's enum.
+func exposeAuthorizationMode(value string) (osdk.ServiceAuthorizationMode, error) {
+	switch value {
+	case "", "strip":
+		return osdk.ServiceAuthorizationModeStrip, nil
+	case "bearer":
+		return osdk.ServiceAuthorizationModeBearerPassthrough, nil
+	default:
+		return 0, fmt.Errorf("unknown authorization mode %q", value)
+	}
 }
 
 func (w *SDKWriter) Unexpose(ctx context.Context, sandbox, service string) error {

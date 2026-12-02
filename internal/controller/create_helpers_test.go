@@ -71,7 +71,6 @@ func TestExposureEnvironment(t *testing.T) {
 		mutate     func(*joczboxv1alpha1.Workspace)
 		baseDomain string
 		wantPair   string
-		wantWeb    string
 		wantReason string
 	}{
 		{
@@ -93,7 +92,6 @@ func TestExposureEnvironment(t *testing.T) {
 			},
 			baseDomain: "flag.example",
 			wantPair:   "https://default--acme--svc.spec.example/",
-			wantWeb:    "https://default--acme--web.spec.example",
 		},
 		{
 			name: "operator default is the fallback",
@@ -105,7 +103,6 @@ func TestExposureEnvironment(t *testing.T) {
 			},
 			baseDomain: "flag.example",
 			wantPair:   "https://default--acme--api.flag.example/",
-			wantWeb:    "https://default--acme--web.flag.example",
 		},
 		{
 			name: "empty mode behaves like the CRD default",
@@ -113,7 +110,6 @@ func TestExposureEnvironment(t *testing.T) {
 				w.Spec.Exposure = joczboxv1alpha1.Exposure{BaseDomain: "gw.example"}
 			},
 			wantPair: "https://default--acme--svc.gw.example/",
-			wantWeb:  "https://default--acme--web.gw.example",
 		},
 	}
 
@@ -124,7 +120,7 @@ func TestExposureEnvironment(t *testing.T) {
 			reconciler := NewWorkspaceReconciler(nil, nil)
 			reconciler.GatewayBaseDomain = tc.baseDomain
 
-			pair, web, err := reconciler.exposureEnvironment(workspace, "acme")
+			pair, err := reconciler.exposureEnvironment(workspace, "acme")
 			if tc.wantReason != "" {
 				conditionErr, ok := AsConditionError(err)
 				if !ok || conditionErr.ConditionReason() != tc.wantReason {
@@ -135,8 +131,8 @@ func TestExposureEnvironment(t *testing.T) {
 			if err != nil {
 				t.Fatalf("exposureEnvironment: %v", err)
 			}
-			if pair != tc.wantPair || web != tc.wantWeb {
-				t.Fatalf("pair/web = %q/%q, want %q/%q", pair, web, tc.wantPair, tc.wantWeb)
+			if pair != tc.wantPair {
+				t.Fatalf("pair = %q, want %q", pair, tc.wantPair)
 			}
 		})
 	}
@@ -374,6 +370,10 @@ func unitReconciler(t *testing.T, objects ...client.Object) (*WorkspaceReconcile
 	reconciler := NewWorkspaceReconciler(reader, scheme)
 	writer := &gateway.FakeWriter{}
 	reconciler.UseWriter(writer)
+	reconciler.RouteGateway = "openshell-grpc-gateway"
+	reconciler.RouteGatewayNamespace = "openshift-ingress"
+	reconciler.RouteSection = "grpc"
+	reconciler.RouteStatus = &fakeRouteStatusReader{}
 	return reconciler, writer
 }
 

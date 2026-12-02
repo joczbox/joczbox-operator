@@ -54,8 +54,17 @@ func TestWriteFlagDefaults(t *testing.T) {
 	if writes.BaseDomain != "gw.example" || writes.DefaultImage != "quay.io/acme/image@sha256:abc" {
 		t.Fatalf("environment defaults lost: %+v", writes)
 	}
-	if writes.Listener != "example-gateway-listener" {
-		t.Fatalf("listener = %q", writes.Listener)
+	if writes.RouteGateway != "" {
+		t.Fatalf("route gateway = %q, want empty (fail closed)", writes.RouteGateway)
+	}
+	if writes.RouteGatewayNamespace != "openshift-ingress" || writes.RouteSection != "grpc" {
+		t.Fatalf("route parent = %q/%q", writes.RouteGatewayNamespace, writes.RouteSection)
+	}
+	if writes.PublicScheme != "https" || writes.PublicPort != 443 {
+		t.Fatalf("public URL defaults = %q/%d", writes.PublicScheme, writes.PublicPort)
+	}
+	if writes.Listener != "" {
+		t.Fatalf("deprecated listener = %q, want empty", writes.Listener)
 	}
 	if len(writes.Providers) != 0 {
 		t.Fatalf("providers = %v, want none by default", writes.Providers)
@@ -133,7 +142,9 @@ func TestWriteFlagsOverrideDefaults(t *testing.T) {
 	if err := fs.Parse([]string{
 		"--enable-writes",
 		"--gateway-base-domain=gw.override",
-		"--gateway-listener=other-listener",
+		"--route-gateway=openshell-grpc-gateway",
+		"--route-section=other-listener",
+		"--gateway-public-port=8443",
 		"--default-image=quay.io/other/image@sha256:def",
 	}); err != nil {
 		t.Fatalf("parse overrides: %v", err)
@@ -141,7 +152,8 @@ func TestWriteFlagsOverrideDefaults(t *testing.T) {
 	if !writes.Enable {
 		t.Fatal("--enable-writes was ignored")
 	}
-	if writes.BaseDomain != "gw.override" || writes.Listener != "other-listener" ||
+	if writes.BaseDomain != "gw.override" || writes.RouteGateway != "openshell-grpc-gateway" ||
+		writes.RouteSection != "other-listener" || writes.PublicPort != 8443 ||
 		writes.DefaultImage != "quay.io/other/image@sha256:def" {
 		t.Fatalf("overrides lost: %+v", writes)
 	}
@@ -219,5 +231,46 @@ func TestOpenShellWorkspaceFlag(t *testing.T) {
 	}
 	if scoped.OpenShellWorkspace != "prod" {
 		t.Fatalf("scope = %q, want prod", scoped.OpenShellWorkspace)
+	}
+}
+
+func TestNormalizeAndValidateWriteFlags(t *testing.T) {
+	base := func() writeFlags {
+		return writeFlags{
+			RouteGatewayNamespace: "openshift-ingress",
+			RouteSection:          "grpc",
+			PublicScheme:          "https",
+			PublicPort:            443,
+		}
+	}
+
+	deprecated := base()
+	deprecated.Listener = "other-section"
+	if err := normalizeAndValidateWriteFlags(&deprecated); err != nil {
+		t.Fatalf("deprecated alias rejected: %v", err)
+	}
+	if deprecated.RouteSection != "other-section" {
+		t.Fatalf("route section = %q, want the deprecated alias", deprecated.RouteSection)
+	}
+
+	enabledNoGateway := base()
+	enabledNoGateway.Enable = true
+	if err := normalizeAndValidateWriteFlags(&enabledNoGateway); err != nil {
+		t.Fatalf("an unset Gateway must fail closed, not refuse startup: %v", err)
+	}
+
+	cases := map[string]writeFlags{
+		"bad scheme":    func() writeFlags { w := base(); w.PublicScheme = "ftp"; return w }(),
+		"bad port":      func() writeFlags { w := base(); w.PublicPort = 0; return w }(),
+		"bad gateway":   func() writeFlags { w := base(); w.RouteGateway = "Bad_Gateway"; return w }(),
+		"bad namespace": func() writeFlags { w := base(); w.RouteGatewayNamespace = "Bad_NS"; return w }(),
+		"bad section":   func() writeFlags { w := base(); w.RouteSection = "Bad Section"; return w }(),
+	}
+	for name, writes := range cases {
+		t.Run(name, func(t *testing.T) {
+			if err := normalizeAndValidateWriteFlags(&writes); err == nil {
+				t.Fatal("invalid flags accepted")
+			}
+		})
 	}
 }

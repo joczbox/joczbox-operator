@@ -15,7 +15,7 @@ make generate manifests          # CRD carries the new additive fields
 
 A cluster run also needs the delivered publish path: the operator deployed with
 `--enable-writes`, `--publish-provider`, `--publish-policy-profile`,
-`--job-image`, `--gateway-listener`, and an image whose entrypoint implements the
+`--job-image`, `--route-gateway`/`--route-section`, and an image whose entrypoint implements the
 `/sandbox/task/` contract.
 
 ## Level 1 — contract units (no cluster)

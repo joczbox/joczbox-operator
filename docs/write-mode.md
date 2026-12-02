@@ -67,7 +67,11 @@ Flags that matter:
 |---|---|---|
 | `--enable-writes` | `false` | Constructs the gateway write adapter |
 | `--gateway-base-domain` | `$JOCZBOX_BASE_DOMAIN` | Fallback for `spec.exposure.baseDomain` |
-| `--gateway-listener` | `example-gateway-listener` | Gateway API parent listener name |
+| `--route-gateway` | empty | Gateway API **Gateway** name the routes attach to; empty fails closed with `RouteNotConfigured` |
+| `--route-gateway-namespace` | `openshift-ingress` | Namespace of that Gateway |
+| `--route-section` | `grpc` | Listener section the routes attach to |
+| `--gateway-public-scheme` | `https` | Scheme of the published URL |
+| `--gateway-public-port` | `443` | Edge port of the published URL (443 is omitted) |
 | `--default-image` | `$JOCZBOX_DEFAULT_IMAGE` | Fallback when the spec has no digest/stream |
 
 ## Create and adopt
@@ -248,13 +252,56 @@ attaches the provider by name; it never reads the token.
 
 ## Exposure and pairing
 
-`exposure.mode: service` makes the operator expose `svc` through the gateway and
-apply an `HTTPRoute` and `BackendTrafficPolicy` next to the gateway. A route
-failure keeps the sandbox and reports `Exposed=False/RouteNotApplied`.
+`exposure.mode: service` publishes the declared loopback surfaces. A workspace
+may declare `spec.exposure.services[]`; an empty list is one `svc` at
+`spec.exposure.port` (15000). Each service gets an `HTTPRoute` and, by default, a
+`BackendTrafficPolicy` next to the gateway. A route failure keeps the sandbox
+and reports `Exposed=False` with a reason.
 
-The public host is `example-workspace--sandbox-1--svc.<base-domain>`. The status
-`exposedServices` URL is the gateway's own view and may carry its internal
-`:8080`; use the route host on 443.
+```yaml
+exposure:
+  mode: service
+  baseDomain: gw.example.com
+  services:
+    - {name: svc, port: 15000}      # OpenCode browser app
+    - {name: zellij, port: 8082}    # zellij page; terminal via forward
+```
+
+Objects are `<scope>--<sandbox>--<service>` and
+`<scope>--<sandbox>--<service>-streaming`, so two installations may use the same
+workspace and service names. The route attaches to the Gateway named by
+`--route-gateway` (namespace `--route-gateway-namespace`, section
+`--route-section`). Without a Gateway name, exposure fails closed with
+`RouteNotConfigured`.
+
+`Exposed=True` requires every declared service's route to be `Accepted=True` and
+`ResolvedRefs=True` for that Gateway. The status URL is derived from the route
+host: `https://<scope>--<sandbox>--<service>.<baseDomain>/`, with the public port
+appended only when it is not 443. The platform's internal `:8080` never appears.
+
+The OpenCode web client on 4096 is **not** exposed: its session cookie is
+`SameSite=Lax` across hostnames, so it cannot pair through the gateway. The
+supported browser surface is `svc:15000`.
+
+The zellij **page** is routable; its terminal is a WebSocket that the OpenShell
+gateway's service path does not carry. Use the loopback forward:
+
+```sh
+openshell -g <gateway> --workspace <scope> forward service <sandbox> \
+  --target-port 8082 --local 8082
+# then http://127.0.0.1:8082/ and the token from
+# /sandbox/zellij-web-token.txt inside the sandbox
+```
+
+The `0.3.0-rc.0` exposure left `<sandbox>-services` / `<sandbox>-streaming`
+objects. Remove them once, after checking their labels, because a second
+installation may use the same workspace name:
+
+```sh
+oc get httproute -n <gateway-ns> <sandbox>-services -o json | jq '.metadata.labels'
+oc delete httproute -n <gateway-ns> <sandbox>-services
+oc delete backendtrafficpolicy -n <gateway-ns> <sandbox>-streaming
+```
 
 Pairing links are single-use and expire in five minutes; the operator does not
 refresh them on a timer. Ask for one when needed:
@@ -313,8 +360,8 @@ same wiring the reconciler uses, then checks every workspace in the namespace
 
 | Check | Failure means |
 |---|---|
-| Exposure | `mode: service` but `Exposed` is not True while `Ready` is; or `exposedServices` lacks the configured service/port |
-| Route objects | the `HTTPRoute` or `BackendTrafficPolicy` is missing in `status.gateway.namespace`, or the route is not `Accepted` + `ResolvedRefs` |
+| Exposure | `mode: service` but `Exposed` is not True while `Ready` is; or `exposedServices` lacks a declared service/port |
+| Route objects | a `<scope>--<sandbox>--<service>` route or its policy is missing in `status.gateway.namespace`, or the route is not `Accepted` + `ResolvedRefs` for the configured Gateway |
 | Finalizer | a created workspace has none, or an adopted one carries it |
 | Policy | `status.policyVersion` is zero or lags the sandbox/gateway |
 | Pairing | the Secret's `url`/`expires-at` is broken — **expired links only warn** (they are single-use, five minutes) |

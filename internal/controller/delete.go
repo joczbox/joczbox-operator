@@ -164,10 +164,19 @@ func (r *WorkspaceReconciler) reconcileDelete(ctx context.Context, workspace *jo
 	if applier := r.Routes; applier != nil {
 		namespace := firstNonEmpty(record.Namespace, workspace.Status.Gateway.Namespace)
 		if namespace != "" {
-			for _, ref := range routeRefs(sandboxName) {
-				if err := applier.Delete(ctx, ref.gvk, namespace, ref.name); err != nil {
-					return r.reportDeleteFailure(ctx, workspace, generation,
-						fmt.Sprintf("delete %s %s", ref.gvk.Kind, ref.name), err), nil
+			names := make(map[string]struct{})
+			for _, service := range workspace.Status.ExposedServices {
+				names[service.Name] = struct{}{}
+			}
+			for _, service := range exposureServices(workspace) {
+				names[service.Name] = struct{}{}
+			}
+			for name := range names {
+				for _, ref := range routeRefs(r.openshellWorkspace(), sandboxName, name) {
+					if err := applier.Delete(ctx, ref.gvk, namespace, ref.name); err != nil {
+						return r.reportDeleteFailure(ctx, workspace, generation,
+							fmt.Sprintf("delete %s %s", ref.gvk.Kind, ref.name), err), nil
+					}
 				}
 			}
 		}

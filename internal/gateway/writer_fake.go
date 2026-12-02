@@ -78,9 +78,10 @@ type CreateCall struct {
 
 // ExposeCall records one expose.
 type ExposeCall struct {
-	Sandbox string
-	Service string
-	Port    uint32
+	Sandbox           string
+	Service           string
+	Port              uint32
+	AuthorizationMode string
 }
 
 // ExecCall records one exec.
@@ -136,8 +137,12 @@ func (f *FakeWriter) StartSandbox(ctx context.Context, name string) error {
 }
 
 func (f *FakeWriter) Expose(ctx context.Context, sandbox, service string, targetPort uint32) (Service, error) {
+	return f.ExposeWithOptions(ctx, sandbox, service, targetPort, ExposeOptions{})
+}
+
+func (f *FakeWriter) ExposeWithOptions(ctx context.Context, sandbox, service string, targetPort uint32, opts ExposeOptions) (Service, error) {
 	f.mu.Lock()
-	f.Exposed = append(f.Exposed, ExposeCall{Sandbox: sandbox, Service: service, Port: targetPort})
+	f.Exposed = append(f.Exposed, ExposeCall{Sandbox: sandbox, Service: service, Port: targetPort, AuthorizationMode: opts.AuthorizationMode})
 	f.mu.Unlock()
 	if f.ExposeFn != nil {
 		return f.ExposeFn(ctx, sandbox, service, targetPort)

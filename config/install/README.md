@@ -101,12 +101,15 @@ Patch the site arguments and the image digests after applying:
 ```sh
 hack/apply-site-args.sh --namespace joczbox-prod --scope prod \
   --hypershell-url <url> --gateway-name <gateway> \
-  --base-domain <domain> --listener <listener> \
+  --base-domain <domain> --route-gateway openshell-grpc-gateway \
+  --route-gateway-namespace openshift-ingress --route-section grpc \
   --operator-image <digest> --job-image <digest>
 ```
 
 It refuses a placeholder value (`example.com`, `example-gateway`) and runs
-`--dry-run` without touching the cluster.
+`--dry-run` without touching the cluster. `--route-gateway` is the Gateway API
+**Gateway**; `--route-section` is its listener. `--listener` remains as a
+deprecated alias for the section only.
 
 An installation in its own namespace also needs pull rights **in the image
 namespace** for its operator, seed and publish ServiceAccounts and for the
@@ -145,6 +148,44 @@ oc get rolebinding -n <gateway-ns> joczbox-operator-route-writer -o json |
 ```
 
 Without it, exposure reports `RouteNotApplied` while the sandbox itself is fine.
+
+### 5b. Exposure services, URLs and the zellij fallback
+
+A workspace declares the surfaces it publishes. An empty list keeps the old
+single-service shape (`svc` at `spec.exposure.port`, 15000):
+
+```yaml
+spec:
+  exposure:
+    mode: service
+    baseDomain: gw.okd.kieley.io
+    services:
+      - {name: svc, port: 15000}      # OpenCode browser app
+      - {name: zellij, port: 8082}    # zellij page; terminal via forward
+```
+
+Each service gets `<scope>--<sandbox>--<service>` (HTTPRoute) and
+`<scope>--<sandbox>--<service>-streaming` (BackendTrafficPolicy). The status URL
+is derived (`https://<host>/`, no internal `:8080`) and is the URL a browser
+opens. `Exposed=True` means every declared route is accepted and resolved.
+
+The OpenCode web client on 4096 is not exposed: it cannot pair through the
+gateway. The supported browser surface is `svc:15000`.
+
+The zellij **page** is routable, but its terminal is a WebSocket that the
+OpenShell gateway's service path does not carry. Use the loopback forward:
+
+```sh
+openshell -g <gateway> --workspace <scope> forward service <sandbox> \
+  --target-port 8082 --local 8082
+# then http://127.0.0.1:8082/ and the token from
+# /sandbox/zellij-web-token.txt inside the sandbox
+```
+
+A `0.3.0-rc.0` installation may still have the unscoped
+`<sandbox>-services`/`<sandbox>-streaming` objects. Remove them once, after
+checking the labels; the operator does not delete them automatically because a
+second installation may use the same workspace name.
 
 ### 6. Verify
 
