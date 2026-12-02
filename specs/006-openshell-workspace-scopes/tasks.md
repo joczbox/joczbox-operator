@@ -43,7 +43,7 @@
 
 ## Phase 7: User Story 5 — retiring an environment (P3)
 
-- [ ] T022 [US5] Runbook: scope creation, membership, decommissioning by scope delete, and the warning that a scope name is permanent
+- [ ] T022 [US5] Runbook: scope creation, membership, decommissioning by scope delete, the warning that a scope name is permanent (no rename exists), and a scope with no inference provider as a supported configuration
 - [ ] T023 [P] [US5] Install overlays set `--openshell-workspace` per environment
 - [ ] T024 [P] [US5] Document that the `d-`/`p-` prefix retires while the 19-character limit stays
 
@@ -52,7 +52,7 @@
 - [ ] T025 Remove the prefix convention from `config/install/README.md`, `config/install/{dev,prod}` and spec 005's install notes
 - [ ] T026 Release note: hostnames change for an installation that adopts a scope; a wildcard certificate covers the names
 - [ ] T027 Run `make generate manifests && make test && make test-race && make lint && hack/coverage.sh`; image `hack/test.sh`
-- [ ] T028 Live proof: two scopes, identical names, provider refusal, Job locality, hostname, missing scope; then `releases/<version>.yaml` and tag
+- [ ] T028 Live proof: two scopes, identical names, provider refusal, a scope carrying no provider, Job locality, hostname, missing scope; then `releases/<version>.yaml` and tag
 
 ## Dependencies
 
