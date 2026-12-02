@@ -96,7 +96,7 @@ once the branch is created and checked out, and `main` moves again only by
 merge.
 
 Task list: the active spec's `specs/NNN-…/tasks.md` (currently
-`specs/005-environments-and-inference/tasks.md`). Work in order; tests before
+`specs/006-openshell-workspace-scopes/tasks.md`). Work in order; tests before
 implementation within a user story; commit per task or logical group.
 
 ## Convention Packs

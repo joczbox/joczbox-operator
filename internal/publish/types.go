@@ -68,6 +68,9 @@ type JobSpec struct {
 	// GatewayName and GatewayEndpoint identify the gateway the Job calls.
 	GatewayName     string
 	GatewayEndpoint string
+	// OpenShellWorkspace is the gateway scope the Job's CLI calls target.
+	// Empty means the gateway default.
+	OpenShellWorkspace string
 	// ForgeURL is the clone base, e.g. https://forgejo.example.com/forgejo.
 	ForgeURL string
 	// ForgeAPIURL is the REST base, e.g. https://forgejo.example.com/api/v1.

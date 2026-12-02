@@ -65,6 +65,12 @@ live in the site profiles and the provider definition, never in this repository
 its egress granted fails at the first model call, which is why the profile is
 part of the installation checklist.
 
+## Naming (superseded by spec 006)
+
+Spec 006 gives each installation its own OpenShell workspace scope, so sandbox
+names are independent across environments and the `d-`/`p-` prefix convention is
+retired. The 19-character limit still applies (scope and sandbox names share it).
+
 ## Release manifest
 
 `releases/<version>.yaml`, checked in:

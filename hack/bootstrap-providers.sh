@@ -14,6 +14,7 @@
 # Usage:
 #   hack/bootstrap-providers.sh                 # Secret-backed (default)
 #   hack/bootstrap-providers.sh --from-env      # explicit opt-in, key in env
+#   hack/bootstrap-providers.sh --providers local-llm   # a local-only scope
 #   hack/bootstrap-providers.sh --replace       # delete and re-import a profile,
 #                                               # and recreate a provider whose
 #                                               # type changed
@@ -25,6 +26,9 @@ secret_key="ENMAAS_API_KEY"
 profile_dir="config/site"
 gateway=${OPENSHELL_GATEWAY:-dev-gateway}
 scope=${OPENSHELL_WORKSPACE:-default}
+# Which inference providers this scope carries. A production scope may name only
+# the local one, which is how the gateway enforces "no remote inference here".
+providers=${JOCZBOX_INFERENCE_PROVIDERS:-local-llm,remote-rh-enmaas}
 from_env=0
 dry_run=0
 replace=0
@@ -36,6 +40,7 @@ while [[ $# -gt 0 ]]; do
     --profiles) profile_dir=${2:?--profiles needs a directory}; shift 2 ;;
     --gateway) gateway=${2:?--gateway needs a name}; shift 2 ;;
     --workspace) scope=${2:?--workspace needs a scope}; shift 2 ;;
+    --providers) providers=${2:?--providers needs a list}; shift 2 ;;
     --from-env) from_env=1; shift ;;
     --replace) replace=1; shift ;;
     --dry-run) dry_run=1; shift ;;
@@ -43,6 +48,10 @@ while [[ $# -gt 0 ]]; do
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
+
+# Every gateway command names the scope. The CLI defaults --workspace to
+# "default", so a forgotten flag would inspect and modify the wrong environment.
+gw() { openshell -g "$gateway" --workspace "$scope" "$@"; }
 
 say() { printf '%s\n' "$*"; }
 fail() { echo "bootstrap-providers: $*" >&2; exit 1; }
@@ -55,6 +64,14 @@ run() {
 }
 
 command -v openshell >/dev/null || fail "openshell is not on PATH"
+
+case ",$providers," in
+  *,local-llm,*|*,remote-rh-enmaas,*) ;;
+  *) fail "--providers names neither local-llm nor remote-rh-enmaas" ;;
+esac
+want_local=0; want_remote=0
+case ",$providers," in *,local-llm,*) want_local=1 ;; esac
+case ",$providers," in *,remote-rh-enmaas,*) want_remote=1 ;; esac
 
 local_profile="$profile_dir/joczbox-local-llm-profile.yaml"
 remote_profile="$profile_dir/joczbox-remote-rh-enmaas-profile.yaml"
@@ -97,7 +114,7 @@ fi
 provider_exists() { # name
   # A dry run must not need a reachable gateway.
   [[ $dry_run -eq 1 ]] && return 1
-  openshell -g "$gateway" provider get "$1" >/dev/null 2>&1
+  gw provider get "$1" >/dev/null 2>&1
 }
 
 profile_id() { awk '/^id:/{print $2; exit}' "$1"; }
@@ -149,7 +166,7 @@ import_profile() { # file
   id=$(profile_id "$1")
   [[ -n $id ]] || fail "$(basename "$1") has no id"
   say "profile: $(basename "$1") ($id)"
-  if run openshell -g "$gateway" profile import --file "$1"; then
+  if run gw profile import --file "$1"; then
     return 0
   fi
 
@@ -157,7 +174,7 @@ import_profile() { # file
   # second run — and deleting it would then be wrong, because a provider may
   # already use it.
   exported=$(mktemp)
-  if openshell -g "$gateway" profile export "$id" -o yaml >"$exported" 2>/dev/null; then
+  if gw profile export "$id" -o yaml >"$exported" 2>/dev/null; then
     if profile_matches "$1" "$exported"; then
       say "  exists, content identical"
       rm -f "$exported"
@@ -177,24 +194,24 @@ import_profile() { # file
   while IFS= read -r provider; do
     [[ -n $provider ]] || continue
     say "  retiring provider $provider (uses this profile)"
-    run openshell -g "$gateway" provider delete "$provider" ||
+    run gw provider delete "$provider" ||
       fail "cannot delete provider $provider"
   done < <(providers_using_profile "$id")
-  run openshell -g "$gateway" profile delete "$id" ||
+  run gw profile delete "$id" ||
     fail "cannot delete profile $id: a provider still uses it"
-  run openshell -g "$gateway" profile import --file "$1" ||
+  run gw profile import --file "$1" ||
     fail "cannot import $(basename "$1") after deleting it"
 }
 
 # providers_using_profile prints the providers created from a profile id.
 providers_using_profile() { # id
   [[ $dry_run -eq 1 ]] && return 0
-  openshell -g "$gateway" provider list 2>/dev/null |
+  gw provider list 2>/dev/null |
     awk -v type="$1" '$2 == type {print $1}'
 }
 
 provider_type() { # name
-  openshell -g "$gateway" provider get "$1" 2>/dev/null |
+  gw provider get "$1" 2>/dev/null |
     awk -F': *' '/^[[:space:]]*Type:/{print $2; exit}'
 }
 
@@ -203,7 +220,7 @@ provider_type() { # name
 ensure_provider() { # name type
   local name=$1 type=$2 existing
   if ! provider_exists "$name"; then
-    run openshell -g "$gateway" provider create --name "$name" --type "$type" ||
+    run gw provider create --name "$name" --type "$type" ||
       fail "cannot create $name"
     return 0
   fi
@@ -218,17 +235,26 @@ ensure_provider() { # name type
     fail "$name exists with type '$existing'; the profile is '$type'. A provider cannot be retyped — pass --replace to delete and recreate it"
   fi
   say "  replacing $name (type $existing -> $type)"
-  run openshell -g "$gateway" provider delete "$name" || fail "cannot delete $name"
-  run openshell -g "$gateway" provider create --name "$name" --type "$type" ||
+  run gw provider delete "$name" || fail "cannot delete $name"
+  run gw provider create --name "$name" --type "$type" ||
     fail "cannot create $name"
 }
 
 say "gateway=$gateway scope=$scope profiles=$profile_dir"
 
-import_profile "$local_profile"
-say "provider: local-llm (type joczbox-local-llm, no credential)"
-ensure_provider local-llm joczbox-local-llm
+if [[ $want_local -eq 1 ]]; then
+  import_profile "$local_profile"
+  say "provider: local-llm (type joczbox-local-llm, no credential)"
+  ensure_provider local-llm joczbox-local-llm
+else
+  say "provider: local-llm not requested for this scope"
+fi
 
+if [[ $want_remote -eq 0 ]]; then
+  say "provider: remote-rh-enmaas not requested for this scope"
+  say "done: $providers in $gateway/$scope"
+  exit 0
+fi
 import_profile "$remote_profile"
 say "provider: remote-rh-enmaas (type joczbox-remote-rh-enmaas, credential from $secret)"
 key=""
@@ -240,9 +266,9 @@ fi
 # Same create/replace rule as the local provider, then the credential.
 if provider_exists remote-rh-enmaas && [[ $(provider_type remote-rh-enmaas) == "joczbox-remote-rh-enmaas" ]]; then
   if [[ $dry_run -eq 1 ]]; then
-    say "  + ENMAAS_API_KEY=<redacted> openshell -g $gateway provider update --name remote-rh-enmaas --credential $secret_key"
+    say "  + ENMAAS_API_KEY=<redacted> (openshell -g $gateway --workspace $scope provider update remote-rh-enmaas --credential $secret_key)"
   else
-    ENMAAS_API_KEY="$key" openshell -g "$gateway" provider update --name remote-rh-enmaas \
+    ENMAAS_API_KEY="$key" gw provider update remote-rh-enmaas \
       --credential "$secret_key" || fail "cannot refresh remote-rh-enmaas"
     say "  refreshed"
   fi
@@ -252,13 +278,13 @@ else
       fail "remote-rh-enmaas exists with type '$(provider_type remote-rh-enmaas)'; pass --replace to delete and recreate it"
     fi
     say "  replacing remote-rh-enmaas"
-    run openshell -g "$gateway" provider delete remote-rh-enmaas ||
+    run gw provider delete remote-rh-enmaas ||
       fail "cannot delete remote-rh-enmaas"
   fi
   if [[ $dry_run -eq 1 ]]; then
     say "  + ENMAAS_API_KEY=<redacted> openshell -g $gateway provider create --name remote-rh-enmaas --type joczbox-remote-rh-enmaas --credential $secret_key"
   else
-    ENMAAS_API_KEY="$key" openshell -g "$gateway" provider create --name remote-rh-enmaas \
+    ENMAAS_API_KEY="$key" gw provider create --name remote-rh-enmaas \
       --type joczbox-remote-rh-enmaas --credential "$secret_key" || fail "cannot create remote-rh-enmaas"
     say "  created"
   fi
@@ -272,7 +298,7 @@ fi
 
 for name in local-llm remote-rh-enmaas; do
   # `provider get` lists credential keys, never values; only the name is read.
-  if openshell -g "$gateway" provider get "$name" 2>/dev/null | grep -qE "^[[:space:]]*Name: $name$"; then
+  if gw provider get "$name" 2>/dev/null | grep -qE "^[[:space:]]*Name: $name$"; then
     say "verified: $name"
   else
     fail "$name is not readable after the bootstrap"

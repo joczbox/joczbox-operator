@@ -181,9 +181,9 @@ func (r *WorkspaceReconciler) exposureTarget(workspace *joczboxv1alpha1.Workspac
 			joczboxv1alpha1.ExposureModeService)
 	}
 	target.BaseDomain = baseDomain
-	target.Host = fmt.Sprintf("%s--%s--%s.%s", gateway.Workspace, sandboxName, target.Service, baseDomain)
+	target.Host = fmt.Sprintf("%s--%s--%s.%s", r.openshellWorkspace(), sandboxName, target.Service, baseDomain)
 	target.PairURL = "https://" + target.Host + "/"
-	target.WebOrigin = fmt.Sprintf("https://%s--%s--web.%s", gateway.Workspace, sandboxName, baseDomain)
+	target.WebOrigin = fmt.Sprintf("https://%s--%s--web.%s", r.openshellWorkspace(), sandboxName, baseDomain)
 	return target, nil
 }
 

@@ -32,11 +32,12 @@ import (
 // SDKWriter adapts ai-openshell/sdk-go to the Writer interface. It mirrors the
 // read adapter's credential handling and retargeting and never logs a value.
 type SDKWriter struct {
-	mu       sync.RWMutex
-	client   *osdk.Client
-	auth     *Auth
-	endpoint string
-	timeout  time.Duration
+	workspace string
+	mu        sync.RWMutex
+	client    *osdk.Client
+	auth      *Auth
+	endpoint  string
+	timeout   time.Duration
 }
 
 // NewSDKWriter builds the write adapter. It shares the same credential shape as
@@ -48,6 +49,10 @@ func NewSDKWriter(cfg SDKConfig) (*SDKWriter, error) {
 	timeout := cfg.Timeout
 	if timeout <= 0 {
 		timeout = 30 * time.Second
+	}
+	workspace := cfg.Workspace
+	if workspace == "" {
+		workspace = DefaultWorkspace
 	}
 	auth, err := NewAuth(Credential{
 		Issuer:       cfg.Issuer,
@@ -62,7 +67,8 @@ func NewSDKWriter(cfg SDKConfig) (*SDKWriter, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: gateway write client", ErrInvalid)
 	}
-	return &SDKWriter{client: client, auth: auth, endpoint: cfg.Endpoint, timeout: timeout}, nil
+	return &SDKWriter{workspace: workspace, client: client, auth: auth,
+		endpoint: cfg.Endpoint, timeout: timeout}, nil
 }
 
 // Retarget rebuilds the client for a new endpoint (gateway reprovisioning).
@@ -127,7 +133,7 @@ func (w *SDKWriter) CreateSandbox(ctx context.Context, name string, spec CreateS
 		if len(spec.Labels) > 0 {
 			options = append(options, osdk.WithLabels(copyStringMap(spec.Labels)))
 		}
-		created, err := w.clientSnapshot().Sandboxes().Create(ctx, Workspace, name, sdkSpec, options...)
+		created, err := w.clientSnapshot().Sandboxes().Create(ctx, w.workspace, name, sdkSpec, options...)
 		if err != nil {
 			return Sandbox{}, w.fail(err)
 		}
@@ -137,7 +143,7 @@ func (w *SDKWriter) CreateSandbox(ctx context.Context, name string, spec CreateS
 
 func (w *SDKWriter) DeleteSandbox(ctx context.Context, name string) error {
 	_, err := observed("DeleteSandbox", func() (struct{}, error) {
-		_, err := w.clientSnapshot().Sandboxes().Delete(ctx, Workspace, name, oserr.DeleteOptions{AllowMissing: true})
+		_, err := w.clientSnapshot().Sandboxes().Delete(ctx, w.workspace, name, oserr.DeleteOptions{AllowMissing: true})
 		if err != nil {
 			return struct{}{}, w.fail(err)
 		}
@@ -148,7 +154,7 @@ func (w *SDKWriter) DeleteSandbox(ctx context.Context, name string) error {
 
 func (w *SDKWriter) StopSandbox(ctx context.Context, name string) error {
 	_, err := observed("StopSandbox", func() (struct{}, error) {
-		if _, err := w.clientSnapshot().Sandboxes().Stop(ctx, Workspace, name); err != nil {
+		if _, err := w.clientSnapshot().Sandboxes().Stop(ctx, w.workspace, name); err != nil {
 			return struct{}{}, w.fail(err)
 		}
 		return struct{}{}, nil
@@ -158,7 +164,7 @@ func (w *SDKWriter) StopSandbox(ctx context.Context, name string) error {
 
 func (w *SDKWriter) StartSandbox(ctx context.Context, name string) error {
 	_, err := observed("StartSandbox", func() (struct{}, error) {
-		if _, err := w.clientSnapshot().Sandboxes().Start(ctx, Workspace, name); err != nil {
+		if _, err := w.clientSnapshot().Sandboxes().Start(ctx, w.workspace, name); err != nil {
 			return struct{}{}, w.fail(err)
 		}
 		return struct{}{}, nil
@@ -168,7 +174,7 @@ func (w *SDKWriter) StartSandbox(ctx context.Context, name string) error {
 
 func (w *SDKWriter) Expose(ctx context.Context, sandbox, service string, targetPort uint32) (Service, error) {
 	return observed("Expose", func() (Service, error) {
-		endpoint, err := w.clientSnapshot().Services().Expose(ctx, Workspace, sandbox, service, targetPort, true)
+		endpoint, err := w.clientSnapshot().Services().Expose(ctx, w.workspace, sandbox, service, targetPort, true)
 		if err != nil {
 			return Service{}, w.fail(err)
 		}
@@ -183,7 +189,7 @@ func (w *SDKWriter) Expose(ctx context.Context, sandbox, service string, targetP
 
 func (w *SDKWriter) Unexpose(ctx context.Context, sandbox, service string) error {
 	_, err := observed("Unexpose", func() (struct{}, error) {
-		if _, err := w.clientSnapshot().Services().Delete(ctx, Workspace, sandbox, service, oserr.DeleteOptions{AllowMissing: true}); err != nil {
+		if _, err := w.clientSnapshot().Services().Delete(ctx, w.workspace, sandbox, service, oserr.DeleteOptions{AllowMissing: true}); err != nil {
 			return struct{}{}, w.fail(err)
 		}
 		return struct{}{}, nil
@@ -230,7 +236,7 @@ func (w *SDKWriter) Download(ctx context.Context, sandbox, remotePath, localPath
 
 func (w *SDKWriter) Exec(ctx context.Context, sandbox string, command []string) (string, error) {
 	return observed("Exec", func() (string, error) {
-		result, err := w.clientSnapshot().Exec().Run(ctx, Workspace, sandbox, command)
+		result, err := w.clientSnapshot().Exec().Run(ctx, w.workspace, sandbox, command)
 		if err != nil {
 			return "", w.fail(err)
 		}
@@ -247,7 +253,7 @@ func (w *SDKWriter) Exec(ctx context.Context, sandbox string, command []string) 
 
 func (w *SDKWriter) AttachProvider(ctx context.Context, sandbox, provider string) error {
 	_, err := observed("AttachProvider", func() (struct{}, error) {
-		result, err := w.clientSnapshot().Sandboxes().AttachProvider(ctx, Workspace, sandbox, provider, 0)
+		result, err := w.clientSnapshot().Sandboxes().AttachProvider(ctx, w.workspace, sandbox, provider, 0)
 		if err != nil {
 			return struct{}{}, w.fail(err)
 		}
@@ -263,7 +269,7 @@ func (w *SDKWriter) AttachProvider(ctx context.Context, sandbox, provider string
 
 func (w *SDKWriter) Providers(ctx context.Context, sandbox string) ([]string, error) {
 	return observed("Providers", func() ([]string, error) {
-		providers, err := w.clientSnapshot().Sandboxes().ListAllProviders(ctx, Workspace, sandbox)
+		providers, err := w.clientSnapshot().Sandboxes().ListAllProviders(ctx, w.workspace, sandbox)
 		if err != nil {
 			return nil, w.fail(err)
 		}

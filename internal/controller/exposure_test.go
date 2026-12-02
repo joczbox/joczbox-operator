@@ -839,3 +839,32 @@ func unitReconcilerWith(t *testing.T, funcs interceptor.Funcs, objects ...client
 	reconciler.UseWriter(writer)
 	return reconciler, writer
 }
+
+// TestExposureHostCarriesTheScope pins that the installation's scope prefixes
+// every exposed hostname, and that the default is unchanged.
+func TestExposureHostCarriesTheScope(t *testing.T) {
+	cases := map[string]struct{ scope, want string }{
+		"configured": {"dev", "dev--acme--svc.gw.example"},
+		"default":    {"", "default--acme--svc.gw.example"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			reconciler := NewWorkspaceReconciler(nil, nil)
+			reconciler.OpenShellWorkspace = tc.scope
+			workspace := testWorkspace()
+			workspace.Spec.Exposure = joczboxv1alpha1.Exposure{
+				Mode: joczboxv1alpha1.ExposureModeService, Port: 15000, BaseDomain: "gw.example",
+			}
+			target, err := reconciler.exposureTarget(workspace, "acme")
+			if err != nil {
+				t.Fatalf("exposureTarget: %v", err)
+			}
+			if target.Host != tc.want {
+				t.Fatalf("host = %q, want %q", target.Host, tc.want)
+			}
+			if wantWeb := "https://" + tc.scope + "--acme--web.gw.example"; tc.scope != "" && target.WebOrigin != wantWeb {
+				t.Fatalf("web origin = %q, want %q", target.WebOrigin, wantWeb)
+			}
+		})
+	}
+}

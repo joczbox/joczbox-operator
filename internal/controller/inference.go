@@ -138,6 +138,37 @@ func contains(list []string, value string) bool {
 	return false
 }
 
+// openshellWorkspace is the gateway scope this installation owns, defaulted so
+// an installation that declares none behaves exactly as before.
+func (r *WorkspaceReconciler) openshellWorkspace() string {
+	if scope := strings.TrimSpace(r.OpenShellWorkspace); scope != "" {
+		return scope
+	}
+	return gateway.DefaultWorkspace
+}
+
+// requireOpenShellWorkspace checks that the scope exists before any work. A
+// missing scope is an installation problem: the operator cannot create one (that
+// needs the admin role), so it names it and waits.
+func (r *WorkspaceReconciler) requireOpenShellWorkspace(ctx context.Context) error {
+	gw, _ := r.adapters()
+	if gw == nil {
+		return nil
+	}
+	scope := r.openshellWorkspace()
+	exists, err := gw.OpenShellWorkspaceExists(ctx, scope)
+	if err != nil {
+		return NewTransientErrorWithCause(joczboxv1alpha1.ReasonGatewayUnreachable, err,
+			"read OpenShell workspace scope %q", scope)
+	}
+	if !exists {
+		return NewTransientError(joczboxv1alpha1.ReasonGatewayScopeMissing,
+			"OpenShell workspace scope %q does not exist; an admin must create it and add the operator as a member",
+			scope)
+	}
+	return nil
+}
+
 // requireInferenceProvider checks that the class's provider exists in the scope
 // before a sandbox is created or converged. Creating one needs the workspace
 // admin role, which the operator does not have, so a gap is reported for an
@@ -156,7 +187,7 @@ func (r *WorkspaceReconciler) requireInferenceProvider(ctx context.Context, work
 	if !exists {
 		return NewTransientError(joczboxv1alpha1.ReasonProviderMissing,
 			"inference provider %q is not defined in workspace scope %q; an admin must run hack/bootstrap-providers.sh",
-			name, gateway.Workspace)
+			name, r.openshellWorkspace())
 	}
 	return nil
 }

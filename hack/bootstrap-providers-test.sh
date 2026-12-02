@@ -70,12 +70,18 @@ chmod +x "$work/stub/openshell"
 log="$work/identical.log"; : >"$log"
 if ! PATH="$work/stub:$PATH" STUB_LOG="$log" STUB_EXPORT="$work/site/joczbox-local-llm-profile.yaml" \
      ENMAAS_API_KEY=dummy-key \
-     bash "$script" --profiles "$work/site" --gateway test --from-env >"$work/identical.out" 2>&1; then
+     bash "$script" --profiles "$work/site" --gateway test --workspace test --from-env >"$work/identical.out" 2>&1; then
   cat "$work/identical.out" >&2
   fail "the identical-profile run exited non-zero"
 fi
 grep -q 'content identical' "$work/identical.out" || fail "an identical profile was not recognised"
 grep -q 'profile delete' "$log" && fail "an identical profile must not be deleted"
-grep -q 'provider update --name remote-rh-enmaas' "$log" || fail "the remote credential was not refreshed"
+grep -q 'provider update remote-rh-enmaas' "$log" || fail "the remote credential was not refreshed"
+# Every gateway call must name the scope: a missing --workspace would inspect or
+# modify the gateway default.
+if grep -E ' (provider|profile) ' "$log" | grep -v -- '--workspace test' >/dev/null; then
+  grep -E ' (provider|profile) ' "$log" | grep -v -- '--workspace test' >&2
+  fail "a gateway call omitted --workspace"
+fi
 
 echo 'bootstrap-providers test: PASS (missing, placeholders, dry run, from-env, identical)'

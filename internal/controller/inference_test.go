@@ -297,3 +297,44 @@ func TestRequireInferenceProvider(t *testing.T) {
 		}
 	})
 }
+
+// TestOpenShellWorkspacePreflight pins the distinct reason for a missing scope.
+func TestOpenShellWorkspacePreflight(t *testing.T) {
+	t.Run("default scope", func(t *testing.T) {
+		reconciler := &WorkspaceReconciler{}
+		if got := reconciler.openshellWorkspace(); got != gateway.DefaultWorkspace {
+			t.Fatalf("scope = %q, want %q", got, gateway.DefaultWorkspace)
+		}
+	})
+
+	t.Run("configured scope", func(t *testing.T) {
+		reconciler := &WorkspaceReconciler{OpenShellWorkspace: "dev"}
+		if got := reconciler.openshellWorkspace(); got != "dev" {
+			t.Fatalf("scope = %q, want dev", got)
+		}
+	})
+
+	t.Run("missing scope", func(t *testing.T) {
+		gw := &gateway.Fake{WorkspaceExistsFn: func(context.Context, string) (bool, error) { return false, nil }}
+		reconciler := &WorkspaceReconciler{OpenShellWorkspace: "prod"}
+		reconciler.UseAdapters(nil, gw, gatewayRecord)
+		err := reconciler.requireOpenShellWorkspace(context.Background())
+		if err == nil {
+			t.Fatal("expected an error")
+		}
+		conditionErr, ok := AsConditionError(err)
+		if !ok || conditionErr.ConditionReason() != joczboxv1alpha1.ReasonGatewayScopeMissing {
+			t.Fatalf("reason = %v, want %q", err, joczboxv1alpha1.ReasonGatewayScopeMissing)
+		}
+		if !strings.Contains(err.Error(), "prod") {
+			t.Fatalf("the message must name the scope: %v", err)
+		}
+	})
+
+	t.Run("no gateway yet", func(t *testing.T) {
+		reconciler := &WorkspaceReconciler{}
+		if err := reconciler.requireOpenShellWorkspace(context.Background()); err != nil {
+			t.Fatalf("an unresolved gateway must not fail the check: %v", err)
+		}
+	})
+}

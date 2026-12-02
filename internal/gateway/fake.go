@@ -37,7 +37,10 @@ type Fake struct {
 	ListServicesFn   func(ctx context.Context, sandbox string) ([]Service, error)
 	ListProvidersFn  func(ctx context.Context, sandbox string) ([]string, error)
 	ProviderExistsFn func(ctx context.Context, name string) (bool, error)
-	PolicyStatusFn   func(ctx context.Context, sandbox string) (PolicyStatus, error)
+	// WorkspaceExistsFn overrides whether a scope exists; absent, every scope
+	// exists so existing fixtures need no change.
+	WorkspaceExistsFn func(ctx context.Context, name string) (bool, error)
+	PolicyStatusFn    func(ctx context.Context, sandbox string) (PolicyStatus, error)
 }
 
 func (f *Fake) Status(ctx context.Context) (Status, error) {
@@ -59,6 +62,15 @@ func (f *Fake) ListSandboxes(ctx context.Context) ([]Sandbox, error) {
 		return f.ListSandboxesFn(ctx)
 	}
 	return nil, nil
+}
+
+// OpenShellWorkspaceExists reports whether a scope exists. Absent a hook, every
+// scope is assumed to exist.
+func (f *Fake) OpenShellWorkspaceExists(ctx context.Context, name string) (bool, error) {
+	if f.WorkspaceExistsFn != nil {
+		return f.WorkspaceExistsFn(ctx, name)
+	}
+	return true, nil
 }
 
 // ProviderExists reports whether a provider is defined. Absent a hook, a

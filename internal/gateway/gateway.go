@@ -21,8 +21,9 @@ package gateway
 
 import "context"
 
-// Workspace is the OpenShell workspace scope used by this operator.
-const Workspace = "default"
+// DefaultWorkspace is the OpenShell workspace scope used when an installation
+// does not declare one. Scope names are permanent: the gateway has no rename.
+const DefaultWorkspace = "default"
 
 // Sentinel errors mapped by the controller onto conditions.
 type Error string
@@ -90,6 +91,10 @@ type Gateway interface {
 	Status(ctx context.Context) (Status, error)
 	GetSandbox(ctx context.Context, name string) (Sandbox, error)
 	ListSandboxes(ctx context.Context) ([]Sandbox, error)
+	// OpenShellWorkspaceExists reports whether a workspace scope exists. A
+	// missing scope is an installation problem the operator reports, never
+	// creates (that needs the admin role).
+	OpenShellWorkspaceExists(ctx context.Context, name string) (bool, error)
 	// ProviderExists reports whether a provider is defined in the workspace
 	// scope. The operator attaches by name, so a missing definition is an
 	// installation gap it can only report, not fix (creating one needs admin).

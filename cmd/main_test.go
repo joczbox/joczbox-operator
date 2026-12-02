@@ -196,3 +196,28 @@ func TestInferenceFlagValues(t *testing.T) {
 		t.Fatalf("lock = %q, want remote", flagged.RequireInference)
 	}
 }
+
+// TestOpenShellWorkspaceFlag pins the installation's scope: empty means the
+// gateway default, and the flag or environment names one explicitly.
+func TestOpenShellWorkspaceFlag(t *testing.T) {
+	var writes writeFlags
+	fs := flag.NewFlagSet("scope-default", flag.ContinueOnError)
+	bindWriteFlags(fs, &writes)
+	if err := fs.Parse(nil); err != nil {
+		t.Fatalf("parse defaults: %v", err)
+	}
+	if writes.OpenShellWorkspace != "" {
+		t.Fatalf("scope = %q, want empty (the gateway default)", writes.OpenShellWorkspace)
+	}
+
+	t.Setenv("JOCZBOX_OPENSHELL_WORKSPACE", "prod")
+	var scoped writeFlags
+	fs = flag.NewFlagSet("scope-env", flag.ContinueOnError)
+	bindWriteFlags(fs, &scoped)
+	if err := fs.Parse(nil); err != nil {
+		t.Fatalf("parse env: %v", err)
+	}
+	if scoped.OpenShellWorkspace != "prod" {
+		t.Fatalf("scope = %q, want prod", scoped.OpenShellWorkspace)
+	}
+}

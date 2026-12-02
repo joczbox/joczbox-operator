@@ -45,6 +45,9 @@ jobs:
         run: |
           bash hack/crd-compat-test.sh
           bash hack/bootstrap-providers-test.sh
+          bash hack/grant-image-pull.sh --installation test --image-namespace test \
+            --gateway-namespace test --scope dev --dry-run
+          bash hack/apply-site-args.sh --help >/dev/null
           bash releases/test/apply-release-test.sh
 
       - name: Golden script semantics

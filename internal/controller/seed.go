@@ -83,14 +83,15 @@ func (r *WorkspaceReconciler) reconcileSeed(ctx context.Context, workspace *jocz
 	phase, err := runner.Status(ctx, jobName)
 	if errors.Is(err, seed.ErrNotFound) {
 		spec := seed.JobSpec{
-			Name:            jobName,
-			Org:             workspace.Spec.Org,
-			Sandbox:         sandbox.Name,
-			Workspace:       workspace.Name,
-			Repos:           plan.RepoSpecs(),
-			Image:           r.JobImage,
-			GatewayName:     record.Name,
-			GatewayEndpoint: record.Endpoint,
+			Name:               jobName,
+			Org:                workspace.Spec.Org,
+			Sandbox:            sandbox.Name,
+			Workspace:          workspace.Name,
+			Repos:              plan.RepoSpecs(),
+			Image:              r.JobImage,
+			GatewayName:        record.Name,
+			GatewayEndpoint:    record.Endpoint,
+			OpenShellWorkspace: r.openshellWorkspace(),
 		}
 		if _, err := runner.Create(ctx, spec); err != nil {
 			SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionSeeded,

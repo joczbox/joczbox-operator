@@ -31,7 +31,11 @@ import (
 // SDKConfig configures the OpenShell SDK adapter. Credential values are held
 // only in memory.
 type SDKConfig struct {
-	Endpoint     string
+	Endpoint string
+	// Workspace is the OpenShell workspace scope every call targets. Empty
+	// means DefaultWorkspace, so an installation that declares none behaves as
+	// before.
+	Workspace    string
 	Issuer       string
 	ClientID     string
 	ClientSecret string
@@ -47,12 +51,13 @@ type SDKConfig struct {
 // The client is replaceable so a reprovisioned gateway can be followed without a
 // restart: Retarget rebuilds it for the new endpoint, keeping the credential.
 type SDK struct {
-	mu       sync.RWMutex
-	client   *osdk.Client
-	auth     *Auth
-	endpoint string
-	timeout  time.Duration
-	version  string
+	workspace string
+	mu        sync.RWMutex
+	client    *osdk.Client
+	auth      *Auth
+	endpoint  string
+	timeout   time.Duration
+	version   string
 }
 
 // NewSDK builds the adapter with a renewing in-memory client-credentials
@@ -64,6 +69,10 @@ func NewSDK(cfg SDKConfig) (*SDK, error) {
 	timeout := cfg.Timeout
 	if timeout <= 0 {
 		timeout = 15 * time.Second
+	}
+	workspace := cfg.Workspace
+	if workspace == "" {
+		workspace = DefaultWorkspace
 	}
 
 	auth, err := NewAuth(Credential{
@@ -84,7 +93,8 @@ func NewSDK(cfg SDKConfig) (*SDK, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: gateway client", ErrInvalid)
 	}
-	return &SDK{client: client, auth: auth, endpoint: cfg.Endpoint, timeout: timeout, version: cfg.Version}, nil
+	return &SDK{client: client, auth: auth, endpoint: cfg.Endpoint, timeout: timeout,
+		version: cfg.Version, workspace: workspace}, nil
 }
 
 // Retarget rebuilds the client for a new endpoint. It is a no-op when the
@@ -136,7 +146,7 @@ func (s *SDK) clientSnapshot() *osdk.Client {
 // version comes from the platform's Gateway record instead.
 func (s *SDK) Status(ctx context.Context) (Status, error) {
 	return observed("Status", func() (Status, error) {
-		if _, err := s.clientSnapshot().Sandboxes().ListAll(ctx, Workspace); err != nil {
+		if _, err := s.clientSnapshot().Sandboxes().ListAll(ctx, s.workspace); err != nil {
 			return Status{}, s.fail(err)
 		}
 		return Status{Version: s.version, Reachable: true, AuthMode: "oidc"}, nil
@@ -146,7 +156,7 @@ func (s *SDK) Status(ctx context.Context) (Status, error) {
 // GetSandbox reads one sandbox.
 func (s *SDK) GetSandbox(ctx context.Context, name string) (Sandbox, error) {
 	return observed("GetSandbox", func() (Sandbox, error) {
-		sb, err := s.clientSnapshot().Sandboxes().Get(ctx, Workspace, name)
+		sb, err := s.clientSnapshot().Sandboxes().Get(ctx, s.workspace, name)
 		if err != nil {
 			return Sandbox{}, s.fail(err)
 		}
@@ -157,7 +167,7 @@ func (s *SDK) GetSandbox(ctx context.Context, name string) (Sandbox, error) {
 // ListSandboxes lists sandboxes in the workspace.
 func (s *SDK) ListSandboxes(ctx context.Context) ([]Sandbox, error) {
 	return observed("ListSandboxes", func() ([]Sandbox, error) {
-		list, err := s.clientSnapshot().Sandboxes().ListAll(ctx, Workspace)
+		list, err := s.clientSnapshot().Sandboxes().ListAll(ctx, s.workspace)
 		if err != nil {
 			return nil, s.fail(err)
 		}
@@ -172,10 +182,24 @@ func (s *SDK) ListSandboxes(ctx context.Context) ([]Sandbox, error) {
 	})
 }
 
+// OpenShellWorkspaceExists reports whether a scope exists.
+func (s *SDK) OpenShellWorkspaceExists(ctx context.Context, name string) (bool, error) {
+	return observed("OpenShellWorkspaceExists", func() (bool, error) {
+		_, err := s.clientSnapshot().Workspaces().Get(ctx, name)
+		if err == nil {
+			return true, nil
+		}
+		if mapped := s.fail(err); errors.Is(mapped, ErrNotFound) {
+			return false, nil
+		}
+		return false, s.fail(err)
+	})
+}
+
 // ProviderExists reports whether a provider is defined in the scope.
 func (s *SDK) ProviderExists(ctx context.Context, name string) (bool, error) {
 	return observed("ProviderExists", func() (bool, error) {
-		_, err := s.clientSnapshot().Providers().Get(ctx, Workspace, name)
+		_, err := s.clientSnapshot().Providers().Get(ctx, s.workspace, name)
 		if err == nil {
 			return true, nil
 		}
@@ -189,7 +213,7 @@ func (s *SDK) ProviderExists(ctx context.Context, name string) (bool, error) {
 // ListProviders lists the providers attached to a sandbox.
 func (s *SDK) ListProviders(ctx context.Context, sandbox string) ([]string, error) {
 	return observed("ListProviders", func() ([]string, error) {
-		list, err := s.clientSnapshot().Sandboxes().ListAllProviders(ctx, Workspace, sandbox)
+		list, err := s.clientSnapshot().Sandboxes().ListAllProviders(ctx, s.workspace, sandbox)
 		if err != nil {
 			return nil, s.fail(err)
 		}
@@ -208,7 +232,7 @@ func (s *SDK) ListProviders(ctx context.Context, sandbox string) ([]string, erro
 // ListServices lists exposed services for a sandbox.
 func (s *SDK) ListServices(ctx context.Context, sandbox string) ([]Service, error) {
 	return observed("ListServices", func() ([]Service, error) {
-		list, err := s.clientSnapshot().Services().ListAll(ctx, Workspace, sandbox)
+		list, err := s.clientSnapshot().Services().ListAll(ctx, s.workspace, sandbox)
 		if err != nil {
 			return nil, s.fail(err)
 		}
@@ -231,7 +255,7 @@ func (s *SDK) ListServices(ctx context.Context, sandbox string) ([]Service, erro
 // PolicyStatus reads the loaded policy revision.
 func (s *SDK) PolicyStatus(ctx context.Context, sandbox string) (PolicyStatus, error) {
 	return observed("PolicyStatus", func() (PolicyStatus, error) {
-		st, err := s.clientSnapshot().Policy().GetStatus(ctx, Workspace, sandbox)
+		st, err := s.clientSnapshot().Policy().GetStatus(ctx, s.workspace, sandbox)
 		if err != nil {
 			return PolicyStatus{}, s.fail(err)
 		}

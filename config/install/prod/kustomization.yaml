@@ -1,0 +1,36 @@
+# prod installation: one namespace, one operator, one gateway binding.
+#
+# The namespace here overrides the one in ../../overlays/write-mode and in the
+# bootstrap manifests, so every namespaced object lands in joczbox-prod.
+#
+#   bin/kustomize build --load-restrictor LoadRestrictionsNone config/install/prod | oc apply -f -
+#
+# The CRD is cluster-scoped and installed once with `make install` or by
+# hack/apply-release.sh; it is genuinely shared by every installation.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: joczbox-prod
+
+resources:
+  # The operator: manager and its namespaced Role/RoleBinding. The verify
+  # CronJob is not part of an installation (it is a development drift check).
+  - ../../default
+  # The project-namespace objects the operator reads: the sandbox policy, the
+  # publish-sandbox policy, and the service accounts the seed/publish Jobs use.
+  - ../../bootstrap
+
+patches:
+  # The write-mode arguments: writes enabled, gateway listener, publish path and
+  # the inference allowlist. The image digests are pinned afterwards by
+  # hack/apply-release.sh, which is the single place an installation's software
+  # is described.
+  - path: ../../overlays/write-mode/manager-write-args.yaml
+  # Appended after the args patch, which replaces the array: the JSON6902 add
+  # would otherwise be discarded.
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: joczbox-operator-controller-manager
+    path: patch-workspace-scope.yaml

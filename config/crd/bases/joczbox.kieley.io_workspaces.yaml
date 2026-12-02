@@ -585,6 +585,11 @@ spec:
                 description: ObservedGeneration is the generation reflected by Phase.
                 format: int64
                 type: integer
+              openshellWorkspace:
+                description: |-
+                  OpenShellWorkspace is the gateway scope this workspace lives in. Together
+                  with status.gateway.name it names the full location.
+                type: string
               phase:
                 description: WorkspacePhase is the derived operational phase.
                 enum:
