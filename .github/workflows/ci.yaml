@@ -13,6 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # crd-compat compares the schema with the previous release tag.
+          fetch-depth: 0
 
       - uses: actions/setup-go@v5
         with:
@@ -34,6 +37,15 @@ jobs:
 
       - name: Race detector
         run: make test-race
+
+      - name: CRD compatibility gate
+        run: bash hack/crd-compat.sh
+
+      - name: Release and gate self-tests
+        run: |
+          bash hack/crd-compat-test.sh
+          bash hack/bootstrap-providers-test.sh
+          bash releases/test/apply-release-test.sh
 
       - name: Golden script semantics
         run: bash hack/check-golden-scripts.sh

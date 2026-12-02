@@ -34,6 +34,9 @@ const (
 	// ConditionSeeded reports whether the declared repositories, layout and
 	// context are present at the declared revisions.
 	ConditionSeeded = "Seeded"
+	// ConditionInference reports the effective inference class and whether it
+	// was declared or inferred as the privacy-preserving default.
+	ConditionInference = "Inference"
 	// ConditionPublished reports the outcome of the latest publish request.
 	ConditionPublished = "Published"
 	// ConditionTaskRunning reports an attempt in flight.
@@ -78,6 +81,14 @@ const (
 	// ReasonTaskRetryRefused means a retry was asked for after the last
 	// attempt; the phase stays terminal.
 	ReasonTaskRetryRefused = "RetryRefused"
+	// Inference reasons, reported on Valid and on the Inference condition.
+	ReasonInferenceForbidden = "InferenceForbidden"
+	ReasonInferenceImmutable = "InferenceImmutable"
+	ReasonProviderNotAllowed = "ProviderNotAllowed"
+	ReasonSandboxNameTooLong = "SandboxNameTooLong"
+	// ReasonProviderMissing means the class's provider is not defined in the
+	// workspace scope; an admin must run the bootstrap.
+	ReasonProviderMissing = "ProviderMissing"
 	// ReasonTaskInvalidResult means the supervisor's result document was
 	// unreadable or did not match the contract; retrying cannot fix it.
 	ReasonTaskInvalidResult  = "InvalidResult"
@@ -295,6 +306,18 @@ type TaskSpec struct {
 	TimeoutSeconds int32 `json:"timeoutSeconds,omitempty"`
 }
 
+// InferenceClass selects the provider and the model a sandbox may use. Only two
+// inference providers are supported: local-llm and remote-rh-enmaas.
+// +kubebuilder:validation:Enum=local;remote
+type InferenceClass string
+
+const (
+	// InferenceLocal keeps every request on the installation's lab host.
+	InferenceLocal InferenceClass = "local"
+	// InferenceRemote reaches the hosted inference provider.
+	InferenceRemote InferenceClass = "remote"
+)
+
 // WorkspaceSpec is the declared organization workspace.
 type WorkspaceSpec struct {
 	// Mode selects the workspace purpose and the behaviour that comes with it.
@@ -311,6 +334,13 @@ type WorkspaceSpec struct {
 	// Task is reserved for mode: task.
 	// +optional
 	Task TaskSpec `json:"task,omitempty"`
+
+	// Inference declares which provider and model this workspace may use.
+	// Absent means local: the privacy-preserving default, reported as the
+	// effective class in status. Immutable while a sandbox exists.
+	// +optional
+	// +kubebuilder:validation:Enum=local;remote
+	Inference InferenceClass `json:"inference,omitempty"`
 
 	// Org is the full organization path, e.g. github.com/joczbox. Its last
 	// segment SHOULD equal metadata.name.
@@ -528,6 +558,15 @@ type WorkspaceStatus struct {
 
 	// +optional
 	PolicyVersion uint32 `json:"policyVersion,omitempty"`
+
+	// Inference is the effective class the sandbox carries: the declared one, or
+	// local when the workspace declares none.
+	// +optional
+	Inference string `json:"inference,omitempty"`
+
+	// Providers lists the providers the sandbox actually carries, sorted.
+	// +optional
+	Providers []string `json:"providers,omitempty"`
 
 	// ImageDigest is the image reference resolved and used at create. It is
 	// empty for an adopted sandbox, whose image the operator did not choose.

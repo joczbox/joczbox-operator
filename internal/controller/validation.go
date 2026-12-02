@@ -27,6 +27,9 @@ import (
 // maxDNSLabel is the maximum length of a DNS label (RFC 1123).
 const maxDNSLabel = 63
 
+// maxSandboxName is the gateway's sandbox-name limit.
+const maxSandboxName = 19
+
 // Bounds for the seed declaration and the publish request. They mirror the CRD
 // markers so a create or publish never carries a value the gateway or git would
 // reject.
@@ -62,6 +65,16 @@ func ResolveSandboxName(ws *joczboxv1alpha1.Workspace) string {
 func ValidateSpec(ws *joczboxv1alpha1.Workspace) error {
 	if err := validateMode(ws); err != nil {
 		return err
+	}
+
+	// The gateway caps a sandbox name at 19 characters. The name is the workspace
+	// name (or the pinned one), so a long workspace would reach the gateway and
+	// fail there — or, worse, two environments could converge on one sandbox.
+	// Truncating is not an option: it would make the name ambiguous.
+	if name := ResolveSandboxName(ws); len(name) > maxSandboxName {
+		return NewValidationError(joczboxv1alpha1.ReasonSandboxNameTooLong,
+			"resolved sandbox name %q is %d characters; the gateway limit is %d",
+			name, len(name), maxSandboxName)
 	}
 
 	if strings.TrimSpace(ws.Spec.Org) == "" {

@@ -52,6 +52,8 @@ type createHarness struct {
 	routes    *fakeRouteApplier
 	sandboxes map[string]gateway.Sandbox
 	services  map[string]gateway.Service
+	// attached is the provider set each sandbox carries, for ListProviders.
+	attached map[string][]string
 }
 
 func newCreateHarness() *createHarness {
@@ -61,6 +63,7 @@ func newCreateHarness() *createHarness {
 		routes:    &fakeRouteApplier{},
 		sandboxes: map[string]gateway.Sandbox{},
 		services:  map[string]gateway.Service{},
+		attached:  map[string][]string{},
 	}
 	harness.gw.GetSandboxFn = func(_ context.Context, name string) (gateway.Sandbox, error) {
 		if sandbox, ok := harness.sandboxes[name]; ok {
@@ -71,7 +74,14 @@ func newCreateHarness() *createHarness {
 	harness.writer.CreateFn = func(_ context.Context, name string, spec gateway.CreateSpec) (gateway.Sandbox, error) {
 		sandbox := gateway.Sandbox{Name: name, Phase: "Provisioning", Labels: spec.Labels}
 		harness.sandboxes[name] = sandbox
+		harness.attached[name] = append([]string(nil), spec.Providers...)
 		return sandbox, nil
+	}
+	harness.gw.ListProvidersFn = func(_ context.Context, name string) ([]string, error) {
+		merged := append([]string(nil), harness.attached[name]...)
+		merged = append(merged, harness.writer.AttachedProviders[name]...)
+		sort.Strings(merged)
+		return merged, nil
 	}
 	harness.gw.ListServicesFn = func(context.Context, string) ([]gateway.Service, error) {
 		out := make([]gateway.Service, 0, len(harness.services))
@@ -193,10 +203,10 @@ var _ = Describe("Sandbox creation (US1)", func() {
 		Expect(binding.Subjects[0].Name).To(Equal("openshell-gateway-sandbox"))
 	})
 
-	It("attaches the configured providers at create", func() {
+	It("attaches the class provider and the configured extras at create", func() {
 		harness := newCreateHarness()
 		reconciler := harness.reconciler()
-		reconciler.DefaultProviders = []string{"enmaas"}
+		reconciler.DefaultProviders = []string{"package-registries"}
 		workspace := createWorkspace("with-providers", func(workspace *joczboxv1alpha1.Workspace) {
 			creating()(workspace)
 			workspace.Spec.Providers = []string{"github-ro"}
@@ -206,8 +216,8 @@ var _ = Describe("Sandbox creation (US1)", func() {
 
 		created, _ := harness.writer.Snapshot()
 		Expect(created).To(HaveLen(1))
-		Expect(created[0].Spec.Providers).To(Equal([]string{"enmaas", "github-ro"}),
-			"the deployment provider and the workspace provider are both attached")
+		Expect(created[0].Spec.Providers).To(Equal([]string{"github-ro", ProviderLocalLLM, "package-registries"}),
+			"the class provider, the deployment extra and the workspace provider are all attached")
 	})
 
 	It("adopts a pinned sandbox without creating anything", func() {
@@ -236,14 +246,14 @@ var _ = Describe("Sandbox creation (US1)", func() {
 			},
 		}
 		reconciler := harness.reconciler()
-		reconciler.DefaultProviders = []string{"enmaas"}
 		workspace := createWorkspace("late-provider", adopting(adoptedSandbox))
 
 		reconcileOnce(reconciler, workspace)
 
 		Expect(harness.writer.Attached).To(HaveLen(1), "the adopted sandbox had no provider")
 		Expect(harness.writer.Attached[0].Sandbox).To(Equal(adoptedSandbox))
-		Expect(harness.writer.Attached[0].Provider).To(Equal("enmaas"))
+		Expect(harness.writer.Attached[0].Provider).To(Equal(ProviderLocalLLM),
+			"an unclassified workspace is local")
 		got := fetchWorkspace(workspace)
 		expectCondition(got, joczboxv1alpha1.ConditionReady, metav1.ConditionTrue, joczboxv1alpha1.ReasonReconciled)
 	})

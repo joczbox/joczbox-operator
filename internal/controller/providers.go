@@ -56,9 +56,34 @@ func ResolveProviders(defaults, declared []string) []string {
 	return merged
 }
 
-// desiredProviders is the provider set the workspace's sandbox must carry.
+// inferencePolicy is the installation's inference rules, with the built-in pair
+// as the allowlist when none is configured.
+func (r *WorkspaceReconciler) inferencePolicy() InferencePolicy {
+	allowed := r.AllowedInferenceProviders
+	if len(allowed) == 0 {
+		allowed = []string{ProviderLocalLLM, ProviderRemoteEnmaas}
+	}
+	return InferencePolicy{Allowed: allowed, Required: r.RequireInference}
+}
+
+// desiredProviders is the provider set the workspace's sandbox must carry: the
+// provider for its effective class, plus every non-inference provider the
+// deployment or the spec adds. An inference provider named in either list is
+// ignored here — the class owns it, and validation refuses such a spec — so a
+// workspace can never end up with both.
 func (r *WorkspaceReconciler) desiredProviders(workspace *joczboxv1alpha1.Workspace) []string {
-	return ResolveProviders(r.DefaultProviders, workspace.Spec.Providers)
+	extra := make([]string, 0, len(r.DefaultProviders)+len(workspace.Spec.Providers))
+	for _, name := range r.DefaultProviders {
+		if !IsInferenceProvider(name) {
+			extra = append(extra, name)
+		}
+	}
+	for _, name := range workspace.Spec.Providers {
+		if !IsInferenceProvider(name) {
+			extra = append(extra, name)
+		}
+	}
+	return ResolveProviders(extra, []string{ProviderFor(Effective(workspace))})
 }
 
 // reconcileProviders attaches every desired provider the sandbox does not have
@@ -70,6 +95,16 @@ func (r *WorkspaceReconciler) reconcileProviders(ctx context.Context, workspace 
 	desired := r.desiredProviders(workspace)
 	if len(desired) == 0 || sandbox.Phase != sandboxPhaseReady {
 		return ctrl.Result{}, true
+	}
+	if err := r.requireInferenceProvider(ctx, workspace); err != nil {
+		reason := joczboxv1alpha1.ReasonProviderAttachFailed
+		if conditionErr, ok := AsConditionError(err); ok {
+			reason = conditionErr.ConditionReason()
+		}
+		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionReady,
+			metav1.ConditionFalse, reason, err.Error(), generation)
+		workspace.Status.Phase = joczboxv1alpha1.WorkspacePhaseDegraded
+		return ctrl.Result{RequeueAfter: r.resync()}, false
 	}
 	// Providers are attached through the write path. A read-only deployment
 	// reports what it observes and writes nothing; there is no gap to report

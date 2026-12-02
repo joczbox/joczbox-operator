@@ -287,8 +287,40 @@ request, so a human decides whether to close it first.
 
 The agent runs on the hosted provider the image configures
 (`HOSTED_LLM_BASE_URL`, key `ENMAAS_API_KEY`); the runner selects the model with
-`--model`, default `hosted/rits/zai-org/glm-5-3`. The lab endpoint is shared and
+`--model`, default `hosted/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017`. The lab endpoint is shared and
 is not used for unattended runs.
+
+### Inference classes
+
+Every workspace runs on one of two inference classes. `spec.inference` selects it;
+**an absent class means `local`**, the privacy-preserving default, because local
+inference cannot leak work off the installation's lab host.
+
+| Class | Provider | Model | Egress |
+|---|---|---|---|
+| `local` (default) | `local-llm` | `lab/<OPENCODE_LLM_MODEL>` | the lab host on the model, image-model and embedding ports |
+| `remote` | `remote-rh-enmaas` | `hosted/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017` | the provider's endpoint over HTTPS, plus the lab embedding port (dewey runs locally in every class) |
+
+The operator passes the class to the sandbox as `JOCZBOX_INFERENCE`, so the image
+selects the matching model; `TASK_MODEL` still overrides it for a one-off.
+
+Egress follows the class: the base sandbox policy no longer grants the lab host
+at all, so a `remote` sandbox has no route to the lab model or image-model ports
+— only to its provider and the embedding port.
+
+The installation bounds the choice with `--allowed-inference-providers`
+(default `local-llm,remote-rh-enmaas`) and may lock one class with
+`--require-inference=local|remote`. The class is immutable while a sandbox
+exists — provider attachment is fixed at create, so changing class means a new
+sandbox. `status.inference` reports the effective class (with
+`InferenceImplicit` when it was assumed) and `status.providers` lists what the
+sandbox actually carries. `spec.providers` may not name an inference provider:
+the class owns it, and naming one would attach both.
+
+Both providers must exist in every OpenShell workspace scope the operator uses.
+Creating one needs the workspace `admin` role, which the operator deliberately
+does not have, so bootstrap is an admin step (`hack/bootstrap-providers.sh`,
+credential in `joczbox-bootstrap/joczbox-enmaas`).
 
 ### Pairing link (OpenCode web login)
 

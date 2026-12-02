@@ -90,6 +90,13 @@ type Gateway interface {
 	Status(ctx context.Context) (Status, error)
 	GetSandbox(ctx context.Context, name string) (Sandbox, error)
 	ListSandboxes(ctx context.Context) ([]Sandbox, error)
+	// ProviderExists reports whether a provider is defined in the workspace
+	// scope. The operator attaches by name, so a missing definition is an
+	// installation gap it can only report, not fix (creating one needs admin).
+	ProviderExists(ctx context.Context, name string) (bool, error)
+	// ListProviders lists the providers attached to a sandbox, sorted by name.
+	ListProviders(ctx context.Context, sandbox string) ([]string, error)
+	// ListServices lists exposed services for a sandbox.
 	ListServices(ctx context.Context, sandbox string) ([]Service, error)
 	PolicyStatus(ctx context.Context, sandbox string) (PolicyStatus, error)
 }

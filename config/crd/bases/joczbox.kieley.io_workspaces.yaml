@@ -108,6 +108,15 @@ spec:
                   stream:
                     type: string
                 type: object
+              inference:
+                description: |-
+                  Inference declares which provider and model this workspace may use.
+                  Absent means local: the privacy-preserving default, reported as the
+                  effective class in status. Immutable while a sandbox exists.
+                enum:
+                - local
+                - remote
+                type: string
               mode:
                 default: interactive
                 description: Mode selects the workspace purpose and the behaviour
@@ -311,6 +320,15 @@ spec:
                       stream:
                         type: string
                     type: object
+                  inference:
+                    description: |-
+                      Inference declares which provider and model this workspace may use.
+                      Absent means local: the privacy-preserving default, reported as the
+                      effective class in status. Immutable while a sandbox exists.
+                    enum:
+                    - local
+                    - remote
+                    type: string
                   mode:
                     default: interactive
                     description: Mode selects the workspace purpose and the behaviour
@@ -558,6 +576,11 @@ spec:
                   ImageDigest is the image reference resolved and used at create. It is
                   empty for an adopted sandbox, whose image the operator did not choose.
                 type: string
+              inference:
+                description: |-
+                  Inference is the effective class the sandbox carries: the declared one, or
+                  local when the workspace declares none.
+                type: string
               observedGeneration:
                 description: ObservedGeneration is the generation reflected by Phase.
                 format: int64
@@ -573,6 +596,12 @@ spec:
               policyVersion:
                 format: int32
                 type: integer
+              providers:
+                description: Providers lists the providers the sandbox actually carries,
+                  sorted.
+                items:
+                  type: string
+                type: array
               publish:
                 description: Publish is the observed state of the latest publish request.
                 properties:

@@ -1,0 +1,43 @@
+# Remote inference profile for joczbox workspaces.
+#
+# The repository copy carries a placeholder endpoint. A site build imports the
+# real one from the untracked overlay (config/site/), so no address enters git.
+#
+# The credential is read from the bootstrap Secret, never from a command line:
+#   openshell profile import --file <site copy>
+#   ENMAAS_API_KEY=$(...secret...) \
+#     openshell provider create --name remote-rh-enmaas \
+#       --type joczbox-remote-rh-enmaas --credential ENMAAS_API_KEY
+id: joczbox-remote-rh-enmaas
+display_name: Remote inference (RH EnMaaS)
+description: Hosted OpenAI-compatible inference through the Red Hat EnMaaS endpoint
+category: Inference
+inference_capable: true
+credentials:
+  - name: api_key
+    description: Hosted inference API key
+    env_vars:
+      - ENMAAS_API_KEY
+    required: true
+    secret: true
+    stable_placeholder: true
+    auth_style: bearer
+    header_name: authorization
+endpoints:
+  - host: remote.example.com
+    port: 443
+    protocol: rest
+    access: read-only
+    enforcement: enforce
+  # Embeddings (dewey) stay on the installation's lab host in every class, so a
+  # remote sandbox reaches that host on the embedding port and no other.
+  - host: lab.example.com
+    port: 11434
+    protocol: rest
+    access: read-only
+    enforcement: enforce
+binaries:
+  - "**/opencode"
+  - "**/node"
+  - "**/curl"
+  - "**/dewey"

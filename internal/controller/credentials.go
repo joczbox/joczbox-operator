@@ -32,6 +32,8 @@ import (
 )
 
 const (
+	// keyInference tells the image which provider block to use.
+	keyInference = "JOCZBOX_INFERENCE"
 	// DefaultRuntimeSecret / DefaultPolicyProfile are the names used when the
 	// spec does not override them.
 	DefaultRuntimeSecret = "joczbox-runtime"
@@ -118,7 +120,13 @@ func (r *WorkspaceReconciler) buildEnvironment(ctx context.Context, workspace *j
 	if err != nil {
 		return nil, err
 	}
-	environment := map[string]string{keyServerPassword: password}
+	environment := map[string]string{
+		keyServerPassword: password,
+		// The image selects the provider block, and therefore the model, from
+		// this value. It is always present so a sandbox never falls back to a
+		// model it cannot reach.
+		keyInference: ModelClass(Effective(workspace)),
+	}
 	if pairURL != "" {
 		environment[keyPairURL] = pairURL
 	}

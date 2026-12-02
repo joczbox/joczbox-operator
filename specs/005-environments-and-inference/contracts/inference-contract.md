@@ -64,7 +64,7 @@ The image maps it:
 | Class | Default model | Notes |
 |---|---|---|
 | `local` | `lab/$OPENCODE_LLM_MODEL` | the pre-existing default |
-| `remote` | `hosted/rits/zai-org/glm-5-3` | overridable with `TASK_MODEL` for a task run |
+| `remote` | `hosted/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017` | overridable with `TASK_MODEL` for a task run |
 
 The task runner MUST derive its `--model` from `JOCZBOX_INFERENCE` and MUST NOT
 emit a `hosted/…` model when the class is `local`. A contract test asserts both.
@@ -87,7 +87,8 @@ before a workspace declares a class.
 | credential from a Secret | `hack/bootstrap-providers.sh` reads `joczbox-bootstrap/joczbox-enmaas` as the admin; the operator has no access path to that namespace |
 | no silent fallback | the script uses the Secret by default and `--from-env` only when asked; it never prints the value |
 | operator is read-only | `Providers().Get` reports `ProviderMissing`; creating one needs the credential, which the operator does not hold |
-| egress is separate | a created provider without its policy egress fails at the first model call |
+| egress is provider-supplied | the base policy grants no lab access; the local profile grants the model, image-model and embedding ports, the remote profile the hosted endpoint and the embedding port |
+| a created provider without egress | fails at the first model call, which the installation checklist covers |
 
 ## 4. Release manifest
 

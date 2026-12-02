@@ -1,0 +1,34 @@
+# Local inference profile for joczbox workspaces.
+#
+# The repository copy carries a placeholder endpoint. A site build imports the
+# real one from the untracked overlay (config/site/), so no address enters git —
+# see README.md in this directory.
+#
+# Import and create the provider once per OpenShell workspace scope:
+#   openshell profile import --file <site copy>
+#   openshell provider create --name local-llm --type joczbox-local-llm
+id: joczbox-local-llm
+display_name: Joczbox local inference
+description: Local OpenAI-compatible inference on the installation's lab host
+category: Inference
+inference_capable: true
+endpoints:
+  - host: lab.example.com
+    port: 8080
+    protocol: rest
+    access: read-only
+    enforcement: enforce
+  - host: lab.example.com
+    port: 8090
+    protocol: rest
+    access: read-only
+    enforcement: enforce
+  - host: lab.example.com
+    port: 11434
+    protocol: rest
+    access: read-only
+    enforcement: enforce
+binaries:
+  - "**/opencode"
+  - "**/node"
+  - "**/dewey"   # embeddings on port 11434 run locally in every class

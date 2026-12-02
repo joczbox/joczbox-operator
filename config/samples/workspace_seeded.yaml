@@ -32,8 +32,9 @@ spec:
         - internal/handler
   exposure:
     mode: none
+  # Inference is selected by the class, not by a provider name:
+  inference: remote
   providers:
-    - enmaas
     - github-ro
   secrets:
     runtime: acme-runtime

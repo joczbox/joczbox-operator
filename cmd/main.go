@@ -117,6 +117,11 @@ func main() {
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 
+	if v := writes.RequireInference; v != "" && v != string(joczboxv1alpha1.InferenceLocal) && v != string(joczboxv1alpha1.InferenceRemote) {
+		setupLog.Error(nil, "invalid --require-inference; use local, remote, or leave empty", "value", v)
+		os.Exit(1)
+	}
+
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
 	// if the enable-http2 flag is false (the default), http/2 should be disabled
@@ -227,6 +232,8 @@ func main() {
 	reconciler.GatewayListener = writes.Listener
 	reconciler.DefaultImage = writes.DefaultImage
 	reconciler.DefaultProviders = append([]string(nil), writes.Providers...)
+	reconciler.AllowedInferenceProviders = append([]string(nil), writes.AllowedInferenceProviders...)
+	reconciler.RequireInference = joczboxv1alpha1.InferenceClass(writes.RequireInference)
 	reconciler.JobImage = writes.JobImage
 	reconciler.PublishProvider = writes.PublishProvider
 	if writes.PublishPolicyProfile != "" {
@@ -322,8 +329,15 @@ type writeFlags struct {
 	// DefaultImage is used when a spec declares neither a digest nor a stream.
 	DefaultImage string
 	// Providers are the gateway credential providers attached to every sandbox
-	// in addition to the workspace's own.
+	// in addition to the workspace's own. An inference provider named here is
+	// ignored: the workspace's inference class selects it.
 	Providers stringList
+	// AllowedInferenceProviders bounds which inference providers a workspace may
+	// use.
+	AllowedInferenceProviders stringList
+	// RequireInference locks the installation to local or remote (empty permits
+	// both).
+	RequireInference string
 	// JobImage is the seed/publish toolchain image (pinned by digest).
 	JobImage string
 	// PublishProvider enables the stage-3 provider sandbox for the push step.
@@ -353,7 +367,12 @@ func bindWriteFlags(fs *flag.FlagSet, writes *writeFlags) {
 		"Image for the publish sandbox; empty uses --job-image.")
 	writes.Providers = newStringList(os.Getenv("JOCZBOX_PROVIDERS"))
 	fs.Var(&writes.Providers, "provider",
-		"Gateway credential provider attached to every sandbox, in addition to spec.providers (repeatable; JOCZBOX_PROVIDERS is comma-separated).")
+		"Gateway credential provider attached to every sandbox, in addition to spec.providers (repeatable; JOCZBOX_PROVIDERS is comma-separated). An inference provider named here is ignored: spec.inference selects it.")
+	writes.AllowedInferenceProviders = newStringList(os.Getenv("JOCZBOX_ALLOWED_INFERENCE_PROVIDERS"))
+	fs.Var(&writes.AllowedInferenceProviders, "allowed-inference-providers",
+		"Inference providers a workspace may use (comma-separated; default "+controller.DefaultAllowedInferenceProviders+").")
+	fs.StringVar(&writes.RequireInference, "require-inference", os.Getenv("JOCZBOX_REQUIRE_INFERENCE"),
+		"Lock the installation to one inference class: local or remote (empty permits both).")
 }
 
 // stringList is a repeatable, comma-tolerant flag value. Each --provider adds
@@ -375,7 +394,20 @@ func (l *stringList) String() string { return strings.Join(*l, ",") }
 
 func (l *stringList) Set(value string) error {
 	for _, item := range strings.Split(value, ",") {
-		if trimmed := strings.TrimSpace(item); trimmed != "" {
+		trimmed := strings.TrimSpace(item)
+		if trimmed == "" {
+			continue
+		}
+		// An environment default and a flag may name the same value; a
+		// duplicate would otherwise reach the create request twice.
+		seen := false
+		for _, existing := range *l {
+			if existing == trimmed {
+				seen = true
+				break
+			}
+		}
+		if !seen {
 			*l = append(*l, trimmed)
 		}
 	}

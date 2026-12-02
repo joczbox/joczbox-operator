@@ -1,5 +1,77 @@
 # Changelog: joczbox-operator
 
+## 0.2.0-rc.0 — 2026-12-02
+
+Adds per-workspace inference classes, a documented two-installation split, and
+the release mechanics that make a production-ish installation reproducible.
+
+### Added
+
+- **Inference classes**: `spec.inference: local | remote`. An absent class means
+  **local**, the privacy-preserving default; `status.inference` reports the
+  effective class, `status.providers` lists what the sandbox actually carries, and
+  an `Inference` condition says whether the class was declared
+  (`InferenceExplicit`) or assumed (`InferenceImplicit`).
+- `--allowed-inference-providers` (default `local-llm,remote-rh-enmaas`, which
+  constrains inference providers only) and `--require-inference` to lock an
+  installation to one class. The lock compares the effective class.
+- Read-only provider access on the gateway interface: `ProviderExists` and
+  `ListProviders`. A class whose provider is missing reports
+  `Ready=False/ProviderMissing` naming the bootstrap, before a sandbox exists.
+- **Release mechanics**: `releases/<version>.yaml` pins the digest tuple an
+  installation runs; `hack/apply-release.sh` applies CRD → operator → publish
+  image idempotently; `config/install/{dev,prod}` document the two installations.
+- **CRD compatibility gate** (`hack/crd-compat.sh`) comparing against the previous
+  release tag: a removed property, a type change, a new required property or a
+  new nested default fails.
+- **Provider bootstrap** (`hack/bootstrap-providers.sh`) with content-aware
+  profile refresh, provider-type replacement and a hermetic self-test. The remote
+  credential is read from `joczbox-bootstrap/joczbox-enmaas`, outside the
+  operator's namespace.
+
+### Changed
+
+- **Egress is provider-supplied.** The base sandbox policy no longer grants the
+  lab host; `joczbox-local-llm` grants the model, image-model and embedding ports,
+  and `joczbox-remote-rh-enmaas` the hosted endpoint plus the embedding port. A
+  remote-class sandbox therefore has no route to the lab model.
+- `spec.providers` may not name an inference provider: the class owns it.
+- The inference class is immutable while a sandbox exists; changing it needs a
+  new sandbox, and the message says so.
+- A resolved sandbox name over the gateway's 19-character limit is rejected
+  (`SandboxNameTooLong`) instead of failing at create.
+- The write-mode overlay no longer sets a deployment-wide inference provider.
+- Coverage floors re-based for the new SDK-only read (`internal/gateway` 44).
+
+### Compatibility
+
+| Component | Version |
+|---|---|
+| Go / controller-runtime / k8s.io | 1.26 / v0.25.0 / v0.37.0 |
+| `github.com/ai-openshell/sdk-go` | **v0.1.7** (pinned) |
+| CRD | `v1alpha1`, additive against `v0.1.0-rc.0` (gate-verified) |
+| Contracts | `joczbox.task/v1`, `joczbox.task-result/v1`, `joczbox.publish/v1`, `joczbox.seed/v1` |
+
+Verified with operator `sha256:959a53be…`, sandbox image `sha256:f0335f54…` and
+publish image `sha256:438fd96d…` (see `releases/0.2.0-rc.0.yaml`).
+
+### Verification
+
+```sh
+make test && make test-race && make lint && bash hack/coverage.sh
+bash hack/crd-compat.sh
+bash hack/bootstrap-providers-test.sh
+bash releases/test/apply-release-test.sh
+```
+
+Live evidence for this candidate: a `local` and a `remote` task workspace each
+attached exactly its class provider, carried `JOCZBOX_INFERENCE` matching the
+class, and reached `Failed(MissingChange)` for a change absent from the checkout.
+From inside those sandboxes the lab model endpoint answered 200 for `local` and
+was unreachable for `remote`, and the hosted endpoint answered 401 for `remote`
+(the placeholder is refused without gateway substitution) and was unreachable for
+`local`.
+
 ## 0.1.0-rc.0 — 2026-12-02
 
 First release candidate: a namespaced operator that turns a `Workspace` into an

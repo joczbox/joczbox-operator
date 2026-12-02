@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 
@@ -167,6 +168,39 @@ func (s *SDK) ListSandboxes(ctx context.Context) ([]Sandbox, error) {
 			}
 			out = append(out, toSandbox(sb))
 		}
+		return out, nil
+	})
+}
+
+// ProviderExists reports whether a provider is defined in the scope.
+func (s *SDK) ProviderExists(ctx context.Context, name string) (bool, error) {
+	return observed("ProviderExists", func() (bool, error) {
+		_, err := s.clientSnapshot().Providers().Get(ctx, Workspace, name)
+		if err == nil {
+			return true, nil
+		}
+		if mapped := s.fail(err); errors.Is(mapped, ErrNotFound) {
+			return false, nil
+		}
+		return false, s.fail(err)
+	})
+}
+
+// ListProviders lists the providers attached to a sandbox.
+func (s *SDK) ListProviders(ctx context.Context, sandbox string) ([]string, error) {
+	return observed("ListProviders", func() ([]string, error) {
+		list, err := s.clientSnapshot().Sandboxes().ListAllProviders(ctx, Workspace, sandbox)
+		if err != nil {
+			return nil, s.fail(err)
+		}
+		out := make([]string, 0, len(list))
+		for _, provider := range list {
+			if provider == nil {
+				continue
+			}
+			out = append(out, provider.Name)
+		}
+		sort.Strings(out)
 		return out, nil
 	})
 }
