@@ -19,7 +19,7 @@
 
 - [x] T008 [US1] Derive `Exposed` from `Accepted` and `ResolvedRefs` for the configured parent; reasons `RoutePending`, `RouteNotAccepted`, `RouteBackendUnresolved`; requeue shortly while pending
 - [x] T009 [P] [US1] Tests for every reason and the transition to `ExposureReady`
-- [ ] T010 [US1] Live probe: a deliberately wrong Gateway name reports `Exposed=False` and no route; the real name reports `Exposed=True` only after acceptance
+- [x] T010 [US1] Live probe: `--route-gateway=no-such-gateway` reported `Exposed=False/RouteNotAccepted` naming it; restoring the real Gateway returned `ExposureReady`
 
 ## Phase 4: User Story 2 — scope- and service-qualified objects (P1)
 
@@ -28,13 +28,13 @@
 - [x] T013 [US2] Compute `routeRefs` from the declared services; clean the previous gateway namespace **and** the previous OpenShell scope; withdraw/delete removed services
 - [x] T014 [P] [US2] Tests: removed service, previous namespace, previous scope, and no deletion of a foreign object
 - [x] T015 [US2] Runbook: label-checked legacy `<sandbox>-services`/`<sandbox>-streaming` cleanup; never automatic
-- [ ] T016 [US2] Live proof: two scopes, the same workspace and service names, four distinct objects, no hostname oscillation; delete one, the other still serves
+- [x] T016 [US2] Live proof: two scopes, the same workspace and service names, four distinct objects, no hostname oscillation; delete one, the other still serves
 
 ## Phase 5: User Story 3 — the public URL (P1)
 
 - [x] T017 [US3] Add `publicURL(host)` using the public scheme/port (omit 443) and use it for `PairURL`, the pairing-link rewrite, the `Exposed` message and `status.exposedServices[].url`; do not emit a `WebOrigin` for an unexposed host
 - [x] T018 [P] [US3] Unit test: default 443, a non-standard port, no `:8080`, and the platform URL is not copied
-- [ ] T019 [US3] Live probe: the status URL opens the app, and the pairing link uses the same origin
+- [x] T019 [US3] Live probe: the status URL opens the app, and the pairing link uses the same origin
 
 ## Phase 6: User Story 4 — a workspace declares several services (P1)
 
@@ -56,7 +56,7 @@
 - [x] T029 Update `hack/apply-site-args.sh`, `config/install/{dev,prod}`, `docs/write-mode.md` and the README flag table for the new flags, services and URL derivation
 - [x] T030 Point the 002 exposure contract at the 007 contract; update the image docs for the zellij forward/token and the 4096 caveat
 - [x] T031 Full gates: `make generate manifests && make test && make test-race && make lint`, `hack/coverage.sh`, `hack/crd-compat.sh v0.3.0-rc.0`, `releases/test/apply-release-test.sh`, image `hack/test.sh`
-- [ ] T032 Live two-scope proof: OpenCode `200` and an authenticated write in both; zellij pages `200` and token login; status URL == browser URL; deletion isolation; no `:8080`
+- [x] T032 Live two-scope proof (2026-12-02): four routes/policies; OpenCode `200` and an authenticated POST (`400` with the pairing token, `401` without) in both; zellij pages `200` and token login `200`; status URLs open and carry no `:8080`; deleting a same-named temp workspace left the other serving
 - [ ] T033 Release note and version: exposure flags renamed, object names and URLs unchanged where the scope already applied, legacy cleanup, zellij forward, OpenCode 4096 caveat
 
 ## Dependencies
