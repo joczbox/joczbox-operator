@@ -26,4 +26,5 @@
 # Build and test artifacts (kubebuilder scaffold plus local tooling)
 /bin/
 /cover.out
+cover-race.out
 /testbin/

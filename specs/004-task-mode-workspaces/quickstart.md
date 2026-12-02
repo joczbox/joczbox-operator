@@ -93,8 +93,8 @@ spec:
   exposure: { mode: none }
 YAML
 
-# 2. watch progress
-oc get jbws task-demo -n joczbox -w
+# 2. watch progress (prints one line per status change, exits when terminal)
+hack/task-watch.sh task-demo
 ```
 
 Expected sequence: `Pending` → `Running` → `Succeeded`, then
@@ -109,8 +109,8 @@ oc get jbws task-demo -n joczbox -o jsonpath='{.status.task.phase} {.status.task
 
 ```sh
 # force a failure, then retry
-oc annotate jbws task-demo -n joczbox joczbox.kieley.io/task-retry=1 --overwrite
-oc get jbws task-demo -n joczbox -o jsonpath='{.status.task.attempt} {.status.task.phase}{"\n"}'
+# requests a fresh token and waits for the attempt to move (or the refusal)
+hack/task-retry.sh task-demo
 ```
 
 Expected: attempt increments to 2 and the run repeats; after the third retry a

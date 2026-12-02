@@ -2,7 +2,6 @@ name: ci
 
 on:
   push:
-    branches: ["main", "001-*", "002-*"]
   pull_request:
 
 permissions:
@@ -32,6 +31,9 @@ jobs:
 
       - name: Coverage ratchet
         run: bash hack/coverage.sh
+
+      - name: Race detector
+        run: make test-race
 
       - name: Golden script semantics
         run: bash hack/check-golden-scripts.sh
