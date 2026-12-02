@@ -147,7 +147,18 @@ func publishRequestFor(workspace *joczboxv1alpha1.Workspace) (string, bool) {
 		return value, value != ""
 	case joczboxv1alpha1.WorkspaceModeTask:
 		status := workspace.Status.Task
-		if status == nil || status.Phase != joczboxv1alpha1.TaskPhaseSucceeded || status.Commit == "" {
+		if status == nil || status.Commit == "" {
+			return "", false
+		}
+		// A finished run publishes; a refusal is retryable, so the request is
+		// still derivable from the commit it produced.
+		switch status.Phase {
+		case joczboxv1alpha1.TaskPhaseSucceeded:
+		case joczboxv1alpha1.TaskPhaseFailed:
+			if status.Reason != joczboxv1alpha1.ReasonPublishRefused {
+				return "", false
+			}
+		default:
 			return "", false
 		}
 		return fmt.Sprintf("%s:%s", workspace.Spec.Task.Repo, task.BranchFor(workspace.Spec.Task.Change)), true
@@ -190,6 +201,44 @@ func (r *WorkspaceReconciler) applyPublishOutcome(workspace *joczboxv1alpha1.Wor
 		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionPublished,
 			metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishFailed, status.Message, generation)
 		observePublish("failed", publishElapsed(status))
+	}
+	applyTaskPublishOutcome(workspace, generation)
+}
+
+// applyTaskPublishOutcome reflects a publish outcome on a task workspace. A
+// refusal is the task's failure — the run is finished and its output cannot be
+// delivered — and the agent is never re-run for it. A later successful retry
+// restores Succeeded, because the work did land.
+func applyTaskPublishOutcome(workspace *joczboxv1alpha1.Workspace, generation int64) {
+	if effectiveMode(workspace) != joczboxv1alpha1.WorkspaceModeTask {
+		return
+	}
+	status := workspace.Status.Task
+	publishStatus := workspace.Status.Publish
+	if status == nil || publishStatus == nil {
+		return
+	}
+	switch publishStatus.Phase {
+	case publishPhaseRefused:
+		if status.Phase != joczboxv1alpha1.TaskPhaseSucceeded {
+			return
+		}
+		now := metav1.Now()
+		status.Phase = joczboxv1alpha1.TaskPhaseFailed
+		status.Reason = joczboxv1alpha1.ReasonPublishRefused
+		status.FinishedAt = &now
+		status.Message = task.Message(publishStatus.Message)
+		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionTaskFailed,
+			metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishRefused, status.Message, generation)
+	case publishPhaseSucceeded:
+		if status.Phase != joczboxv1alpha1.TaskPhaseFailed || status.Reason != joczboxv1alpha1.ReasonPublishRefused {
+			return
+		}
+		status.Phase = joczboxv1alpha1.TaskPhaseSucceeded
+		status.Reason = string(joczboxv1alpha1.TaskPhaseSucceeded)
+		status.Message = fmt.Sprintf("committed %s on %s", status.Commit, task.BranchFor(workspace.Spec.Task.Change))
+		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionTaskSucceeded,
+			metav1.ConditionTrue, string(joczboxv1alpha1.TaskPhaseSucceeded), status.Message, generation)
 	}
 }
 

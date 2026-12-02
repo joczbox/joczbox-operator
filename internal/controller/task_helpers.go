@@ -40,6 +40,33 @@ func taskDeadline(status *joczboxv1alpha1.TaskStatus, task joczboxv1alpha1.TaskS
 	return status.StartedAt.Add(effectiveTaskTimeout(task) + taskDeadlineSlack)
 }
 
+// taskPoll is how often a running task is observed. The controller's resync is
+// a full minute; a task needs its result sooner and its deadline honoured
+// without waiting for an unrelated event.
+const taskPoll = 15 * time.Second
+
+// taskRequeueDelay is how long the controller may sleep before it must look at
+// a running task again. Zero means no task is running.
+func taskRequeueDelay(workspace *joczboxv1alpha1.Workspace) time.Duration {
+	if effectiveMode(workspace) != joczboxv1alpha1.WorkspaceModeTask {
+		return 0
+	}
+	status := workspace.Status.Task
+	if status == nil || status.Phase != joczboxv1alpha1.TaskPhaseRunning || status.StartedAt == nil {
+		return 0
+	}
+	remaining := time.Until(taskDeadline(status, workspace.Spec.Task))
+	if remaining <= 0 {
+		// Overdue: the next pass records TimedOut, so do not wait for the
+		// resync to notice.
+		return time.Second
+	}
+	if remaining < taskPoll {
+		return remaining
+	}
+	return taskPoll
+}
+
 // taskTimedOut reports whether the attempt is past its deadline.
 func taskTimedOut(status *joczboxv1alpha1.TaskStatus, task joczboxv1alpha1.TaskSpec, now time.Time) bool {
 	deadline := taskDeadline(status, task)

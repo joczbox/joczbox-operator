@@ -138,7 +138,7 @@ func TestReconcileTaskOutcomes(t *testing.T) {
 			name:   "missing change",
 			result: task.Result{Schema: task.SchemaResult, Attempt: 1, ExitCode: 1, FailureKind: task.FailureMissingChange, FinishedAt: time.Now()},
 			phase:  joczboxv1alpha1.TaskPhaseFailed,
-			reason: joczboxv1alpha1.ReasonValidationFailed,
+			reason: joczboxv1alpha1.ReasonTaskMissingChange,
 		},
 		{
 			name:   "agent failure",
@@ -161,6 +161,11 @@ func TestReconcileTaskOutcomes(t *testing.T) {
 			}
 			if tc.reason != "" && workspace.Status.Task.Reason != tc.reason {
 				t.Fatalf("reason = %q, want %q", workspace.Status.Task.Reason, tc.reason)
+			}
+			// A terminal attempt must not leave TaskRunning=True behind.
+			condition := conditionOf(workspace, joczboxv1alpha1.ConditionTaskRunning)
+			if condition == nil || condition.Status != metav1.ConditionFalse {
+				t.Fatalf("TaskRunning = %+v, want False after a terminal phase", condition)
 			}
 		})
 	}
@@ -257,5 +262,124 @@ func TestPublishRequestFor(t *testing.T) {
 	got, ok := publishRequestFor(taskWorkspace)
 	if !ok || got != "repo-a:opsx/add-x" {
 		t.Fatalf("task request = %q/%v, want repo-a:opsx/add-x", got, ok)
+	}
+}
+
+// TestTaskRequeueDelay pins the observation cadence and the deadline hand-off.
+func TestTaskRequeueDelay(t *testing.T) {
+	if got := taskRequeueDelay(seedWorkspace()); got != 0 {
+		t.Fatalf("an interactive workspace waits %s, want 0", got)
+	}
+
+	justStarted := metav1.Now()
+	running := seededTaskWorkspace()
+	running.Status.Task = &joczboxv1alpha1.TaskStatus{
+		Phase: joczboxv1alpha1.TaskPhaseRunning, Attempt: 1, StartedAt: &justStarted,
+	}
+	if got := taskRequeueDelay(running); got != taskPoll {
+		t.Fatalf("a running task waits %s, want %s", got, taskPoll)
+	}
+
+	// Close to the deadline the wait shortens to the remaining budget.
+	near := seededTaskWorkspace()
+	near.Spec.Task.TimeoutSeconds = 60
+	started := metav1.NewTime(time.Now().Add(-(60*time.Second + taskDeadlineSlack - 5*time.Second)))
+	near.Status.Task = &joczboxv1alpha1.TaskStatus{
+		Phase: joczboxv1alpha1.TaskPhaseRunning, Attempt: 1, StartedAt: &started,
+	}
+	if got := taskRequeueDelay(near); got <= 0 || got > 5*time.Second {
+		t.Fatalf("near the deadline the wait is %s, want <= 5s", got)
+	}
+
+	overdue := seededTaskWorkspace()
+	late := metav1.NewTime(time.Now().Add(-4 * time.Hour))
+	overdue.Status.Task = &joczboxv1alpha1.TaskStatus{
+		Phase: joczboxv1alpha1.TaskPhaseRunning, Attempt: 1, StartedAt: &late,
+	}
+	if got := taskRequeueDelay(overdue); got != time.Second {
+		t.Fatalf("an overdue task waits %s, want 1s", got)
+	}
+
+	done := seededTaskWorkspace()
+	done.Status.Task = &joczboxv1alpha1.TaskStatus{Phase: joczboxv1alpha1.TaskPhaseSucceeded, Attempt: 1}
+	if got := taskRequeueDelay(done); got != 0 {
+		t.Fatalf("a terminal task waits %s, want 0", got)
+	}
+}
+
+// TestPublishRefusalFailsTask pins T030: a refused publish is the task's
+// failure, and no agent re-runs for it.
+func TestPublishRefusalFailsTask(t *testing.T) {
+	workspace := seededTaskWorkspace()
+	workspace.Spec.Task = joczboxv1alpha1.TaskSpec{Repo: "repo-a", Change: "add-x"}
+	workspace.Status.Task = &joczboxv1alpha1.TaskStatus{
+		Phase:  joczboxv1alpha1.TaskPhaseSucceeded,
+		Reason: string(joczboxv1alpha1.TaskPhaseSucceeded),
+		Commit: "0123456789abcdef0123456789abcdef01234567",
+	}
+	workspace.Status.Publish = &joczboxv1alpha1.PublishStatus{
+		Request: "repo-a:opsx/add-x", Phase: publishPhaseRefused,
+		Message: "changed path .uf/replicator/replicator.log is protected",
+	}
+
+	applyTaskPublishOutcome(workspace, 1)
+
+	if workspace.Status.Task.Phase != joczboxv1alpha1.TaskPhaseFailed {
+		t.Fatalf("phase = %q, want Failed", workspace.Status.Task.Phase)
+	}
+	if workspace.Status.Task.Reason != joczboxv1alpha1.ReasonPublishRefused {
+		t.Fatalf("reason = %q, want %q", workspace.Status.Task.Reason, joczboxv1alpha1.ReasonPublishRefused)
+	}
+	if workspace.Status.Task.Commit == "" {
+		t.Fatal("the commit must survive the refusal")
+	}
+	condition := conditionOf(workspace, joczboxv1alpha1.ConditionTaskFailed)
+	if condition == nil || condition.Status != metav1.ConditionFalse {
+		t.Fatalf("TaskFailed = %+v, want False with a reason", condition)
+	}
+
+	// The commit still derives a publish request, so publish-retry can work.
+	if _, ok := publishRequestFor(workspace); !ok {
+		t.Fatal("a refused publish must still derive its request from the commit")
+	}
+
+	// A later success restores the task, because the work did land.
+	workspace.Status.Publish.Phase = publishPhaseSucceeded
+	workspace.Status.Publish.PRURL = "https://forge.example/pr/1"
+	applyTaskPublishOutcome(workspace, 1)
+	if workspace.Status.Task.Phase != joczboxv1alpha1.TaskPhaseSucceeded {
+		t.Fatalf("phase = %q after a successful retry, want Succeeded", workspace.Status.Task.Phase)
+	}
+}
+
+// TestPublishFailureLeavesTaskAlone pins that a transport failure is not a
+// refusal: the task stays Succeeded and publish-retry is the remedy.
+func TestPublishFailureLeavesTaskAlone(t *testing.T) {
+	workspace := seededTaskWorkspace()
+	workspace.Status.Task = &joczboxv1alpha1.TaskStatus{
+		Phase: joczboxv1alpha1.TaskPhaseSucceeded, Commit: "0123456789abcdef0123456789abcdef01234567",
+	}
+	workspace.Status.Publish = &joczboxv1alpha1.PublishStatus{Phase: publishPhaseFailed}
+	applyTaskPublishOutcome(workspace, 1)
+	if workspace.Status.Task.Phase != joczboxv1alpha1.TaskPhaseSucceeded {
+		t.Fatalf("phase = %q, want Succeeded", workspace.Status.Task.Phase)
+	}
+}
+
+// TestPublishRequestForRefusedTask pins the retry derivation.
+func TestPublishRequestForRefusedTask(t *testing.T) {
+	workspace := seededTaskWorkspace()
+	workspace.Status.Task = &joczboxv1alpha1.TaskStatus{
+		Phase:  joczboxv1alpha1.TaskPhaseFailed,
+		Reason: joczboxv1alpha1.ReasonPublishRefused,
+		Commit: "0123456789abcdef0123456789abcdef01234567",
+	}
+	if got, ok := publishRequestFor(workspace); !ok || got != "repo-a:opsx/add-x" {
+		t.Fatalf("request = %q/%v, want repo-a:opsx/add-x", got, ok)
+	}
+
+	workspace.Status.Task.Reason = joczboxv1alpha1.ReasonTaskAgentFailed
+	if _, ok := publishRequestFor(workspace); ok {
+		t.Fatal("an agent failure must not derive a publish request")
 	}
 }

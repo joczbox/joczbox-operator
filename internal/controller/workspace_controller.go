@@ -551,10 +551,16 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 		workspace.Status.Phase = joczboxv1alpha1.WorkspacePhaseDegraded
 	}
 
+	result := exposureResult
 	if !providersOK {
-		return providersResult, nil
+		result = providersResult
 	}
-	return exposureResult, nil
+	// A running task needs a prompt observation and its deadline honoured even
+	// when nothing else changes; take the sooner of the two waits.
+	if wait := taskRequeueDelay(workspace); wait > 0 && (result.RequeueAfter == 0 || wait < result.RequeueAfter) {
+		result.RequeueAfter = wait
+	}
+	return result, nil
 }
 
 // validatePolicyProfile reads and parses the profile a create would use.

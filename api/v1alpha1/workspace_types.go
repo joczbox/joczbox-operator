@@ -72,8 +72,11 @@ const (
 	ReasonTaskTimedOut         = "TimedOut"
 	ReasonTaskModelUnavailable = "ModelUnavailable"
 	ReasonTaskAgentFailed      = "AgentFailed"
-	ReasonDeleteConfirmation   = "DeleteConfirmationRequired"
-	ReasonImagePullDenied      = "ImagePullDenied"
+	// ReasonTaskMissingChange means the change directory was not in the
+	// seeded checkout, so the agent never ran.
+	ReasonTaskMissingChange  = "MissingChange"
+	ReasonDeleteConfirmation = "DeleteConfirmationRequired"
+	ReasonImagePullDenied    = "ImagePullDenied"
 	// Create and adoption outcomes.
 	ReasonSandboxCreated        = "SandboxCreated"
 	ReasonSandboxAdopted        = "SandboxAdopted"

@@ -37,7 +37,12 @@ func (r *WorkspaceReconciler) reconcileTask(ctx context.Context, workspace *jocz
 	switch status.Phase {
 	case joczboxv1alpha1.TaskPhaseSucceeded, joczboxv1alpha1.TaskPhaseNoChanges,
 		joczboxv1alpha1.TaskPhaseFailed, joczboxv1alpha1.TaskPhaseTimedOut:
-		// Terminal for this attempt; a retry is a separate trigger.
+		// Terminal for this attempt; a retry is a separate trigger. The publish
+		// outcome is still reflected here: the publish step short-circuits on a
+		// recorded request, so this is where a refusal becomes the task's
+		// failure.
+		applyTaskPublishOutcome(workspace, generation)
+		settleTaskRunning(workspace, generation)
 		return
 	}
 
@@ -82,6 +87,24 @@ func (r *WorkspaceReconciler) reconcileTask(ctx context.Context, workspace *jocz
 			"task payload delivered to the workspace", generation)
 	case joczboxv1alpha1.TaskPhaseRunning:
 		r.collectTaskResult(ctx, workspace, status, sandbox, runner, generation)
+	}
+	settleTaskRunning(workspace, generation)
+}
+
+// settleTaskRunning flips the in-flight condition off once an attempt ends: a
+// condition that describes the current state must not stay True beside a
+// terminal condition.
+func settleTaskRunning(workspace *joczboxv1alpha1.Workspace, generation int64) {
+	status := workspace.Status.Task
+	if status == nil {
+		return
+	}
+	switch status.Phase {
+	case joczboxv1alpha1.TaskPhaseSucceeded, joczboxv1alpha1.TaskPhaseNoChanges,
+		joczboxv1alpha1.TaskPhaseFailed, joczboxv1alpha1.TaskPhaseTimedOut:
+		reason := firstNonEmpty(status.Reason, string(status.Phase))
+		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionTaskRunning,
+			metav1.ConditionFalse, reason, "the attempt is finished", generation)
 	}
 }
 
@@ -135,7 +158,7 @@ func (r *WorkspaceReconciler) collectTaskResult(ctx context.Context, workspace *
 		r.failTask(workspace, status, generation, joczboxv1alpha1.ReasonTaskModelUnavailable,
 			"the model backing the agent is unavailable")
 	case task.OutcomeInvalid:
-		r.failTask(workspace, status, generation, joczboxv1alpha1.ReasonValidationFailed,
+		r.failTask(workspace, status, generation, joczboxv1alpha1.ReasonTaskMissingChange,
 			fmt.Sprintf("openspec/changes/%s is not present in the seeded checkout", workspace.Spec.Task.Change))
 	default:
 		r.failTask(workspace, status, generation, joczboxv1alpha1.ReasonTaskAgentFailed,

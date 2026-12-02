@@ -31,11 +31,11 @@ import (
 
 // taskMode declares a task workspace over the repository seeding() declares.
 // The change name is the one the live proof uses.
-func taskMode(repo, change string) func(*joczboxv1alpha1.Workspace) {
+func taskMode(repo string) func(*joczboxv1alpha1.Workspace) {
 	return func(workspace *joczboxv1alpha1.Workspace) {
 		seeding()(workspace)
 		workspace.Spec.Mode = joczboxv1alpha1.WorkspaceModeTask
-		workspace.Spec.Task = joczboxv1alpha1.TaskSpec{Repo: repo, Change: change}
+		workspace.Spec.Task = joczboxv1alpha1.TaskSpec{Repo: repo, Change: "add-x"}
 	}
 }
 
@@ -70,11 +70,13 @@ var _ = Describe("Task workspaces (US1)", func() {
 	It("delivers the payload and records status.task", func() {
 		runner := &fakeTaskRunner{}
 		reconciler := taskHarness(runner)
-		workspace := createWorkspace("task-run", taskMode("repo-a", "add-x"))
+		workspace := createWorkspace("task-run", taskMode("repo-a"))
 
-		reconcileOnce(reconciler, workspace)
+		result := reconcileOnce(reconciler, workspace)
 
 		Expect(runner.launched).To(HaveLen(1), "the payload is delivered once the seed is current")
+		Expect(result.RequeueAfter).To(BeNumerically(">", 0), "a running task is observed promptly")
+		Expect(result.RequeueAfter).To(BeNumerically("<=", taskPoll))
 		payload := runner.launched[0]
 		Expect(payload.Schema).To(Equal(task.SchemaPayload))
 		Expect(payload.Repo).To(Equal("repo-a"))
@@ -105,7 +107,7 @@ var _ = Describe("Task workspaces (US1)", func() {
 			FinishedAt:  time.Now(),
 		}}
 		reconciler := taskHarness(runner)
-		workspace := createWorkspace("task-done", taskMode("repo-a", "add-x"))
+		workspace := createWorkspace("task-done", taskMode("repo-a"))
 
 		reconcileOnce(reconciler, workspace) // deliver
 		reconcileOnce(reconciler, workspace) // collect
@@ -127,7 +129,7 @@ var _ = Describe("Task workspaces (US1)", func() {
 	It("refuses a task whose repository is not seeded", func() {
 		runner := &fakeTaskRunner{}
 		reconciler := taskHarness(runner)
-		workspace := createWorkspace("task-bad-repo", taskMode("repo-b", "add-x"))
+		workspace := createWorkspace("task-bad-repo", taskMode("repo-b"))
 
 		reconcileOnce(reconciler, workspace)
 
