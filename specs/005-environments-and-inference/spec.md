@@ -106,8 +106,8 @@ sandbox appears in the gateway.
 
 **Acceptance Scenarios**:
 
-1. **Given** an allowlist of `local-llm,enmaas`, **When** a workspace names
-   `some-other-provider`, **Then** it is invalid and no sandbox exists.
+1. **Given** an allowlist of `local-llm,remote-rh-enmaas`, **When** a workspace
+   names `some-other-provider`, **Then** it is invalid and no sandbox exists.
 2. **Given** an installation deployed with `--require-inference=local`, **When**
    a workspace declares remote inference, **Then** it is invalid and no sandbox
    exists.
@@ -143,7 +143,7 @@ sandbox appears in the gateway.
 - **FR-002**: The platform MUST attach the provider matching the declared class
   and MUST NOT attach the other inference provider.
 - **FR-003**: The installation MUST define the allowed provider names, defaulting
-  to `local-llm` and `enmaas`. A workspace naming an unlisted provider MUST be
+  to `local-llm` and `remote-rh-enmaas`. A workspace naming an unlisted provider MUST be
   rejected with `Valid=False` before any sandbox exists.
 - **FR-004**: The declared class MUST reach the sandbox so the image selects the
   matching model. A sandbox MUST NOT run a model whose provider it does not
@@ -163,9 +163,10 @@ sandbox appears in the gateway.
   MUST be documented and validated.
 - **FR-010**: A provider the gateway rejects MUST surface as a condition on the
   workspace, never as a partially attached sandbox.
-- **FR-011**: Status MUST report the declared class and the providers the
-  sandbox actually carries, so an operator can answer "which model may this
-  workspace use, and what is attached" without reading the image or the gateway.
+- **FR-011**: Status MUST report the declared class (`status.inference`) and the
+  providers the sandbox actually carries (`status.providers`), so an operator can
+  answer "which model may this workspace use, and what is attached" without
+  reading the image or the gateway.
 - **FR-012**: The inference providers MUST be named `local-llm` and
   `remote-rh-enmaas`. The egress each class requires MUST be documented by role
   and port, and the provider endpoints MUST NOT enter the repository or its

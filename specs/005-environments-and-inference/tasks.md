@@ -12,7 +12,7 @@ parallel.
 
 ## Phase 2: Foundational
 
-- [ ] T004 Add `--allowed-providers` (default `local-llm,enmaas`, comma-tolerant) and `--require-inference` (empty|local|remote) to `cmd/main.go` and the reconciler
+- [ ] T004 Add `--allowed-providers` (default `local-llm,remote-rh-enmaas`, comma-tolerant) and `--require-inference` (empty|local|remote) to `cmd/main.go` and the reconciler
 - [ ] T005 [P] Unit tests for flag parsing and the default allowlist in `cmd/main_test.go`
 - [ ] T006 [P] Table tests for `ValidateInference` and `ValidateProviders` (allowed, forbidden, unlisted, legacy-absent) in `internal/controller/validation_inference_test.go`
 - [ ] T007 Resolve the inference provider from the class in `internal/controller/providers.go`; keep `spec.providers` for extras only
@@ -22,7 +22,7 @@ parallel.
 - [ ] T008 [US1] Reject a class the installation forbids and an unlisted provider, before create, in `internal/controller/validation.go`
 - [ ] T009 [US1] Attach exactly one inference provider at create and converge an adopted sandbox to the same set in `providers.go`
 - [ ] T010 [US1] Report `status.inference` and the sorted `status.providers` the sandbox actually carries in `internal/controller/status.go` (or the reconciler tail)
-- [ ] T011 [P] [US1] envtest: local workspace carries `local-llm` and not `enmaas`, and the reverse, in `internal/controller/inference_test.go`
+- [ ] T011 [P] [US1] envtest: local workspace carries `local-llm` and not `remote-rh-enmaas`, and the reverse, in `internal/controller/inference_test.go`
 - [ ] T012 [P] [US1] envtest: an unlisted provider and a forbidden class each report `Valid=False` and create no sandbox
 - [ ] T013 [P] [US1] envtest: a workspace without the field still reconciles and reports an empty class
 
