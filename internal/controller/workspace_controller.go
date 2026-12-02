@@ -553,6 +553,8 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 		}
 	}
 
+	workspace.Status.SandboxID = sandbox.ID
+
 	services, err := gw.ListServices(ctx, sandbox.Name)
 	if err != nil {
 		return r.reportGatewayFailure(ctx, workspace, generation, record, err), nil
@@ -598,6 +600,14 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	// is reported on Ready and retried; exposure is evaluated regardless so a
 	// credential gap never takes a published route away.
 	providersResult, providersOK := r.reconcileProviders(ctx, workspace, sandbox, generation)
+
+	// The app service starts at container boot, before the provider placeholder
+	// exists. Deliver the placeholder through an exec session before exposing or
+	// pairing, so the service that calls the model carries only the gateway
+	// handle, never the real credential.
+	if ready, result := r.ensureProviderEnvironment(ctx, workspace, sandbox, generation); !ready {
+		return result, nil
+	}
 
 	// Exposure is a separate decision from readiness: a route can be published
 	// before the sandbox is usable, and a route failure must never disturb the

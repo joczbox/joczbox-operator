@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-02
 
-**Status**: Delivered in `v0.4.0-rc.0` (live-verified 2026-12-02; zellij terminal via local forward)
+**Status**: Delivered in `v0.4.0-rc.0` (live-verified 2026-12-02; zellij terminal via local forward). Local L7/pairing follow-up fixes are in `v0.5.0-rc.0`.
 
 **Input**: User description: "Give each installation a truthful exposure path: attach routes to the configured Gateway, qualify exposure objects by scope and service, publish the URL a browser actually opens, and let a workspace declare the services it exposes. OpenCode web is served through the route; the zellij terminal is reached by a documented local port-forward until ingress WebSocket is supported upstream."
 

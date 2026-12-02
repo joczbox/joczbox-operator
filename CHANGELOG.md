@@ -1,5 +1,64 @@
 # Changelog: joczbox-operator
 
+## 0.5.0-rc.0 — 2026-12-02
+
+Provider credential delivery at sandbox boot, plus the post-0.4.0 fixes that make
+local inference and pairing reliable.
+
+### Added
+
+- `ProviderEnv` condition, `status.sandboxID` and
+  `status.providerEnvDeliveredFor`.
+- For an interactive remote workspace, after the sandbox is Ready and before
+  exposure/pairing, the operator starts the OpenCode service through
+  `openshell sandbox exec`. That session carries the provider's opaque
+  `openshell:` handle, so the service inherits it and the real key stays in the
+  gateway/Vault. Delivery is keyed on sandbox ID and provider set; the stale
+  pairing Secret is removed so a fresh link is minted.
+- Local and task workspaces report `ProviderEnvNotRequired`; a failure reports
+  `ProviderEnvDeliveryFailed` and retries; read-only deployments report
+  `WritesDisabled` without blocking the workspace.
+
+### Fixed
+
+- The local inference profile now marks the lab endpoints `read-write`. The
+  previous `read-only` L7 policy allowed the TCP connection and
+  `GET /v1/models` but denied `POST /v1/chat/completions` (and embedding POSTs),
+  which OpenCode surfaced as `policy_denied`.
+- `hack/pairing-link.sh` waits up to 90 s for the operator's resync instead of
+  20 s.
+
+These two fixes were on `main` after the 0.4.0 tag; 0.5.0 includes them.
+
+### Compatibility
+
+| Component | Version |
+|---|---|
+| Go / controller-runtime / k8s.io | 1.26 / v0.25.0 / v0.37.0 |
+| `github.com/ai-openshell/sdk-go` | v0.1.7 |
+| CRD | `v1alpha1`, additive against `v0.4.0-rc.0` (status fields) |
+| Contracts | `joczbox.task/v1`, `joczbox.task-result/v1`, `joczbox.publish/v1`, `joczbox.seed/v1` |
+
+No sandbox-image or publish-image change: `75df33ce…` and `e11a03bd…` are the
+same digests as 0.4.0.
+
+### Verification
+
+`make test`, `make test-race`, `make lint`, `hack/coverage.sh`,
+`hack/crd-compat.sh v0.4.0-rc.0`, `releases/test/apply-release-test.sh`.
+
+Live: `proof-rem` reports `ProviderEnv=True/ProviderEnvDelivered` for
+`sandboxID|remote-rh-enmaas`; local workspaces report `ProviderEnvNotRequired`.
+The sandbox exec value is an `openshell:` handle (102 chars) of different
+hash/length from the real key (67 chars); the main container environment has no
+key. A fresh pairing link was minted after the delivery restart; hosted works
+without a manual service restart.
+
+Caveat: this delivers at sandbox boot. A service process crash inside the same
+sandbox is not re-delivered because the sandbox ID/provider key is unchanged; a
+sandbox recreate delivers again. Upstream main-process provider-env injection
+remains the durable follow-up.
+
 ## 0.4.0-rc.0 — 2026-12-02
 
 Truthful, collision-free, multi-service exposure with derived public URLs.

@@ -283,6 +283,24 @@ The OpenCode web client on 4096 is **not** exposed: its session cookie is
 `SameSite=Lax` across hostnames, so it cannot pair through the gateway. The
 supported browser surface is `svc:15000`.
 
+### Provider credentials at boot
+
+A remote-class workspace receives its provider credential as an opaque
+`openshell:` handle in the `openshell sandbox exec` environment; the real key
+stays in the gateway/Vault. The app service starts at container boot before that
+handle exists, so the operator restarts the service through an exec session
+once the sandbox is ready and before exposure/pairing. The service inherits the
+handle; the real key never enters the sandbox.
+
+The delivery is recorded as `status.providerEnvDeliveredFor` and the
+`ProviderEnv` condition. Local and task workspaces report
+`ProviderEnvNotRequired`; a failure reports `ProviderEnvDeliveryFailed` and
+retries. The operator restarts the service only once per sandbox ID/provider
+set, and removes the stale pairing Secret so a fresh link is minted. The image
+contract is the existing `opencode service set port` / `service stop` /
+`serve --service` sequence; changing it requires a paired operator/image
+release.
+
 The zellij **page** is routable; its terminal is a WebSocket that the OpenShell
 gateway's service path does not carry. Use the loopback forward:
 
@@ -335,8 +353,8 @@ resource and leaves the sandbox running.
 
 ## Observe
 
-Conditions: `Valid`, `Deployed`, `Ready`, `GatewayReachable`, `Exposed`, each
-with `observedGeneration`. The reasons are listed in
+Conditions: `Valid`, `Deployed`, `Ready`, `GatewayReachable`, `Exposed`,
+`ProviderEnv`, each with `observedGeneration`. The reasons are listed in
 [`crd-reference.md`](crd-reference.md).
 
 Metrics:
