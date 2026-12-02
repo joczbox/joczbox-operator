@@ -99,24 +99,69 @@ provider_exists() { # name
 
 profile_id() { awk '/^id:/{print $2; exit}' "$1"; }
 
+# profile_matches compares the site file with the profile the gateway stores,
+# ignoring the fields the gateway owns (resource version, scope, source) and
+# normalising case and list order. Refreshing a profile is destructive, so it
+# only happens when the content actually differs.
+profile_matches() { # desired exported
+  python3 - "$1" "$2" <<'PROFILE_MATCH'
+import sys
+import yaml
+
+VOLATILE = {"resource_version", "scope", "source", "annotations"}
+
+
+def normalise(doc):
+    if not isinstance(doc, dict):
+        return doc
+    out = {k: v for k, v in doc.items() if k not in VOLATILE}
+    if isinstance(out.get("category"), str):
+        out["category"] = out["category"].lower()
+    for key in ("endpoints", "binaries", "credentials"):
+        value = out.get(key)
+        if value is None:
+            # The gateway materialises an empty list where the file omits it.
+            out[key] = []
+        elif isinstance(value, list):
+            out[key] = sorted(value, key=lambda item: str(item))
+    return out
+
+
+desired = normalise(yaml.safe_load(open(sys.argv[1])))
+stored = normalise(yaml.safe_load(open(sys.argv[2])))
+sys.exit(0 if desired == stored else 1)
+PROFILE_MATCH
+}
+
 import_profile() { # file
-  local id
+  local id exported
   id=$(profile_id "$1")
   [[ -n $id ]] || fail "$(basename "$1") has no id"
   say "profile: $(basename "$1") ($id)"
   if run openshell -g "$gateway" profile import --file "$1"; then
     return 0
   fi
-  # The profile already exists. Refreshing it in place needs the current
-  # resource_version, which only `profile export` provides, so the deterministic
-  # path is delete-and-import — and that is only safe when told to.
+
+  # The profile already exists. It may be identical — the common case on a
+  # second run — and deleting it would then be wrong, because a provider may
+  # already use it.
+  exported=$(mktemp)
+  if openshell -g "$gateway" profile export "$id" -o yaml >"$exported" 2>/dev/null; then
+    if profile_matches "$1" "$exported"; then
+      say "  exists, content identical"
+      rm -f "$exported"
+      return 0
+    fi
+  fi
+  rm -f "$exported"
+
   if [[ $replace -eq 0 ]]; then
-    say "  exists; not refreshed (pass --replace to delete and re-import it)"
+    say "  exists with different content; pass --replace to delete and re-import it (a provider using it must be retired first)"
     return 0
   fi
-  say "  exists; replacing the profile (--replace)"
+  say "  exists with different content; replacing the profile (--replace)"
   run openshell -g "$gateway" profile delete "$id" ||
-    fail "cannot delete profile $id (a provider may still reference it)"
+    fail "cannot delete profile $id: a provider still uses it (retire that provider first)"
   run openshell -g "$gateway" profile import --file "$1" ||
     fail "cannot import $(basename "$1") after deleting it"
 }
@@ -199,8 +244,8 @@ if [[ $dry_run -eq 1 ]]; then
 fi
 
 for name in local-llm remote-rh-enmaas; do
-  # `provider get` lists credential keys, never values.
-  if openshell -g "$gateway" provider get "$name" | sed -E 's/(: ).*/\1<redacted>/' | grep -q "Name: $name"; then
+  # `provider get` lists credential keys, never values; only the name is read.
+  if openshell -g "$gateway" provider get "$name" 2>/dev/null | grep -qE "^[[:space:]]*Name: $name$"; then
     say "verified: $name"
   else
     fail "$name is not readable after the bootstrap"

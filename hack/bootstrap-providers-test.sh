@@ -49,4 +49,33 @@ if bash "$script" --profiles "$work/site" --from-env >"$work/env.out" 2>&1; then
 fi
 grep -q 'ENMAAS_API_KEY' "$work/env.out" || fail "the --from-env refusal does not name the variable"
 
-echo 'bootstrap-providers test: PASS (missing, placeholders, dry run, from-env)'
+# 5. An identical existing profile is left alone: deleting it would break the
+#    provider that already uses it.
+mkdir -p "$work/stub" "$work/state"
+cat >"$work/stub/openshell" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_LOG"
+case "$*" in
+  *"profile import"*) exit 1 ;;             # already exists
+  *"profile export"*) cat "$STUB_EXPORT" ;; # the gateway's copy, identical
+  *"provider get local-llm"*) printf 'Name: local-llm\nType: joczbox-local-llm\n' ;;
+  *"provider get remote-rh-enmaas"*) printf 'Name: remote-rh-enmaas\nType: joczbox-remote-rh-enmaas\n' ;;
+  *"provider update"*) : ;;
+  *"provider create"*) : ;;
+  *"provider delete"*) : ;;
+  *) : ;;
+esac
+STUB
+chmod +x "$work/stub/openshell"
+log="$work/identical.log"; : >"$log"
+if ! PATH="$work/stub:$PATH" STUB_LOG="$log" STUB_EXPORT="$work/site/joczbox-local-llm-profile.yaml" \
+     ENMAAS_API_KEY=dummy-key \
+     bash "$script" --profiles "$work/site" --gateway test --from-env >"$work/identical.out" 2>&1; then
+  cat "$work/identical.out" >&2
+  fail "the identical-profile run exited non-zero"
+fi
+grep -q 'content identical' "$work/identical.out" || fail "an identical profile was not recognised"
+grep -q 'profile delete' "$log" && fail "an identical profile must not be deleted"
+grep -q 'provider update --name remote-rh-enmaas' "$log" || fail "the remote credential was not refreshed"
+
+echo 'bootstrap-providers test: PASS (missing, placeholders, dry run, from-env, identical)'
