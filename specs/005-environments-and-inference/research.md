@@ -30,9 +30,11 @@ continues the project's pattern; spec 004 used R1–R14.
 
 ## R3 — Allowlist, and no deployment-wide default provider
 
-- **Decision**: `--allowed-providers` (default `local-llm,remote-rh-enmaas`)
-  bounds what a workspace may name; `--require-inference` (empty, `local`, or
-  `remote`) locks an installation. The deployment-wide `--provider` default is dropped from the
+- **Decision**: `--allowed-inference-providers` (default
+  `local-llm,remote-rh-enmaas`) bounds the inference providers a workspace may
+  end up with; `--require-inference` (empty, `local`, or `remote`) locks an
+  installation. Non-inference providers (`github-ro`, `forgejo`, …) are not
+  constrained, so existing specs keep working. The deployment-wide `--provider` default is dropped from the
   example deployment so the spec decides, but the flag keeps working for
   installations that want a forced extra provider.
 - **Rationale**: `ResolveProviders` is an add-only union by design, which is
@@ -113,15 +115,23 @@ continues the project's pattern; spec 004 used R1–R14.
   answerable from the resource, not from the image or the provider list.
 - **Consequence**: one more status field, additive.
 
-## R10 — Unclassified workspaces stay valid
+## R10 — An unclassified workspace is local
 
-- **Decision**: a workspace with no `spec.inference` keeps working; it is treated
-  as remote (the behaviour every existing sandbox has) and `status.inference` is
-  empty.
-- **Rationale**: the release candidate is deployed. Requiring the field would
-  invalidate every running workspace on upgrade.
-- **Consequence**: the field is optional in the CRD and required only by policy
-  (`--require-inference`), not by the schema.
+- **Decision**: a workspace with no `spec.inference` is treated as **local**, not
+  remote. `status.inference` reports the effective class and the workspace
+  carries an `InferenceImplicit` warning; the spec stays empty.
+- **Rationale**: local inference cannot leak work off the lab host. Making that
+  the default means a missing declaration errs toward privacy and costs speed,
+  which is the right direction for an unattended default. The image's own default
+  model (`lab/…`) already matches.
+- **Consequence**: a workspace that wants hosted inference must say so. Declaring
+  `remote` on an unclassified workspace that already has a sandbox is a class
+  change and is refused; it needs a new sandbox. The two workspaces that existed
+  at the release candidate were deleted rather than migrated, which is why this
+  default is safe to take now.
+- **Consequence for the lock**: `--require-inference=local` accepts unclassified
+  (it is local) and refuses only an explicit `remote`; `--require-inference=remote`
+  refuses unclassified.
 
 ## R11 — Provider names, and renaming the hosted one
 
@@ -208,3 +218,30 @@ continues the project's pattern; spec 004 used R1–R14.
   remote profile, so both classes describe themselves the same way. Nothing about
   the environment, gateway, scope or namespacing split changes: the split rests
   on one provider *attached* per sandbox, which the workspace spec chooses.
+
+## R15 — A sandbox name longer than 19 characters is rejected
+
+- **Decision**: validation fails a workspace whose resolved sandbox name exceeds
+  the gateway's 19-character limit, with a reason naming the limit. The name is
+  never truncated.
+- **Rationale**: `ResolveSandboxName` returns the workspace name verbatim, so a
+  long name reaches the gateway and fails late, or collides in the shared scope.
+  Truncating would make the sandbox name differ from the workspace name and two
+  workspaces could converge on one sandbox — the collision the naming convention
+  exists to prevent.
+- **Consequence**: this is new validation for every mode; the names in use are
+  well under the limit.
+
+## R16 — The remote credential is restored from a Secret
+
+- **Decision**: the admin creates `joczbox-enmaas` (key `ENMAAS_API_KEY`), and
+  `hack/bootstrap-providers.sh` reads it host-side to create or refresh
+  `remote-rh-enmaas`. The operator never reads the Secret.
+- **Rationale**: the value currently exists only inside the `enmaas` provider, so
+  recreating the provider would otherwise mean re-typing a secret by hand — not
+  repeatable, and easy to get wrong. A Secret makes the bootstrap idempotent and
+  reviewable without exposing the value.
+- **Consequence**: rotation updates the Secret and re-runs the bootstrap; the
+  operator holds no permission that would let it read the value for its own use
+  beyond the namespace's normal Secret access, and the guardrail test asserts it
+  is not injected into a sandbox.

@@ -19,8 +19,8 @@ type WorkspaceSpec struct {
     // ... existing fields ...
 
     // Inference declares which provider and model this workspace may use.
-    // Optional: an unclassified workspace keeps the behaviour it had before
-    // this field existed (remote). Immutable while a sandbox exists.
+    // Optional: absent means local (the privacy-preserving default). The
+    // effective class is immutable while a sandbox exists.
     // +optional
     Inference InferenceClass `json:"inference,omitempty"`
 }
@@ -29,8 +29,8 @@ type WorkspaceSpec struct {
 Status addition:
 
 ```go
-// Inference is the class the sandbox actually carries. Empty when the
-// workspace predates the field.
+// Inference is the effective class the sandbox carries. A workspace that
+// declares nothing reports "local".
 // +optional
 Inference string `json:"inference,omitempty"`
 
@@ -43,10 +43,11 @@ Providers []string `json:"providers,omitempty"`
 
 | Situation | Result |
 |---|---|
-| class absent | valid; treated as remote; `status.inference` empty |
-| class allowed by `--require-inference` (or empty flag) | valid |
-| class forbidden by `--require-inference` | `Valid=False`, reason `InferenceForbidden` |
-| `spec.providers` name outside `--allowed-providers` | `Valid=False`, reason `ProviderNotAllowed` |
+| class absent | valid; effective class `local`; `InferenceImplicit` warning |
+| effective class allowed by `--require-inference` (or empty flag) | valid |
+| effective class forbidden by `--require-inference` | `Valid=False`, reason `InferenceForbidden` |
+| inference provider outside `--allowed-inference-providers` | `Valid=False`, reason `ProviderNotAllowed` |
+| resolved sandbox name longer than 19 characters | `Valid=False`, reason `SandboxNameTooLong` |
 | provider attached but its egress is not granted | attach succeeds, the first model call fails; the installation checklist covers it |
 | class changed on a workspace with a sandbox | `Valid=False`, reason `InferenceImmutable`, sandbox untouched |
 
@@ -77,12 +78,13 @@ before a workspace declares a class.
 | Class | Instance | Profile | Credential | Verification |
 |---|---|---|---|---|
 | local | `local-llm` | `joczbox-local-llm` | none | `openshell provider get local-llm` |
-| remote | `remote-rh-enmaas` | `joczbox-remote-rh-enmaas` | `ENMAAS_API_KEY` (secret, stable placeholder) | `openshell provider get remote-rh-enmaas` |
+| remote | `remote-rh-enmaas` | `joczbox-remote-rh-enmaas` | `ENMAAS_API_KEY` from the `joczbox-enmaas` Secret (stable placeholder) | `openshell provider get remote-rh-enmaas` |
 
 | Rule | Meaning |
 |---|---|
 | create, never rename | `remote-rh-enmaas` is created new; `enmaas` is retired after the switch |
 | profile owns the endpoint | the address lives in the site profile, never in the repository |
+| credential from a Secret | `hack/bootstrap-providers.sh` reads `joczbox-enmaas` host-side; the operator never reads it |
 | operator is read-only | `Providers().Get` reports `ProviderMissing`; creating one needs the credential, which the operator does not hold |
 | egress is separate | a created provider without its policy egress fails at the first model call |
 

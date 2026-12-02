@@ -27,11 +27,8 @@ openshell profile import --file config/site/joczbox-remote-rh-enmaas.yaml
 # local: no credential
 openshell provider create --name local-llm --type joczbox-local-llm
 
-# remote: the key is read from the Secret, never a command argument
-kubectl -n joczbox get secret joczbox-enmaas -o jsonpath='{.data.ENMAAS_API_KEY}' \
-  | base64 -d \
-  | openshell provider create --name remote-rh-enmaas \
-      --type joczbox-remote-rh-enmaas --credential ENMAAS_API_KEY
+# remote: the key is read from the Secret by the bootstrap, never by hand
+hack/bootstrap-providers.sh
 
 openshell provider get local-llm
 openshell provider get remote-rh-enmaas
@@ -108,6 +105,7 @@ spec:
 
 | Name | Mode | Class | Expectation |
 |---|---|---|---|
+| no class | either | **local (implicit)** | local provider, `InferenceImplicit` warning |
 | `d-int-loc` | interactive | local | local provider only, lab egress only |
 | `d-int-rem` | interactive | remote | hosted provider only, hosted egress only |
 | `d-tsk-loc` | task | local | local model, normal payload/result flow |

@@ -7,7 +7,7 @@ a pinned operator keeps reconciling after development upgrades the schema (R6).
 
 | Field | Type | Where | Meaning |
 |---|---|---|---|
-| `spec.inference` | enum `local` \| `remote` | Workspace | Which provider and model this sandbox may use. Optional for backward compatibility (R10); immutable once a sandbox exists (R5). |
+| `spec.inference` | enum `local` \| `remote` | Workspace | Which provider and model this sandbox may use. Optional: **absent means `local`** (R10). The effective class is immutable once a sandbox exists (R5). |
 | `spec.providers` | []string | Workspace | Extra providers beyond the inference one. The inference providers are declared by `spec.inference`, not here. |
 
 `spec.mode` (`interactive` \| `task`) is unchanged and independent.
@@ -16,16 +16,17 @@ a pinned operator keeps reconciling after development upgrades the schema (R6).
 
 | Field | Type | Meaning |
 |---|---|---|
-| `status.inference` | string | The class the sandbox actually carries. Empty for a workspace created before the feature. |
+| `status.inference` | string | The **effective** class the sandbox carries — `local` for a workspace that declares nothing. |
 | `status.providers` | []string | Sorted list of providers the sandbox actually carries (bounded by 16). Attach converges asynchronously, so it can lag the spec. |
-| `status.conditions[Valid]` | condition | `InferenceRequired`, `InferenceForbidden`, `InferenceImmutable`, `ProviderNotAllowed` reasons are added to the existing vocabulary. |
+| `status.conditions[Valid]` | condition | `InferenceForbidden`, `InferenceImmutable`, `ProviderNotAllowed`, `SandboxNameTooLong` are added to the vocabulary. |
+| `status.conditions[Ready]` | condition | `InferenceImplicit` warns that the class was inferred as local. |
 
 ## Installation configuration (operator flags)
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--allowed-providers` | `local-llm,remote-rh-enmaas` | Provider names a workspace may name in `spec.providers`. A name outside the list is invalid. |
-| `--require-inference` | empty | `local` or `remote` locks the installation to one class. Empty permits both. |
+| `--allowed-inference-providers` | `local-llm,remote-rh-enmaas` | Inference providers a workspace may end up with. Non-inference providers are not constrained. |
+| `--require-inference` | empty | `local` or `remote` locks the installation to one class, compared against the **effective** class (so `local` accepts unclassified, `remote` does not). |
 | `--provider` | empty | Still supported as a forced extra provider; no longer used to select the inference provider. |
 
 ## Sandbox environment (operator → image contract)
@@ -86,8 +87,9 @@ not tag, build or mutate anything else.
 
 | From | Trigger | To |
 |---|---|---|
-| no sandbox | `spec.inference` absent | valid, unclassified (remote behaviour) |
+| no sandbox | `spec.inference` absent | valid, effective class `local`, `InferenceImplicit` warning |
 | no sandbox | class allowed | valid, provider selected at create |
-| no sandbox | class forbidden by `--require-inference` | `Valid=False` (`InferenceForbidden`) |
+| no sandbox | effective class forbidden by `--require-inference` | `Valid=False` (`InferenceForbidden`) |
 | no sandbox | `spec.providers` names an unlisted provider | `Valid=False` (`ProviderNotAllowed`) |
 | live sandbox | `spec.inference` changed | `Valid=False` (`InferenceImmutable`), sandbox untouched |
+| any | resolved sandbox name longer than 19 characters | `Valid=False` (`SandboxNameTooLong`) |

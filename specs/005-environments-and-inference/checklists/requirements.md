@@ -36,11 +36,17 @@
 - [x] `status` carries both the class and the attached provider list (R13)
 - [x] Confirmed: production publishes too, interactive and task (publish flags in
       its installation)
+- [x] Decisions taken: allowlist constrains inference providers only; unclassified
+      means local; a name over 19 characters is rejected; the remote credential
+      comes from a Secret
+- [ ] Create `joczbox-enmaas` (key `ENMAAS_API_KEY`) before the bootstrap runs
 - [ ] Recreate `remote-rh-enmaas` from the `enmaas` profile (no rename) and retire
-      `enmaas` after the switch (R11, R14)
+      `enmaas` after the switch (R11, R14, R16)
 - [ ] Recreate `local-llm` from `joczbox-local-llm`: the current instance is a
       fullsend profile marked `inference=false` (R14)
 - [ ] Confirm the installation profile grants the lab egress the local provider
       needs, on all three ports
 - [x] Verified as a workspace admin: two inference-capable profiles and their
       providers coexist in one scope (`hack/provider-capability-probe.sh`)
+- [x] Confirmed: an unclassified workspace is local and is refused only by a
+      `remote` lock

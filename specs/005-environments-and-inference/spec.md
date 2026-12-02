@@ -137,21 +137,27 @@ sandbox appears in the gateway.
 
 ### Functional Requirements
 
-- **FR-001**: A workspace MUST declare its inference class as `local` or
-  `remote`. The class MUST be immutable once a sandbox exists, because provider
+- **FR-001**: A workspace MAY declare its inference class as `local` or
+  `remote`. **When it declares none, the platform MUST treat it as `local`** — the
+  privacy-preserving default — and MUST report that effective class in status.
+  The effective class MUST be immutable once a sandbox exists, because provider
   attachment is a create-time property.
-- **FR-002**: The platform MUST attach the provider matching the declared class
+- **FR-002**: The platform MUST attach the provider matching the effective class
   and MUST NOT attach the other inference provider.
-- **FR-003**: The installation MUST define the allowed provider names, defaulting
-  to `local-llm` and `remote-rh-enmaas`. A workspace naming an unlisted provider MUST be
-  rejected with `Valid=False` before any sandbox exists.
+- **FR-003**: The installation MUST define the allowed **inference** provider
+  names, defaulting to `local-llm` and `remote-rh-enmaas`. A workspace naming an
+  unlisted inference provider — or declaring a class whose provider is not
+  allowlisted — MUST be rejected with `Valid=False` before any sandbox exists.
+  The allowlist does not constrain providers that are not inference providers.
 - **FR-004**: The declared class MUST reach the sandbox so the image selects the
   matching model. A sandbox MUST NOT run a model whose provider it does not
   carry.
 - **FR-005**: `interactive` and `task` MUST both support both classes; no other
   behaviour may differ by class.
-- **FR-006**: An installation MAY require one class. In that mode a workspace
-  declaring the other class MUST be rejected before any sandbox exists.
+- **FR-006**: An installation MAY require one class. The lock compares the
+  **effective** class, so a local-only installation accepts an unclassified
+  workspace (which is local) and rejects one that declares `remote`; a
+  remote-only installation rejects an unclassified workspace.
 - **FR-007**: Each installation MUST be reproducible from a release manifest
   naming the operator, sandbox and publish digests and the contract versions.
 - **FR-008**: A development CRD upgrade MUST NOT break a pinned operator. The
@@ -163,10 +169,15 @@ sandbox appears in the gateway.
   MUST be documented and validated.
 - **FR-010**: A provider the gateway rejects MUST surface as a condition on the
   workspace, never as a partially attached sandbox.
-- **FR-011**: Status MUST report the declared class (`status.inference`) and the
+- **FR-011**: Status MUST report the effective class (`status.inference`) and the
   providers the sandbox actually carries (`status.providers`), so an operator can
   answer "which model may this workspace use, and what is attached" without
-  reading the image or the gateway.
+  reading the image or the gateway. A class the platform had to infer MUST be
+  marked as inferred (`InferenceImplicit`), so nobody believes a workspace runs
+  remote when it does not.
+- **FR-014**: A workspace whose resolved sandbox name exceeds the gateway's
+  19-character limit MUST be rejected with `Valid=False` and a reason naming the
+  limit. The platform MUST NOT truncate the name silently.
 - **FR-012**: The inference providers MUST be named `local-llm` and
   `remote-rh-enmaas`, each created from a profile that declares its own endpoint,
   ports, binaries and credentials. The egress each class requires MUST be
@@ -175,7 +186,9 @@ sandbox appears in the gateway.
 - **FR-013**: Every OpenShell workspace scope the operator uses MUST contain the
   allowed inference providers. A missing provider, or one that does not declare
   the class's endpoint, MUST be reported as a condition before any model call,
-  and MUST NOT leave a half-configured sandbox.
+  and MUST NOT leave a half-configured sandbox. The remote provider's credential
+  MUST be restorable from a Secret by the bootstrap step, never from a value
+  copied into the repository.
 
 ### Key Entities
 
