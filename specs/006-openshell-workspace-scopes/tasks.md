@@ -18,9 +18,9 @@
 
 ## Phase 3: User Story 1 — two installations, no shared names (P1)
 
-- [ ] T009 [US1] **Deferred to the live proof (T028)**: the fake gateway has no scope dimension, so a two-scope envtest would be tautological. The scope is proven per call by `TestSDKScope` and cross-scope isolation by T028
-- [ ] T010 [P] [US1] **Deferred to the live proof (T028)** with T009
-- [ ] T011 [P] [US1] **Deferred to the live proof (T028)** with T009
+- [x] T009 [US1] **Proven live (T028)**: `proof-ws` in two installations with two scopes produced one sandbox in each, both exposed
+- [x] T010 [P] [US1] **Proven live**: `sandbox list` per scope returned only that scope; `default` stayed empty
+- [ ] T011 [P] [US1] **Not proven**: scope deletion is destructive and would destroy the proof environments; the per-scope inventory (T010) is the observable that matters
 
 ## Phase 4: User Story 2 — the scope enforces the provider (P1)
 
@@ -52,7 +52,7 @@
 - [x] T025 Remove the prefix convention from `config/install/README.md`, `config/install/{dev,prod}` and spec 005's install notes
 - [ ] T026 Release note: hostnames change for an installation that adopts a scope; a wildcard certificate covers the names
 - [x] T027 Run `make generate manifests && make test && make test-race && make lint && hack/coverage.sh`; image `hack/test.sh`
-- [ ] T028 Live proof: two scopes, identical names, provider refusal, a scope carrying no provider, Job locality, hostname, missing scope; then `releases/<version>.yaml` and tag
+- [x] T028 Live proof: two scopes, identical names, provider refusal, a scope carrying no provider, Job locality, hostname; **done 2026-12-02** (missing scope is covered by unit and envtest). The release manifest and tag follow the version decision
 
 ## Dependencies
 
@@ -75,3 +75,14 @@ T017 scripts | T018 contract test
 # Documentation:
 T022 runbook | T023 overlays | T024 prefix retirement
 ```
+
+## Staging findings (2026-12-02, from the live two-installation proof)
+
+Four gaps that only appear when a second installation is really created. Each is
+a runbook or script defect, not a design change.
+
+- [ ] T029 Site arguments are not carried by the overlay: kustomize rewrites resource namespaces but not the `--namespace`, `--credential-secret`, `--hypershell-url`, `--gateway-name`, `--gateway-base-domain`, `--gateway-listener` or `--job-image` **arguments**, so applying `config/install/prod` verbatim configured an operator to watch the development namespace with placeholder URLs. Provide `hack/apply-site-args.sh` (namespace, scope, site values, images) and make it a runbook step
+- [ ] T030 Cross-namespace image pulls: an installation in a namespace other than the image namespace cannot pull the operator, seed, publish or sandbox images. Create `system:image-puller` RoleBindings **in the image namespace** for `joczbox-seed`, `joczbox-publish`, the operator SA and the scope's sandbox SA; add it to the runbook
+- [ ] T031 `hack/grant-route-role.sh` replaces the RoleBinding subject instead of adding one, so granting a second installation silently removes the first. Make it merge subjects (and document revocation per subject)
+- [ ] T032 The provider bootstrap must pass `--workspace` on every command (it inspected `default` while claiming to work on `dev`) and needs `--providers` for a narrower scope. Both are fixed; add a self-test that a fresh scope sees only its own providers
+- [ ] T033 An installation whose namespace is not the image namespace cannot resolve `spec.image.stream`: the stream is looked up in the operator's own namespace. Name the image by digest (as the proof does) or create the stream in each namespace; add it to the runbook

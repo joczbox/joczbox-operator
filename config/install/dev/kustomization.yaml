@@ -20,17 +20,17 @@ resources:
   # publish-sandbox policy, and the service accounts the seed/publish Jobs use.
   - ../../bootstrap
 
-patchesJson6902:
-  - target:
-      group: apps
-      version: v1
-      kind: Deployment
-      name: joczbox-operator-controller-manager
-    path: patch-workspace-scope.yaml
-
 patches:
   # The write-mode arguments: writes enabled, gateway listener, publish path and
   # the inference allowlist. The image digests are pinned afterwards by
   # hack/apply-release.sh, which is the single place an installation's software
   # is described.
   - path: ../../overlays/write-mode/manager-write-args.yaml
+  # Appended after the args patch, which replaces the array: the JSON6902 add
+  # would otherwise be discarded.
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: joczbox-operator-controller-manager
+    path: patch-workspace-scope.yaml

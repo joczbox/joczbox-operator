@@ -80,7 +80,42 @@ publish-policy ConfigMaps, and the `joczbox-seed` / `joczbox-publish`
 ServiceAccounts. The load restrictor is needed because the write-mode patch is
 shared with the development overlay.
 
-The Deployment briefly runs `controller:latest`; the next step pins it.
+### 3b. The sandbox image
+
+`spec.image.stream` is resolved **in the installation's namespace**. Only the
+namespace that owns the ImageStream can use a stream name; every other
+installation names the image by digest:
+
+```yaml
+spec:
+  image:
+    digest: image-registry.openshift-image-registry.svc:5000/joczbox/joczbox-image@sha256:…
+```
+
+### 3c. Site arguments and image pulls
+
+The overlay is generic on purpose — it must not carry cluster URLs — and
+kustomize rewrites resource **namespaces**, not the `--namespace` *argument*.
+Patch the site arguments and the image digests after applying:
+
+```sh
+OPERATOR_IMAGE=<digest> JOB_IMAGE=<digest> \
+  hack/apply-site-args.sh joczbox-prod prod
+```
+
+An installation in its own namespace also needs pull rights **in the image
+namespace** for its operator, seed and publish ServiceAccounts and for the
+scope's sandbox ServiceAccount:
+
+```sh
+for sa in joczbox-operator-controller-manager joczbox-seed joczbox-publish; do
+  oc create rolebinding "joczbox-prod-${sa}-puller" -n joczbox \
+    --clusterrole=system:image-puller --serviceaccount="joczbox-prod:${sa}"
+done
+oc create rolebinding joczbox-prod-sandbox-puller -n joczbox \
+  --clusterrole=system:image-puller \
+  --serviceaccount="openshell-<gateway-id>-prod:openshell-gateway-sandbox"
+```
 
 ### 4. Pin the release
 
@@ -99,6 +134,14 @@ for **this** installation's ServiceAccount:
 
 ```sh
 OPERATOR_NAMESPACE=joczbox-dev hack/grant-route-role.sh openshell-d9137def5cbe1181
+```
+
+The grant **replaces** the RoleBinding's subject, so a second grant for another
+installation removes the first. Both subjects must be present:
+
+```sh
+oc get rolebinding -n <gateway-ns> joczbox-operator-route-writer -o json |
+  jq '.subjects'   # must list every installation's ServiceAccount
 ```
 
 Without it, exposure reports `RouteNotApplied` while the sandbox itself is fine.
