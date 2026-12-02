@@ -230,6 +230,11 @@ func applyTaskPublishOutcome(workspace *joczboxv1alpha1.Workspace, generation in
 		status.Message = task.Message(publishStatus.Message)
 		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionTaskFailed,
 			metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishRefused, status.Message, generation)
+		// The attempt no longer reads as a success: the work exists but was not
+		// delivered, and status.task.commit still names it.
+		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionTaskSucceeded,
+			metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishRefused,
+			"the commit was not published", generation)
 	case publishPhaseSucceeded:
 		if status.Phase != joczboxv1alpha1.TaskPhaseFailed || status.Reason != joczboxv1alpha1.ReasonPublishRefused {
 			return

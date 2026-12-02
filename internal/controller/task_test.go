@@ -338,6 +338,11 @@ func TestPublishRefusalFailsTask(t *testing.T) {
 		t.Fatalf("TaskFailed = %+v, want False with a reason", condition)
 	}
 
+	succeeded := conditionOf(workspace, joczboxv1alpha1.ConditionTaskSucceeded)
+	if succeeded == nil || succeeded.Status != metav1.ConditionFalse {
+		t.Fatalf("TaskSucceeded = %+v, want False after a refusal", succeeded)
+	}
+
 	// The commit still derives a publish request, so publish-retry can work.
 	if _, ok := publishRequestFor(workspace); !ok {
 		t.Fatal("a refused publish must still derive its request from the commit")
@@ -349,6 +354,10 @@ func TestPublishRefusalFailsTask(t *testing.T) {
 	applyTaskPublishOutcome(workspace, 1)
 	if workspace.Status.Task.Phase != joczboxv1alpha1.TaskPhaseSucceeded {
 		t.Fatalf("phase = %q after a successful retry, want Succeeded", workspace.Status.Task.Phase)
+	}
+	if condition := conditionOf(workspace, joczboxv1alpha1.ConditionTaskSucceeded); condition == nil ||
+		condition.Status != metav1.ConditionTrue {
+		t.Fatalf("TaskSucceeded = %+v, want True after a successful retry", condition)
 	}
 }
 
