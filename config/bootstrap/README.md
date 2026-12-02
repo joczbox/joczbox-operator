@@ -1,34 +1,31 @@
-# Bootstrap: route ownership in the gateway namespace
+# Provider bootstrap
 
-The operator owns two Kubernetes objects per exposed workspace, and they must
-live in the **gateway namespace** because their backend is the
-`openshell-gateway` Service there:
+The two inference providers a workspace may use are created by an administrator,
+not by the operator: `openshell provider create` needs the workspace `admin`
+role and, for the remote one, the credential value.
 
-- `HTTPRoute` (`<sandbox>-services`)
-- `BackendTrafficPolicy` (`<sandbox>-streaming`)
+| File | Purpose |
+|---|---|
+| `joczbox-local-llm-profile.yaml` | Local inference profile (lab host, three ports, no credential) |
+| `joczbox-remote-rh-enmaas-profile.yaml` | Remote inference profile (hosted endpoint, `ENMAAS_API_KEY`) |
 
-That namespace is dynamic (`openshell-<gateway-id>`), so the grant is applied by
-this bootstrap rather than shipped inside the operator, which must not be able to
-create its own permissions.
-
-## Apply
-
-```sh
-hack/grant-route-role.sh openshell-<gateway-id>
-```
-
-The script renders `gateway-route-role.yaml` with the real namespace, applies it,
-and verifies with `kubectl auth can-i` that the operator's service account can
-create an `HTTPRoute` there and still cannot create a `Sandbox`.
-
-## Revoke
+**The committed copies carry placeholder endpoints** (`lab.example.com`,
+`remote.example.com`). Provider endpoints must never enter this repository's
+history: copy both files to `config/site/` (git-ignored), set the real endpoints
+there, and import from that directory.
 
 ```sh
-hack/grant-route-role.sh --delete openshell-<gateway-id>
+# 1. credential, outside the operator's namespace
+kubectl create namespace joczbox-bootstrap --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n joczbox-bootstrap create secret generic joczbox-enmaas \
+  --from-literal=ENMAAS_API_KEY="$ENMAAS_API_KEY" --dry-run=client -o yaml | kubectl apply -f -
+
+# 2. profiles with the real endpoints, then the providers
+hack/bootstrap-providers.sh            # reads joczbox-bootstrap/joczbox-enmaas
+hack/bootstrap-providers.sh --dry-run  # prints what it would do
 ```
 
-## Why not a ClusterRole
-
-The operator only needs two resource kinds in one namespace. A ClusterRole would
-grant route ownership in every namespace, which the single-project model
-deliberately avoids.
+A provider is created from a profile by name; there is no rename. A second run
+imports (or updates) the profiles and refreshes the remote credential, so
+rotation is the same command. The operator never reads either profile or the
+Secret; it attaches the provider by name and reports what the sandbox carries.

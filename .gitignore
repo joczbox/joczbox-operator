@@ -28,3 +28,6 @@
 /cover.out
 cover-race.out
 /testbin/
+
+# Site overlay: real provider endpoints, never committed.
+config/site/

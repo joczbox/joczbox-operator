@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# Create or refresh the two inference providers in every scope the operator uses.
+#
+# The operator cannot do this: creating a provider needs the workspace `admin`
+# role, and a credential the operator must not hold. This script is the admin
+# step. It reads the remote credential from a Secret that lives outside the
+# operator's namespace, so the operator can never read it.
+#
+# Defaults:
+#   secret     joczbox-bootstrap/joczbox-enmaas  (key ENMAAS_API_KEY)
+#   profiles   config/site                        (real endpoints, untracked)
+#   gateway    $OPENSHELL_GATEWAY or dev-gateway
+#
+# Usage:
+#   hack/bootstrap-providers.sh                 # Secret-backed (default)
+#   hack/bootstrap-providers.sh --from-env      # explicit opt-in, key in env
+#   hack/bootstrap-providers.sh --dry-run       # print what would run
+set -uo pipefail
+
+secret="joczbox-bootstrap/joczbox-enmaas"
+secret_key="ENMAAS_API_KEY"
+profile_dir="config/site"
+gateway=${OPENSHELL_GATEWAY:-dev-gateway}
+scope=${OPENSHELL_WORKSPACE:-default}
+from_env=0
+dry_run=0
+
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --secret) secret=${2:?--secret needs <namespace>/<name>}; shift 2 ;;
+    --secret-key) secret_key=${2:?--secret-key needs a key name}; shift 2 ;;
+    --profiles) profile_dir=${2:?--profiles needs a directory}; shift 2 ;;
+    --gateway) gateway=${2:?--gateway needs a name}; shift 2 ;;
+    --workspace) scope=${2:?--workspace needs a scope}; shift 2 ;;
+    --from-env) from_env=1; shift ;;
+    --dry-run) dry_run=1; shift ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+
+say() { printf '%s\n' "$*"; }
+fail() { echo "bootstrap-providers: $*" >&2; exit 1; }
+run() {
+  if [[ $dry_run -eq 1 ]]; then
+    say "  + $*"
+    return 0
+  fi
+  "$@"
+}
+
+command -v openshell >/dev/null || fail "openshell is not on PATH"
+
+local_profile="$profile_dir/joczbox-local-llm-profile.yaml"
+remote_profile="$profile_dir/joczbox-remote-rh-enmaas-profile.yaml"
+for profile in "$local_profile" "$remote_profile"; do
+  [[ -f $profile ]] || fail "missing $profile; copy config/bootstrap/*-profile.yaml to $profile_dir and set the real endpoints (they are not committed)"
+done
+
+# The credential stays in a variable and is passed as a command prefix, so it is
+# never an argument in the process list and never printed.
+credential() {
+  if [[ $from_env -eq 1 ]]; then
+    [[ -n ${ENMAAS_API_KEY:-} ]] || fail "--from-env needs ENMAAS_API_KEY in the environment"
+    printf '%s' "$ENMAAS_API_KEY"
+    return 0
+  fi
+  local namespace=${secret%%/*} name=${secret##*/}
+  [[ $namespace != "$secret" ]] || fail "--secret must be <namespace>/<name>"
+  command -v kubectl >/dev/null || fail "kubectl is not on PATH (needed to read $secret)"
+  local value
+  value=$(kubectl -n "$namespace" get secret "$name" -o "jsonpath={.data.$secret_key}" 2>/dev/null | base64 -d) ||
+    fail "cannot read $namespace/$name key $secret_key"
+  [[ -n $value ]] || fail "$namespace/$name has no $secret_key"
+  printf '%s' "$value"
+}
+
+provider_exists() { # name
+  # A dry run must not need a reachable gateway.
+  [[ $dry_run -eq 1 ]] && return 1
+  openshell -g "$gateway" provider get "$1" >/dev/null 2>&1
+}
+
+import_profile() { # file
+  say "profile: $(basename "$1")"
+  if ! run openshell -g "$gateway" profile import --file "$1"; then
+    # A second import of the same id is refused; update is the refresh path.
+    run openshell -g "$gateway" profile update --file "$1" || fail "cannot import or update $(basename "$1")"
+  fi
+}
+
+say "gateway=$gateway scope=$scope profiles=$profile_dir"
+
+import_profile "$local_profile"
+say "provider: local-llm (type joczbox-local-llm, no credential)"
+if provider_exists local-llm; then
+  say "  exists, left as is"
+else
+  run openshell -g "$gateway" provider create --name local-llm --type joczbox-local-llm ||
+    fail "cannot create local-llm"
+fi
+
+import_profile "$remote_profile"
+say "provider: remote-rh-enmaas (type joczbox-remote-rh-enmaas, credential from $secret)"
+key=""
+if [[ $dry_run -eq 1 ]]; then
+  say "  credential would be read from $secret, key $secret_key"
+else
+  key=$(credential)
+fi
+if provider_exists remote-rh-enmaas; then
+  # Rotation: update keeps the name and replaces the credential.
+  if [[ $dry_run -eq 1 ]]; then
+    say "  + ENMAAS_API_KEY=<redacted> openshell -g $gateway provider update --name remote-rh-enmaas --credential $secret_key"
+  else
+    ENMAAS_API_KEY="$key" openshell -g "$gateway" provider update --name remote-rh-enmaas \
+      --credential "$secret_key" || fail "cannot refresh remote-rh-enmaas"
+  fi
+  say "  refreshed"
+else
+  if [[ $dry_run -eq 1 ]]; then
+    say "  + ENMAAS_API_KEY=<redacted> openshell -g $gateway provider create --name remote-rh-enmaas --type joczbox-remote-rh-enmaas --credential $secret_key"
+  else
+    ENMAAS_API_KEY="$key" openshell -g "$gateway" provider create --name remote-rh-enmaas \
+      --type joczbox-remote-rh-enmaas --credential "$secret_key" || fail "cannot create remote-rh-enmaas"
+    say "  created"
+  fi
+fi
+unset key
+
+if [[ $dry_run -eq 1 ]]; then
+  say "dry run: nothing was changed"
+  exit 0
+fi
+
+for name in local-llm remote-rh-enmaas; do
+  # `provider get` lists credential keys, never values.
+  if openshell -g "$gateway" provider get "$name" | sed -E 's/(: ).*/\1<redacted>/' | grep -q "Name: $name"; then
+    say "verified: $name"
+  else
+    fail "$name is not readable after the bootstrap"
+  fi
+done
+
+say "done: both providers exist in $gateway/$scope"
+say "next: confirm the lab egress ports in the installation's policy profile, and that the operator may attach both"
