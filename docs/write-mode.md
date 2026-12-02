@@ -342,7 +342,7 @@ The pinned kubeconfig in the org workspace expires with the OIDC token. After
 
 ```sh
 hack/kubeconfig-repin.sh \
-  --context default/api-okd-kieley-io:6443/cluster-admin \
+  --context default/api.example.com:6443/cluster-admin \
   --out ../.opencode/kube/okd.yaml
 ```
 

@@ -7,7 +7,7 @@
 #
 # Example (the joczbox org workspace):
 #   hack/kubeconfig-repin.sh \
-#     --context default/api-okd-kieley-io:6443/cluster-admin \
+#     --context default/api.example.com:6443/cluster-admin \
 #     --out ../.opencode/kube/okd.yaml
 #
 # The written file is mode 600 and is validated against the API before it

@@ -135,7 +135,7 @@ event).
 ## Verification
 
 ```sh
-KUBECONFIG_CONTEXT=default/api-okd-kieley-io:6443/cluster-admin
+KUBECONFIG_CONTEXT=default/api.example.com:6443/cluster-admin
 NS=joczbox
 
 # 1. Nothing cluster-scoped belongs to this operator.
