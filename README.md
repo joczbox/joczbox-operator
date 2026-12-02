@@ -235,6 +235,49 @@ publish policy (`config/bootstrap/policy-publish.yaml`) must omit the L4
 `config/bootstrap/forgejo-push-profile.yaml`; importing it is a workspace-admin
 hand-off. See [`docs/write-mode.md`](docs/write-mode.md#credential-relief-stage-3).
 
+### Task workspaces
+
+`mode: task` runs one unattended agent invocation instead of giving a person a
+terminal. The operator writes a versioned payload into the workspace sandbox, the
+sandbox supervisor applies the named OpenSpec change, and the operator reads a
+versioned result back — it never execs into the sandbox and needs no `oc rsh`:
+
+```yaml
+spec:
+  mode: task
+  org: forgejo.example.com/forgejo
+  seed:
+    forgeURL: https://forgejo.example.com
+    owner: forgejo
+    repos: [{ name: example-repo, revision: main }]
+  task:
+    repo: example-repo
+    change: add-secondary-colours
+  exposure: { mode: none }
+```
+
+The branch is derived (`opsx/<change>`), the change directory must exist in the
+seeded checkout, and a run that produces a commit publishes itself — no publish
+annotation. `status.task` reports `phase` (`Pending`, `Running`, `Succeeded`,
+`NoChanges`, `Failed`, `TimedOut`), `attempt`, `commit`, `payloadHash` and a
+redacted, bounded `message`.
+
+| Annotation | Effect |
+|---|---|
+| `joczbox.kieley.io/task-retry` | a new value restarts a failed or timed-out attempt in place: the supervisor resets the work tree and re-runs. Refused once the attempt reaches four. |
+| `joczbox.kieley.io/publish-retry` | re-publishes after a failed or refused publish, never re-running the agent. A refused publish is `Failed(PublishRefused)` and keeps the commit. |
+
+The operator owns the deadline (`startedAt + timeoutSeconds + 2m`), so a wedged
+or unreachable sandbox still fails. The task documents are
+`joczbox.task/v1` and `joczbox.task-result/v1`; the contract and the failure
+mapping are in
+[`specs/004-task-mode-workspaces/contracts/task-api.md`](specs/004-task-mode-workspaces/contracts/task-api.md).
+
+The agent runs on the hosted provider the image configures
+(`HOSTED_LLM_BASE_URL`, key `ENMAAS_API_KEY`); the runner selects the model with
+`--model`, default `hosted/rits/zai-org/glm-5-3`. The lab endpoint is shared and
+is not used for unattended runs.
+
 ### Pairing link (OpenCode web login)
 
 `hack/pairing-link.sh example-workspace` mints one, waits for the Secret, and prints
@@ -299,6 +342,11 @@ carries `observedGeneration`. See
 | `joczbox_workspace_exposed{namespace,name}` | gauge | 1 when the declared service is published and its route applied; removed on deletion |
 | `joczbox_workspace_sandbox_create_total{outcome}` | counter | Create attempts: `created`, `collision`, `failed`, `writes_disabled` |
 | `joczbox_workspace_sandbox_delete_total{outcome}` | counter | Delete attempts: `deleted`, `refused`, `failed` |
+| `joczbox_workspace_seed_total{result}` | counter | Seed attempts by outcome |
+| `joczbox_workspace_publish_total{result}` | counter | Publish attempts: `succeeded`, `refused`, `failed` |
+| `joczbox_workspace_publish_duration_seconds` | histogram | Publish wall time |
+| `joczbox_workspace_task_total{result}` | counter | Task attempts: `succeeded`, `no-changes`, `timed-out`, `model-unavailable`, `missing-change`, `agent-failed` |
+| `joczbox_workspace_task_duration_seconds` | histogram | Task attempt wall time |
 | `joczbox_gateway_request_duration_seconds{operation,outcome}` | histogram | Gateway latency by operation and outcome |
 | `joczbox_gateway_auth_failures_total` | counter | Rejected credentials (a sustained rate means the credential is wrong) |
 

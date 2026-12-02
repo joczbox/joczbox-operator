@@ -17,7 +17,10 @@ resource per organization workspace; the sandbox is an instance it references.
 | `exposure.baseDomain` | string | no | Public domain, e.g. `gw.example.com`. Empty falls back to `--gateway-base-domain`; a `service` exposure without either reports `BaseDomainMissing`. |
 | `exposure.serviceName` | string | no | Gateway service name, default `svc`. Changing it exposes the new name; the previous gateway service is not withdrawn automatically. |
 | `policyProfile` | string | no | ConfigMap holding the sandbox policy, default `joczbox-sandbox-policy`. Read once per new generation and passed at create; a missing or invalid profile sets `Valid=False` and leaves a running sandbox untouched. A change does not re-apply policy to a running sandbox (plan 0003). |
-| `mode` | string | no | Workspace purpose: `interactive` (default) or `task`. Only `interactive` is implemented; `task` is rejected. The mode selects the behaviour bundle (image default, entrypoint, policy, providers, exposure, lifecycle, stages). |
+| `mode` | string | no | Workspace purpose: `interactive` (default) or `task`. The mode selects the behaviour bundle (image default, entrypoint, policy, providers, exposure, lifecycle, stages). |
+| `task.repo` | string | with `mode: task` | A repository declared in `spec.seed.repos`. Runtime-validated: the schema cannot require it conditionally, so a missing or unseeded value reports `Valid=False`. |
+| `task.change` | string | with `mode: task` | OpenSpec change name (kebab-case); the branch is derived as `opsx/<change>` and the change directory must exist in the seeded checkout. |
+| `task.timeoutSeconds` | integer 60–7200 | no | Bounds the agent run. No CRD default: a nested default would materialise an empty `task` block and fail every interactive workspace. The operator applies 1800 s. |
 | `seed.repos[]` | list | no | Repositories to materialise: `name` (DNS label, at most 10, unique) and `revision` (branch, tag or commit; empty means the default branch). |
 | `seed.forgeURL` | string | no | Clone base for the declared repositories, e.g. `https://forgejo.example.com`. It is independent of the `/sandbox/src/<host>/<org>` layout, so the same workspace works for Forgejo and GitHub. Empty derives `https://github.com`. The publish target uses the same base. |
 | `seed.owner` | string | no | Repository owner in the clone URL. Empty uses the last segment of `spec.org` (`github.com/joczbox` → `joczbox`). For the in-cluster Forgejo the owner is usually `forgejo`. |
@@ -58,6 +61,9 @@ resource. With a pin it only adopts; a set-but-missing sandbox is an error.
 | `Exposed` | Is the declared service published and its route applied? | `ExposureDisabled` (mode `none` or the write path is off), `BaseDomainMissing`, `GatewayExposeFailed`, `RouteNotApplied`. A false `Exposed` never disturbs the sandbox. |
 | `Seeded` | Are the declared repositories, layout and context present? | `SeedInProgress`, `SeedPartial` (some repos failed), `SeedFailed`, `SeedSkipped` (no repos declared; True). A false `Seeded` never disturbs the sandbox. |
 | `Published` | Did the latest publish request succeed? | `PublishInProgress`, `PublishRefused` (invalid or unsafe target; no push), `PublishFailed` (the Job failed or produced no PR URL). |
+| `TaskRunning` | Is an attempt in flight? | Cleared to `False` as soon as the attempt is terminal. |
+| `TaskSucceeded` | Did the attempt produce a commit? | `Succeeded`; `status.task.commit` names it and the publish request is derived from it. |
+| `TaskFailed` | Is the attempt terminal without a deliverable result? | `TimedOut`, `ModelUnavailable`, `AgentFailed`, `MissingChange`, `PublishRefused`, `RetryRefused`. |
 
 Reasons: `ValidationSucceeded`, `ValidationFailed`, `SandboxMoveUnconfirmed`,
 `SandboxCreated`, `SandboxAdopted`, `SandboxFound`,
