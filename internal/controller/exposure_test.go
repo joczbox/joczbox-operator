@@ -1041,8 +1041,7 @@ func TestExposureAcceptanceGating(t *testing.T) {
 		{
 			name:       "a route accepted by another gateway does not count",
 			reader:     &fakeRouteStatusReader{Gateway: "other-gateway"},
-			wantReason: joczboxv1alpha1.ReasonRoutePending,
-			wantQueue:  routeStatusRequeue,
+			wantReason: joczboxv1alpha1.ReasonRouteNotAccepted,
 		},
 	}
 	for _, tc := range cases {
@@ -1190,5 +1189,17 @@ func TestCleanupPreviousScope(t *testing.T) {
 	}
 	if !sameStrings(routes.Deleted, want) {
 		t.Fatalf("deleted = %v, want %v", routes.Deleted, want)
+	}
+}
+
+func TestRouteAcceptanceNoStatusIsPending(t *testing.T) {
+	route := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "gateway.networking.k8s.io/v1",
+		"kind":       "HTTPRoute",
+		"metadata":   map[string]any{"name": "route", "namespace": "gw"},
+	}}
+	failure := routeAcceptanceFailure(route, "gw", "gw", "grpc")
+	if failure == nil || failure.reason != joczboxv1alpha1.ReasonRoutePending {
+		t.Fatalf("failure = %+v, want RoutePending", failure)
 	}
 }

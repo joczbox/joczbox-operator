@@ -399,7 +399,7 @@ func (r *WorkspaceReconciler) reconcileExposure(ctx context.Context, workspace *
 	// deployment cannot write or verify them. The condition still says why the
 	// exposure is not ready.
 	for _, target := range targets {
-		if service, found := findExposedService(services, target.Service); found {
+		if service, found := findExposedService(services, target.Service); found && service.TargetPort == uint32(target.Port) {
 			mergeExposedService(&workspace.Status, service, target.PairURL)
 		}
 	}
@@ -662,6 +662,13 @@ func routeAcceptanceFailure(route *unstructured.Unstructured, gateway, namespace
 			}
 		}
 		return nil
+	}
+	if len(parents) > 0 {
+		return &exposureFailure{
+			reason: joczboxv1alpha1.ReasonRouteNotAccepted,
+			message: fmt.Sprintf("HTTPRoute %s is not accepted by Gateway %s/%s (section %s); its status names a different parent",
+				route.GetName(), namespace, gateway, section),
+		}
 	}
 	return &exposureFailure{
 		reason:  joczboxv1alpha1.ReasonRoutePending,
