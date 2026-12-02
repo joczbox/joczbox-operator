@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -187,6 +188,22 @@ func (r *WorkspaceReconciler) reconcileDelete(ctx context.Context, workspace *jo
 		return r.reportDeleteFailure(ctx, workspace, generation, "delete the pull grant", err), nil
 	}
 
+	// 4b. Remove the short-lived publish sandbox. It carries no owner reference
+	// (it is created through the gateway), so a workspace deleted mid-publish
+	// would otherwise orphan it.
+	if publishSandbox := publishSandboxForDeletion(workspace, sandboxName); publishSandbox != "" {
+		if err := writer.DeleteSandbox(ctx, publishSandbox); err != nil {
+			return r.reportDeleteFailure(ctx, workspace, generation, "delete the publish sandbox", err), nil
+		}
+		if _, verifyErr := gw.GetSandbox(ctx, publishSandbox); verifyErr == nil {
+			return r.reportDeleteFailure(ctx, workspace, generation, "verify the publish sandbox is gone",
+				NewTransientError(joczboxv1alpha1.ReasonSandboxTerminating,
+					"publish sandbox %q is still present after the delete", publishSandbox)), nil
+		} else if !errors.Is(verifyErr, gateway.ErrNotFound) {
+			return r.reportDeleteFailure(ctx, workspace, generation, "verify the publish sandbox is gone", verifyErr), nil
+		}
+	}
+
 	// 5. Release the resource.
 	controllerutil.RemoveFinalizer(workspace, FinalizerName)
 	if err := r.Update(ctx, workspace); err != nil {
@@ -195,6 +212,20 @@ func (r *WorkspaceReconciler) reconcileDelete(ctx context.Context, workspace *jo
 	observeSandboxDelete("deleted")
 	logf.FromContext(ctx).Info("workspace deletion completed", "sandbox", sandboxName)
 	return ctrl.Result{}, nil
+}
+
+// publishSandboxForDeletion names the short-lived publish sandbox a workspace
+// still owns, if any. The workspace's own sandbox is never returned: it is
+// deleted by the step above.
+func publishSandboxForDeletion(workspace *joczboxv1alpha1.Workspace, workspaceSandbox string) string {
+	if workspace.Status.Publish == nil {
+		return ""
+	}
+	name := strings.TrimSpace(workspace.Status.Publish.SandboxName)
+	if name == "" || name == workspaceSandbox {
+		return ""
+	}
+	return name
 }
 
 // reportDeleteFailure records why the deletion cannot proceed and retries.

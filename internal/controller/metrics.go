@@ -67,6 +67,22 @@ var (
 		Buckets: prometheus.DefBuckets,
 	})
 
+	// taskTotal counts task attempts by outcome: succeeded, no-changes,
+	// timed-out, model-unavailable, missing-change, agent-failed.
+	taskTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "joczbox_workspace_task_total",
+		Help: "Workspace task attempts by outcome.",
+	}, []string{"result"})
+
+	// taskDuration observes how long a task attempt takes, from the payload
+	// delivery to the terminal result. The supervisor owns the run; this is
+	// what an operator can see.
+	taskDuration = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    "joczbox_workspace_task_duration_seconds",
+		Help:    "Workspace task attempt wall time in seconds.",
+		Buckets: []float64{30, 60, 120, 300, 600, 900, 1800, 3600, 7200},
+	})
+
 	// sandboxDeleteTotal counts delete attempts by outcome: deleted, refused,
 	// failed.
 	sandboxDeleteTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -91,7 +107,7 @@ var (
 
 func init() {
 	metrics.Registry.MustRegister(reconcileTotal, reconcileDuration, sandboxReady, workspaceExposed, sandboxCreateTotal, sandboxDeleteTotal,
-		seedTotal, publishTotal, publishDuration)
+		seedTotal, publishTotal, publishDuration, taskTotal, taskDuration)
 }
 
 // observeSeed records one seed attempt by outcome.
@@ -110,6 +126,18 @@ func observePublish(result string, seconds float64) {
 	publishTotal.WithLabelValues(result).Inc()
 	if seconds > 0 {
 		publishDuration.Observe(seconds)
+	}
+}
+
+// observeTask records one finished task attempt by outcome and wall time. A
+// publish refusal is counted by observePublish, not here: the run succeeded.
+func observeTask(result string, seconds float64) {
+	if result == "" {
+		result = "failed"
+	}
+	taskTotal.WithLabelValues(result).Inc()
+	if seconds > 0 {
+		taskDuration.Observe(seconds)
 	}
 }
 

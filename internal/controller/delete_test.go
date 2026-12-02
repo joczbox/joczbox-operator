@@ -148,6 +148,35 @@ var _ = Describe("Workspace deletion (US4)", func() {
 		Expect(apierrors.IsNotFound(err)).To(BeTrue(), "the resource must be released after verified deletion, got %v", err)
 	})
 
+	It("deletes the short-lived publish sandbox before releasing", func() {
+		harness := newCreateHarness()
+		workspace := createdWorkspace(harness, "published-away")
+		harness.sandboxes["pub-abc123"] = gateway.Sandbox{Name: "pub-abc123", Phase: "Ready"}
+		harness.writer.DeleteFn = func(_ context.Context, name string) error {
+			delete(harness.sandboxes, name)
+			return nil
+		}
+		reconciler := harness.reconciler()
+		reconciler.GatewayBaseDomain = testBaseDomain
+
+		latest := fetchWorkspace(workspace)
+		latest.Status.Publish = &joczboxv1alpha1.PublishStatus{
+			Request: "repo-a:opsx/add-x", Phase: publishPhaseSucceeded, SandboxName: "pub-abc123",
+		}
+		Expect(k8sClient.Status().Update(ctx, latest)).To(Succeed())
+		latest.Annotations = map[string]string{joczboxv1alpha1.AnnotationConfirmDelete: "published-away"}
+		Expect(k8sClient.Update(ctx, latest)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, latest)).To(Succeed())
+
+		reconcileOnce(reconciler, latest)
+
+		Expect(harness.writer.Deleted).To(ContainElements("published-away", "pub-abc123"))
+		Expect(harness.sandboxes).NotTo(HaveKey("pub-abc123"), "the publish sandbox must not be orphaned")
+		gone := &joczboxv1alpha1.Workspace{}
+		err := k8sClient.Get(ctx, client.ObjectKeyFromObject(workspace), gone)
+		Expect(apierrors.IsNotFound(err)).To(BeTrue(), "the resource must be released, got %v", err)
+	})
+
 	It("retries and verifies when the delete times out while completing", func() {
 		harness := newCreateHarness()
 		workspace := createdWorkspace(harness, "slow-delete")

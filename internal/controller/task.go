@@ -155,6 +155,7 @@ func settleTaskRunning(workspace *joczboxv1alpha1.Workspace, generation int64) {
 // collectTaskResult reads the supervisor's result and records the outcome.
 func (r *WorkspaceReconciler) collectTaskResult(ctx context.Context, workspace *joczboxv1alpha1.Workspace, status *joczboxv1alpha1.TaskStatus, sandbox gateway.Sandbox, runner task.Runner, generation int64) {
 	if taskTimedOut(status, workspace.Spec.Task, time.Now()) {
+		observeTask("timed-out", taskElapsed(status))
 		r.failTask(workspace, status, generation, joczboxv1alpha1.ReasonTaskTimedOut,
 			fmt.Sprintf("the run exceeded its %ds budget", int(effectiveTaskTimeout(workspace.Spec.Task).Seconds())))
 		return
@@ -184,27 +185,33 @@ func (r *WorkspaceReconciler) collectTaskResult(ctx context.Context, workspace *
 
 	switch outcome := task.Classify(result); outcome {
 	case task.OutcomeSucceeded:
+		observeTask("succeeded", taskElapsed(status))
 		status.Phase = joczboxv1alpha1.TaskPhaseSucceeded
 		status.Reason = string(joczboxv1alpha1.TaskPhaseSucceeded)
 		status.Message = fmt.Sprintf("committed %s on %s", result.Commit, task.BranchFor(workspace.Spec.Task.Change))
 		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionTaskSucceeded,
 			metav1.ConditionTrue, string(joczboxv1alpha1.TaskPhaseSucceeded), status.Message, generation)
 	case task.OutcomeNoChanges:
+		observeTask("no-changes", taskElapsed(status))
 		status.Phase = joczboxv1alpha1.TaskPhaseNoChanges
 		status.Reason = string(joczboxv1alpha1.TaskPhaseNoChanges)
 		status.Message = "the agent finished without changing a file"
 		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionNoChanges,
 			metav1.ConditionTrue, string(joczboxv1alpha1.TaskPhaseNoChanges), status.Message, generation)
 	case task.OutcomeTimedOut:
+		observeTask("timed-out", taskElapsed(status))
 		r.failTask(workspace, status, generation, joczboxv1alpha1.ReasonTaskTimedOut,
 			"the agent run was terminated by its timeout")
 	case task.OutcomeModelUnavailable:
+		observeTask("model-unavailable", taskElapsed(status))
 		r.failTask(workspace, status, generation, joczboxv1alpha1.ReasonTaskModelUnavailable,
 			"the model backing the agent is unavailable")
 	case task.OutcomeInvalid:
+		observeTask("missing-change", taskElapsed(status))
 		r.failTask(workspace, status, generation, joczboxv1alpha1.ReasonTaskMissingChange,
 			fmt.Sprintf("openspec/changes/%s is not present in the seeded checkout", workspace.Spec.Task.Change))
 	default:
+		observeTask("agent-failed", taskElapsed(status))
 		r.failTask(workspace, status, generation, joczboxv1alpha1.ReasonTaskAgentFailed,
 			firstNonEmpty(result.OutputTail, "the agent exited unsuccessfully"))
 	}

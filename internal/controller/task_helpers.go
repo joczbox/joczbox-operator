@@ -45,6 +45,23 @@ func taskDeadline(status *joczboxv1alpha1.TaskStatus, task joczboxv1alpha1.TaskS
 // without waiting for an unrelated event.
 const taskPoll = 15 * time.Second
 
+// taskElapsed is the wall time of the current attempt, for the metric. It is
+// zero when the attempt never started.
+func taskElapsed(status *joczboxv1alpha1.TaskStatus) float64 {
+	if status == nil || status.StartedAt == nil {
+		return 0
+	}
+	end := time.Now()
+	if status.FinishedAt != nil {
+		end = status.FinishedAt.Time
+	}
+	elapsed := end.Sub(status.StartedAt.Time).Seconds()
+	if elapsed < 0 {
+		return 0
+	}
+	return elapsed
+}
+
 // taskRequeueDelay is how long the controller may sleep before it must look at
 // a running task again. Zero means no task is running.
 func taskRequeueDelay(workspace *joczboxv1alpha1.Workspace) time.Duration {
