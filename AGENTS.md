@@ -87,9 +87,17 @@ work runs in the `github.com:joczbox` zellij session, `joczbox-operator` tab,
 with the shell rooted at `<workspace>`.
 Worktrees are driven from this tab with `git -C <worktree>`.
 
-Task list: `specs/001-workspace-operator-s0/tasks.md` (T001…T048). Work in
-order; tests before implementation within a user story; commit per task or
-logical group.
+**A promoted plan's implementation runs on its SpecKit feature branch, never on
+`main`.** The branch is `NNN-slug`, created with
+`.specify/scripts/bash/create-new-feature.sh` (the same branch name in
+`joczbox-image` when the increment crosses both repositories). The specification
+may be committed to `main` before the branch exists; implementation starts only
+once the branch is created and checked out, and `main` moves again only by
+merge.
+
+Task list: the active spec's `specs/NNN-…/tasks.md` (currently
+`specs/005-environments-and-inference/tasks.md`). Work in order; tests before
+implementation within a user story; commit per task or logical group.
 
 ## Convention Packs
 
