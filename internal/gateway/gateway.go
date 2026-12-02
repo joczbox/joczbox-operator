@@ -56,6 +56,7 @@ type Condition struct {
 
 // Sandbox is the observed sandbox state.
 type Sandbox struct {
+	ID            string
 	Name          string
 	Phase         string
 	Conditions    []Condition

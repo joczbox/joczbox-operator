@@ -697,6 +697,11 @@ spec:
               policyVersion:
                 format: int32
                 type: integer
+              providerEnvDeliveredFor:
+                description: |-
+                  ProviderEnvDeliveredFor is the sandbox identity and provider set for
+                  which the app service was started with the provider environment.
+                type: string
               providers:
                 description: Providers lists the providers the sandbox actually carries,
                   sorted.
@@ -743,6 +748,9 @@ spec:
                     format: date-time
                     type: string
                 type: object
+              sandboxID:
+                description: SandboxID is the gateway identity of the observed sandbox.
+                type: string
               sandboxName:
                 description: SandboxName is the observed sandbox instance (pinned
                   name or CR name).

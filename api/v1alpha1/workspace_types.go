@@ -37,6 +37,10 @@ const (
 	// ConditionInference reports the effective inference class and whether it
 	// was declared or inferred as the privacy-preserving default.
 	ConditionInference = "Inference"
+	// ConditionProviderEnv reports whether the app service was started with the
+	// provider's credential placeholder. The placeholder is a gateway handle;
+	// the real credential never enters the sandbox.
+	ConditionProviderEnv = "ProviderEnv"
 	// ConditionPublished reports the outcome of the latest publish request.
 	ConditionPublished = "Published"
 	// ConditionTaskRunning reports an attempt in flight.
@@ -78,6 +82,10 @@ const (
 	ReasonRouteBackendUnresolved = "RouteBackendUnresolved"
 	ReasonBaseDomainMissing      = "BaseDomainMissing"
 	ReasonWritesDisabled         = "WritesDisabled"
+	ReasonProviderEnvDelivered   = "ProviderEnvDelivered"
+	ReasonProviderEnvNotRequired = "ProviderEnvNotRequired"
+	ReasonProviderEnvPending     = "ProviderEnvPending"
+	ReasonProviderEnvFailed      = "ProviderEnvDeliveryFailed"
 	// Task-specific reasons, reported on the task conditions.
 	ReasonTaskTimedOut         = "TimedOut"
 	ReasonTaskModelUnavailable = "ModelUnavailable"
@@ -593,6 +601,15 @@ type WorkspaceStatus struct {
 	// SandboxName is the observed sandbox instance (pinned name or CR name).
 	// +optional
 	SandboxName string `json:"sandboxName,omitempty"`
+
+	// SandboxID is the gateway identity of the observed sandbox.
+	// +optional
+	SandboxID string `json:"sandboxID,omitempty"`
+
+	// ProviderEnvDeliveredFor is the sandbox identity and provider set for
+	// which the app service was started with the provider environment.
+	// +optional
+	ProviderEnvDeliveredFor string `json:"providerEnvDeliveredFor,omitempty"`
 
 	// +optional
 	Gateway GatewayState `json:"gateway,omitempty"`
