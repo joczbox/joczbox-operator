@@ -14,6 +14,7 @@
 # Usage:
 #   hack/bootstrap-providers.sh                 # Secret-backed (default)
 #   hack/bootstrap-providers.sh --from-env      # explicit opt-in, key in env
+#   hack/bootstrap-providers.sh --replace       # delete and recreate a retyped provider
 #   hack/bootstrap-providers.sh --dry-run       # print what would run
 set -uo pipefail
 
@@ -24,6 +25,7 @@ gateway=${OPENSHELL_GATEWAY:-dev-gateway}
 scope=${OPENSHELL_WORKSPACE:-default}
 from_env=0
 dry_run=0
+replace=0
 
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -33,6 +35,7 @@ while [[ $# -gt 0 ]]; do
     --gateway) gateway=${2:?--gateway needs a name}; shift 2 ;;
     --workspace) scope=${2:?--workspace needs a scope}; shift 2 ;;
     --from-env) from_env=1; shift ;;
+    --replace) replace=1; shift ;;
     --dry-run) dry_run=1; shift ;;
     -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
@@ -92,24 +95,56 @@ provider_exists() { # name
   openshell -g "$gateway" provider get "$1" >/dev/null 2>&1
 }
 
+profile_id() { awk '/^id:/{print $2; exit}' "$1"; }
+
 import_profile() { # file
-  say "profile: $(basename "$1")"
+  local id
+  id=$(profile_id "$1")
+  [[ -n $id ]] || fail "$(basename "$1") has no id"
+  say "profile: $(basename "$1") ($id)"
   if ! run openshell -g "$gateway" profile import --file "$1"; then
-    # A second import of the same id is refused; update is the refresh path.
-    run openshell -g "$gateway" profile update --file "$1" || fail "cannot import or update $(basename "$1")"
+    # A second import of the same id is refused; update is the refresh path and
+    # takes the id as a positional argument.
+    run openshell -g "$gateway" profile update --file "$1" "$id" ||
+      fail "cannot import or update $(basename "$1")"
   fi
+}
+
+provider_type() { # name
+  openshell -g "$gateway" provider get "$1" 2>/dev/null |
+    awk -F': *' '/^[[:space:]]*Type:/{print $2; exit}'
+}
+
+# ensure_provider creates the provider, or reports why it cannot.
+# Returns 0 when the provider now exists with the requested type.
+ensure_provider() { # name type
+  local name=$1 type=$2 existing
+  if ! provider_exists "$name"; then
+    run openshell -g "$gateway" provider create --name "$name" --type "$type" ||
+      fail "cannot create $name"
+    return 0
+  fi
+  existing=$(provider_type "$name")
+  if [[ $existing == "$type" ]]; then
+    say "  exists with type $type"
+    return 0
+  fi
+  # A provider cannot be retyped: the type comes from the profile it was created
+  # from. Retiring the old one is a deliberate act.
+  if [[ $replace -eq 0 ]]; then
+    fail "$name exists with type '$existing'; the profile is '$type'. A provider cannot be retyped — pass --replace to delete and recreate it"
+  fi
+  say "  replacing $name (type $existing -> $type)"
+  run openshell -g "$gateway" provider delete "$name" || fail "cannot delete $name"
+  run openshell -g "$gateway" provider create --name "$name" --type "$type" ||
+    fail "cannot create $name"
 }
 
 say "gateway=$gateway scope=$scope profiles=$profile_dir"
 
 import_profile "$local_profile"
 say "provider: local-llm (type joczbox-local-llm, no credential)"
-if provider_exists local-llm; then
-  say "  exists, left as is"
-else
-  run openshell -g "$gateway" provider create --name local-llm --type joczbox-local-llm ||
-    fail "cannot create local-llm"
-fi
+ensure_provider local-llm joczbox-local-llm
 
 import_profile "$remote_profile"
 say "provider: remote-rh-enmaas (type joczbox-remote-rh-enmaas, credential from $secret)"
@@ -119,16 +154,24 @@ if [[ $dry_run -eq 1 ]]; then
 else
   key=$(credential)
 fi
-if provider_exists remote-rh-enmaas; then
-  # Rotation: update keeps the name and replaces the credential.
+# Same create/replace rule as the local provider, then the credential.
+if provider_exists remote-rh-enmaas && [[ $(provider_type remote-rh-enmaas) == "joczbox-remote-rh-enmaas" ]]; then
   if [[ $dry_run -eq 1 ]]; then
     say "  + ENMAAS_API_KEY=<redacted> openshell -g $gateway provider update --name remote-rh-enmaas --credential $secret_key"
   else
     ENMAAS_API_KEY="$key" openshell -g "$gateway" provider update --name remote-rh-enmaas \
       --credential "$secret_key" || fail "cannot refresh remote-rh-enmaas"
+    say "  refreshed"
   fi
-  say "  refreshed"
 else
+  if provider_exists remote-rh-enmaas; then
+    if [[ $replace -eq 0 ]]; then
+      fail "remote-rh-enmaas exists with type '$(provider_type remote-rh-enmaas)'; pass --replace to delete and recreate it"
+    fi
+    say "  replacing remote-rh-enmaas"
+    run openshell -g "$gateway" provider delete remote-rh-enmaas ||
+      fail "cannot delete remote-rh-enmaas"
+  fi
   if [[ $dry_run -eq 1 ]]; then
     say "  + ENMAAS_API_KEY=<redacted> openshell -g $gateway provider create --name remote-rh-enmaas --type joczbox-remote-rh-enmaas --credential $secret_key"
   else
