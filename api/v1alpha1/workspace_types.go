@@ -74,7 +74,10 @@ const (
 	ReasonTaskAgentFailed      = "AgentFailed"
 	// ReasonTaskMissingChange means the change directory was not in the
 	// seeded checkout, so the agent never ran.
-	ReasonTaskMissingChange  = "MissingChange"
+	ReasonTaskMissingChange = "MissingChange"
+	// ReasonTaskRetryRefused means a retry was asked for after the last
+	// attempt; the phase stays terminal.
+	ReasonTaskRetryRefused   = "RetryRefused"
 	ReasonDeleteConfirmation = "DeleteConfirmationRequired"
 	ReasonImagePullDenied    = "ImagePullDenied"
 	// Create and adoption outcomes.
@@ -492,6 +495,13 @@ type TaskStatus struct {
 	// PayloadHash is the hash of the payload actually written.
 	// +optional
 	PayloadHash string `json:"payloadHash,omitempty"`
+	// RetryToken is the task-retry value that started the current attempt.
+	// The operator reads the annotation but never writes it, so the token it
+	// acted on is recorded here instead: a reconcile with the same token is a
+	// no-op.
+	// +optional
+	// +kubebuilder:validation:MaxLength=128
+	RetryToken string `json:"retryToken,omitempty"`
 	// Message is a redacted, bounded explanation.
 	// +optional
 	// +kubebuilder:validation:MaxLength=512

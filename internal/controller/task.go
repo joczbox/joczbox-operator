@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -43,7 +44,15 @@ func (r *WorkspaceReconciler) reconcileTask(ctx context.Context, workspace *jocz
 		// failure.
 		applyTaskPublishOutcome(workspace, generation)
 		settleTaskRunning(workspace, generation)
-		return
+		if status.Phase == joczboxv1alpha1.TaskPhaseSucceeded {
+			return
+		}
+		// A failed or timed-out attempt may be retried in place; a refusal
+		// leaves the phase terminal.
+		r.maybeRetryTask(workspace, status, generation)
+		if status.Phase != joczboxv1alpha1.TaskPhasePending {
+			return
+		}
 	}
 
 	// The runner is an explicit override in tests; in production it is derived
@@ -89,6 +98,41 @@ func (r *WorkspaceReconciler) reconcileTask(ctx context.Context, workspace *jocz
 		r.collectTaskResult(ctx, workspace, status, sandbox, runner, generation)
 	}
 	settleTaskRunning(workspace, generation)
+}
+
+// maybeRetryTask starts a new attempt when a fresh task-retry token asks for
+// one. The token is recorded before the attempt increments, so a reconcile that
+// sees the same token never restarts it twice. The cap is MaxAttempt: three
+// retries after the first run, and the fourth request is refused.
+func (r *WorkspaceReconciler) maybeRetryTask(workspace *joczboxv1alpha1.Workspace, status *joczboxv1alpha1.TaskStatus, generation int64) {
+	token := strings.TrimSpace(workspace.Annotations[joczboxv1alpha1.AnnotationTaskRetry])
+	if token == "" || token == status.RetryToken {
+		return
+	}
+	status.RetryToken = token
+	if status.Attempt >= task.MaxAttempt {
+		status.Reason = joczboxv1alpha1.ReasonTaskRetryRefused
+		status.Message = fmt.Sprintf("retry refused: attempt %d is the last of %d",
+			status.Attempt, task.MaxAttempt)
+		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionTaskFailed,
+			metav1.ConditionFalse, joczboxv1alpha1.ReasonTaskRetryRefused, status.Message, generation)
+		return
+	}
+
+	status.Attempt++
+	status.Phase = joczboxv1alpha1.TaskPhasePending
+	status.Reason = ""
+	status.Message = ""
+	status.Commit = ""
+	status.PayloadHash = ""
+	status.StartedAt = nil
+	status.FinishedAt = nil
+	// The previous publish described a commit the new attempt replaces, so its
+	// record must not suppress the publication of the new one.
+	workspace.Status.Publish = nil
+	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionTaskRunning,
+		metav1.ConditionFalse, "RetryRequested",
+		fmt.Sprintf("attempt %d requested", status.Attempt), generation)
 }
 
 // settleTaskRunning flips the in-flight condition off once an attempt ends: a

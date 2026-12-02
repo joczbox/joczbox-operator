@@ -694,6 +694,14 @@ spec:
                   reason:
                     description: Reason is the condition reason for the current phase.
                     type: string
+                  retryToken:
+                    description: |-
+                      RetryToken is the task-retry value that started the current attempt.
+                      The operator reads the annotation but never writes it, so the token it
+                      acted on is recorded here instead: a reconcile with the same token is a
+                      no-op.
+                    maxLength: 128
+                    type: string
                   startedAt:
                     format: date-time
                     type: string

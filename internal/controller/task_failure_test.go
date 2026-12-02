@@ -147,3 +147,75 @@ var _ = Describe("Task failure modes (US2)", func() {
 		Expect(got.Status.Task.Message).NotTo(MatchRegexp(`(?i)token|password|secret`))
 	})
 })
+
+var _ = Describe("Task retry (US3)", func() {
+	// failed is an agent failure for one attempt.
+	failed := func(attempt int32) task.Result {
+		return task.Result{
+			Schema: task.SchemaResult, Attempt: attempt, ExitCode: 1,
+			FailureKind: task.FailureAgent, OutputTail: "boom", FinishedAt: time.Now(),
+		}
+	}
+
+	// requestRetry sets a fresh token and reconciles once.
+	requestRetry := func(reconciler *WorkspaceReconciler, workspace *joczboxv1alpha1.Workspace, token string) {
+		got := fetchWorkspace(workspace)
+		if got.Annotations == nil {
+			got.Annotations = map[string]string{}
+		}
+		got.Annotations[joczboxv1alpha1.AnnotationTaskRetry] = token
+		Expect(k8sClient.Update(ctx, got)).To(Succeed())
+		reconcileOnce(reconciler, got)
+	}
+
+	It("advances an attempt on a new token and refuses at the cap", func() {
+		runner := &fakeTaskRunner{result: failed(1)}
+		reconciler := taskHarness(runner)
+		workspace := createWorkspace("task-retry", taskMode("repo-a"))
+
+		reconcileOnce(reconciler, workspace) // deliver attempt 1
+		reconcileOnce(reconciler, workspace) // collect the failure
+		Expect(fetchWorkspace(workspace).Status.Task.Phase).To(Equal(joczboxv1alpha1.TaskPhaseFailed))
+
+		// Retries 1..3 take the attempt to 4, each delivering a fresh payload.
+		for attempt := int32(2); attempt <= task.MaxAttempt; attempt++ {
+			runner.result = failed(attempt)
+			requestRetry(reconciler, workspace, fmt.Sprintf("token-%d", attempt))
+
+			latest := fetchWorkspace(workspace)
+			Expect(latest.Status.Task.Attempt).To(Equal(attempt))
+			Expect(latest.Status.Task.Phase).To(Equal(joczboxv1alpha1.TaskPhaseRunning))
+			Expect(runner.launched).To(HaveLen(int(attempt)),
+				"each attempt is delivered once")
+			Expect(runner.launched[len(runner.launched)-1].Attempt).To(Equal(attempt))
+
+			reconcileOnce(reconciler, workspace) // collect this attempt's failure
+			Expect(fetchWorkspace(workspace).Status.Task.Phase).To(Equal(joczboxv1alpha1.TaskPhaseFailed))
+		}
+
+		// A fourth retry request is refused; the phase stays terminal.
+		launches := len(runner.launched)
+		requestRetry(reconciler, workspace, "token-5")
+
+		latest := fetchWorkspace(workspace)
+		Expect(latest.Status.Task.Attempt).To(Equal(task.MaxAttempt))
+		Expect(latest.Status.Task.Reason).To(Equal(joczboxv1alpha1.ReasonTaskRetryRefused))
+		Expect(latest.Status.Task.Message).To(ContainSubstring(fmt.Sprintf("%d", task.MaxAttempt)))
+		Expect(runner.launched).To(HaveLen(launches), "a refused retry must not deliver a payload")
+	})
+
+	It("ignores the token it already acted on", func() {
+		runner := &fakeTaskRunner{result: failed(1)}
+		reconciler := taskHarness(runner)
+		workspace := createWorkspace("task-retry-same", taskMode("repo-a"))
+
+		reconcileOnce(reconciler, workspace)
+		reconcileOnce(reconciler, workspace)
+		requestRetry(reconciler, workspace, "once")
+		launches := len(runner.launched)
+
+		// The same token again, with a reconcile in between.
+		reconcileOnce(reconciler, workspace)
+		Expect(runner.launched).To(HaveLen(launches), "the same token must not restart the attempt")
+	})
+})
