@@ -1,5 +1,55 @@
 # Changelog: joczbox-operator
 
+## 0.5.1-rc.0 — 2026-12-02
+
+Task-mode model selection fix. The operator is unchanged; the sandbox image is
+rebuilt from `ad3b563`.
+
+### Fixed
+
+- The task runner is a child of the entrypoint. The entrypoint resolved the site
+  lab model and wrote it into the OpenCode provider block, but did not export it
+  to the runner, which fell back to `lab/qwen3-coder`. A fresh task sandbox
+  failed fast with `ModelUnavailable` before reading its OpenSpec change. The
+  entrypoint now exports the resolved model/endpoint variables before starting
+  `/usr/local/bin/k8s-task-run`.
+
+### Verified
+
+- Local task `fs-task-repeat`: seeded `openspec/changes/add-repeat-flag`, agent
+  commit `1d81f222`, PR #4 (merged), one commit on `opsx/add-repeat-flag`;
+  `go test`, `go vet` and `gofmt` pass on the merged repository.
+- Remote task `fs-task-remote`: hosted model commit `7005f538`; its
+  duplicate-branch publish was refused as `PublishRefused` without overwriting
+  PR #4.
+- A publish retry after the per-scope provider was created reused the same task
+  commit; the agent did not re-run.
+- The task runner carried the `openshell:` handle; no credential reached status
+  or events.
+
+### Operational note
+
+`joczbox-forgejo-push` is a per-workspace-scope provider. The `dev` scope was
+imported and created from `joczbox/joczbox-forgejo`; the `prod` scope still
+needs the same step before a prod task publish.
+
+### Compatibility
+
+| Component | Version |
+|---|---|
+| Go / controller-runtime / k8s.io | 1.26 / v0.25.0 / v0.37.0 |
+| `github.com/ai-openshell/sdk-go` | v0.1.7 |
+| CRD | `v1alpha1`, unchanged from `v0.5.0-rc.0` |
+| Contracts | `joczbox.task/v1`, `joczbox.task-result/v1`, `joczbox.publish/v1`, `joczbox.seed/v1` |
+
+Operator `5bebbe46…` is unchanged. Sandbox `5b863e0c…` replaces `75df33ce…`;
+publish `e11a03bd…` is unchanged.
+
+### Verification
+
+`releases/test/apply-release-test.sh`; `make test`; `make lint`; and a dry run of
+`releases/0.5.1-rc.0.yaml` against the dev installation.
+
 ## 0.5.0-rc.0 — 2026-12-02
 
 Provider credential delivery at sandbox boot, plus the post-0.4.0 fixes that make

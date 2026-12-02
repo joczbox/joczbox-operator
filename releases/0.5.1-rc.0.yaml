@@ -1,0 +1,23 @@
+# Release manifest: the exact software an installation runs.
+#
+# Verified live on 2026-12-02. The operator is unchanged from 0.5.0; the sandbox
+# image is rebuilt to export the resolved model to the task runner. A fresh task
+# sandbox no longer falls back to lab/qwen3-coder and fails with ModelUnavailable
+# before reading its OpenSpec change.
+#
+# Local and remote task sessions were exercised against
+# forgejo/fs-scratch-0: the local task published PR #4 (merged)
+# and the remote task's duplicate-branch publish was refused without overwriting
+# it. Apply with hack/apply-release.sh.
+version: 0.5.1-rc.0
+verified_at: "2026-12-02"
+crd: v1alpha1
+operator: image-registry.openshift-image-registry.svc:5000/joczbox/joczbox-operator@sha256:5bebbe46a723e55ae22bc21d2d94f875e6d7491f0dc7a7d26a6961179662d70a
+sandbox: image-registry.openshift-image-registry.svc:5000/joczbox/joczbox-image@sha256:5b863e0cc1f9ccf5dcddc5c8e30c2680f86160922797cc5c382f7944a1bd2c11
+publish: image-registry.openshift-image-registry.svc:5000/joczbox/joczbox-publish@sha256:e11a03bd2e00c906f96e1f53fadf30308ecb75cabfdc65eb7d4f8dd975983fa7
+sdk: github.com/ai-openshell/sdk-go v0.1.7
+contracts:
+  task: joczbox.task/v1
+  taskResult: joczbox.task-result/v1
+  publish: joczbox.publish/v1
+  seed: joczbox.seed/v1
