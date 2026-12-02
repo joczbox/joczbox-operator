@@ -12,21 +12,24 @@ display_name: Joczbox local inference
 description: Local OpenAI-compatible inference on the installation's lab host
 category: Inference
 inference_capable: true
+# Inference is an HTTP POST (/v1/chat/completions, /v1/embeddings). An L7
+# `read-only` endpoint allows GET and denies those POSTs; the inference
+# endpoints must be read-write.
 endpoints:
   - host: lab.example.com
     port: 8080
     protocol: rest
-    access: read-only
+    access: read-write
     enforcement: enforce
   - host: lab.example.com
     port: 8090
     protocol: rest
-    access: read-only
+    access: read-write
     enforcement: enforce
   - host: lab.example.com
     port: 11434
     protocol: rest
-    access: read-only
+    access: read-write
     enforcement: enforce
 binaries:
   - "**/opencode"
