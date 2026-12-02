@@ -131,8 +131,12 @@ the other scope's workspace and sandbox are untouched.
   one: it is a missing sandbox here and must not adopt across scopes.
 - An installation that changes its scope after sandboxes exist: the old sandboxes
   are unreachable; the runbook requires wiping or recreating them deliberately.
-- The scope name appears in every exposed hostname, so a rename (if supported)
-  changes URLs; a wildcard certificate covers the new names.
+- The scope name appears in every exposed hostname, so a rename would change
+  URLs. **A scope cannot be renamed**: changing an environment's name means a new
+  scope and recreated sandboxes, and the runbook says so.
+- A scope with no inference provider: a workspace declaring a class is refused,
+  naming the missing provider. That is the intended refusal for a deliberate
+  no-model environment, not a bootstrap mistake.
 
 ## Requirements *(mandatory)*
 
@@ -150,7 +154,10 @@ the other scope's workspace and sandbox are untouched.
   neither may fall back to the gateway default when a scope is configured.
 - **FR-006**: Provider bootstrap MUST be per scope. Installations MAY carry
   different provider sets, and the gateway MUST be the enforcement point for
-  which provider a sandbox can receive.
+  which provider a sandbox can receive. A scope MAY deliberately carry **no**
+  inference provider: a workspace there that declares a class MUST be refused
+  with a condition naming the provider, which makes "no inference in this
+  environment" a gateway fact rather than a policy.
 - **FR-007**: The operator identity MUST need only the `user` role on its own
   scope; scope creation, membership and provider management stay with the
   bootstrap identity.
@@ -158,7 +165,9 @@ the other scope's workspace and sandbox are untouched.
   collision checks MUST remain as defence in depth.
 - **FR-009**: The 19-character name limit MUST remain enforced, and the `d-`/`p-`
   prefix convention MUST be retired from the documentation.
-- **FR-010**: Status MUST report the scope a workspace lives in.
+- **FR-010**: Status MUST report the scope a workspace lives in, alongside the
+  gateway it already reports, so a workspace names its full location
+  (`status.gateway.name` + `status.openshellWorkspace`).
 - **FR-011**: Retiring an environment MUST be possible by deleting its scope, with
   no effect on another installation.
 - **FR-012**: The route-ownership grant MUST remain per installation, in the
@@ -195,3 +204,4 @@ the other scope's workspace and sandbox are untouched.
   a long environment name may not.
 - One gateway remains the credential domain; only resources are isolated.
 - No sandboxes exist at the time of the change, so there is nothing to migrate.
+- Scope names are permanent: the gateway has no rename operation.

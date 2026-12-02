@@ -32,7 +32,8 @@
 
 ## Open items carried from the plan
 
-- [ ] Decide whether a scope may carry no inference provider (a "no model here"
-      environment)
-- [ ] Confirm whether a scope can be renamed; the runbook assumes it cannot
-- [ ] Decide whether `status` should also report the gateway name
+- [x] A scope may carry no inference provider: that is the deliberate
+      "no model here" environment, refused with `ProviderMissing`
+- [x] A scope cannot be renamed; a name change is decommission-and-recreate
+- [x] `status` names the full location: `status.gateway.name` (existing) plus
+      `status.openshellWorkspace` (new)

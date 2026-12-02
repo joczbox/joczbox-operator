@@ -12,7 +12,7 @@ Additive to spec 005. No CRD field is removed or retyped.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `status.openshellWorkspace` | string | The scope the sandbox lives in, so a workspace names its full location. |
+| `status.openshellWorkspace` | string | The scope the sandbox lives in. Together with the existing `status.gateway.name` it names the workspace's full location. |
 | `status.conditions[Ready]` | condition | `GatewayScopeMissing` names a scope that does not exist. |
 
 ## Sandbox and service names
@@ -36,7 +36,8 @@ Additive to spec 005. No CRD field is removed or retyped.
 |---|---|
 | create the scope | `openshell -g <gateway> workspace create --name <scope>` (DNS label, ≤19 chars) |
 | admit the operator | `openshell -g <gateway> workspace member add --workspace <scope> --subject <operator-id> --role user` |
-| providers and profiles | `hack/bootstrap-providers.sh --gateway <gateway> --workspace <scope>` |
+| providers and profiles | `hack/bootstrap-providers.sh --gateway <gateway> --workspace <scope>`; a scope may deliberately carry none |
+| rename | not possible — a scope name is permanent; changing it means a new scope and recreated sandboxes |
 | route ownership | `OPERATOR_NAMESPACE=<ns> hack/grant-route-role.sh <gateway-namespace>` |
 
 ## Scope binding per installation

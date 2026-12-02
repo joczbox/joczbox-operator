@@ -84,6 +84,19 @@ In the scope that carries only the local provider, declare a remote-class
 workspace. Expected: `Ready=False` naming the provider, and no sandbox — the
 gateway refuses, not the allowlist.
 
+### A scope with no inference provider
+
+Create a third scope and import no provider into it. Declare any workspace with a
+class there. Expected: `Ready=False` naming the provider, no sandbox — the
+gateway has nothing to attach, which is the deliberate "no model here"
+configuration.
+
+### Renaming a scope
+
+Not possible: `openshell workspace` has no rename. Changing an environment's name
+is a new scope with recreated sandboxes — the runbook treats it as
+decommission-and-recreate.
+
 ### Missing scope
 
 Point an installation at a scope that does not exist. Expected:

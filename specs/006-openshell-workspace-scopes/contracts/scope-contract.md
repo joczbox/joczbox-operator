@@ -53,4 +53,6 @@ OPERATOR_NAMESPACE=<namespace> hack/grant-route-role.sh <gateway-namespace>
 | the operator never creates a scope | it holds `user`, not `admin` |
 | membership is `user` | attach and lifecycle are enough; provider management stays admin |
 | providers per scope | an absent provider cannot be attached, whatever the spec says |
+| a scope may carry none | a workspace declaring a class there is refused with `ProviderMissing`; that is the no-inference environment |
+| no rename | a scope name is permanent; a different name means a new scope and recreated sandboxes |
 | decommissioning | deleting the scope removes that environment's sandboxes only |

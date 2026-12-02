@@ -49,6 +49,12 @@
   enforcement.
 - **Consequence**: the remote credential is duplicated across scopes by
   necessity (two provider instances, one Secret); rotation touches each scope.
+- **A scope may carry none**: that is a supported configuration, not a mistake.
+  A workspace declaring a class in such a scope is refused with
+  `ProviderMissing`, naming the provider. This is how "no inference in this
+  environment" becomes a gateway fact; the operator cannot tell a deliberate
+  absence from a forgotten bootstrap, and it should not try — the condition names
+  the provider either way.
 
 ## R6 — Hostnames carry the scope
 
@@ -94,3 +100,22 @@
   a second gateway is justified only when the remote provider credential itself
   must differ per environment (a staged key, a different contract).
 - **Consequence**: one admin surface and one place to manage providers.
+
+## R11 — Scope names are permanent
+
+- **Decision**: a scope name is created once and never renamed; the runbook
+  treats a name change as a new scope with recreated sandboxes.
+- **Rationale**: the gateway has no rename operation, and the scope appears in
+  every exposed hostname, so a rename could not be transparent even if it did.
+- **Consequence**: the environment name is chosen at bootstrap with the same care
+  as a provider type; the install runbook says so, and a rename is documented as
+  decommission-and-recreate.
+
+## R12 — Status names the full location
+
+- **Decision**: `status.openshellWorkspace` joins the existing
+  `status.gateway.name`, so a workspace names both where it lives (scope) and
+  what it lives on (gateway). No new gateway field is needed.
+- **Rationale**: an operator debugging across two installations otherwise has to
+  know which namespace maps to which scope and gateway.
+- **Consequence**: one additive status field; the gateway half already ships.
