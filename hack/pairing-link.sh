@@ -28,8 +28,10 @@ before=$(annotation refreshed-at)
 kubectl -n "$namespace" annotate "jbws/$name" \
   "joczbox.kieley.io/pair=$(date +%s)" --overwrite >/dev/null
 
+# The operator mints on reconcile; an annotation-only change may wait for the
+# 60-second resync, so the old 20-second window missed valid links.
 now=""
-for _ in $(seq 1 20); do
+for _ in $(seq 1 90); do
   now=$(annotation refreshed-at)
   if [ -n "$now" ] && [ "$now" != "$before" ]; then
     break
@@ -37,7 +39,7 @@ for _ in $(seq 1 20); do
   sleep 1
 done
 if [ -z "$now" ] || [ "$now" = "$before" ]; then
-  echo "pairing-link: no fresh link after 20s" >&2
+  echo "pairing-link: no fresh link after 90s" >&2
   echo "pairing-link: check that the operator runs with --enable-writes and the sandbox is Ready" >&2
   exit 1
 fi
