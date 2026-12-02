@@ -273,6 +273,9 @@ or unreachable sandbox still fails. The task documents are
 mapping are in
 [`specs/004-task-mode-workspaces/contracts/task-api.md`](specs/004-task-mode-workspaces/contracts/task-api.md).
 
+Task commits are authored as `joczbox task <task.runner@joczbox.kieley.io>`, so
+unattended work is distinguishable from a person's in the published history.
+
 The agent runs on the hosted provider the image configures
 (`HOSTED_LLM_BASE_URL`, key `ENMAAS_API_KEY`); the runner selects the model with
 `--model`, default `hosted/rits/zai-org/glm-5-3`. The lab endpoint is shared and
