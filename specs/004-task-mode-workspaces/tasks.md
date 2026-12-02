@@ -148,7 +148,7 @@ and confirm identical behaviour.
 
 - [x] T040 Rebuild the sandbox image and pin its digest in `config/overlays/write-mode/manager-write-args.yaml` after the entrypoint change
 - [x] T041 Run `make generate manifests && make test && make lint` and confirm the `internal/task` coverage floor
-- [ ] T042 Execute the live proof in `specs/004-task-mode-workspaces/quickstart.md` (happy path, one failure, the retry cap) against Forgejo
+- [x] T042 Execute the live proof in `specs/004-task-mode-workspaces/quickstart.md` against Forgejo: happy path (`fs-task-1`, commit `0c414689`, PR #3), a missing change (`Failed(MissingChange)`), the retry ladder to the fourth refusal, a real publish refusal (`fs-task-0`, `Failed(PublishRefused)`) and the cleanup of both sandboxes
 - [x] T043 Update `README.md` and `docs/` with task mode, its retry annotations and the payload/result contract version
 - [x] T044 Record the spec directory with `oczjflow plan link github.com/joczbox 0005 specs/004-task-mode-workspaces`
 
