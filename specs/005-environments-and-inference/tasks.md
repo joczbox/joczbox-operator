@@ -52,7 +52,7 @@ parallel.
 
 - [x] T027 `hack/crd-compat.sh` with the four rules (removed property, type change, new required, nested default) plus fixtures; wire into `ci.yaml`
 - [x] T028 Naming validation: reject a resolved sandbox name over 19 characters (`SandboxNameTooLong`) and document the `d-`/`p-` convention
-- [ ] T029 Run `make generate manifests && make test && make test-race && make lint && hack/coverage.sh`; image `hack/test.sh`
+- [x] T029 Run `make generate manifests && make test && make test-race && make lint && hack/coverage.sh`; image `hack/test.sh`
 - [ ] T030 Update the plan and spec status, add the release note for the stream that carries the feature, and tag the pair
 
 ## Dependencies
