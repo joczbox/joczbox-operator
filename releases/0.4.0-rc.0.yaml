@@ -1,0 +1,27 @@
+# Release manifest: the exact software an installation runs.
+#
+# Verified live on 2026-12-02 with two installations on one gateway: joczbox on
+# OpenShell scope dev and joczbox-prod on scope prod. Each ran the same workspace
+# name with svc:15000 and zellij:8082; four scope-qualified routes and policies
+# served both OpenCode pages (200) and both zellij pages (200). Status URLs are
+# the browser URLs, without the platform's internal :8080. A wrong Gateway
+# reported RouteNotAccepted; deleting one of two same-named workspaces left the
+# other serving.
+#
+# The zellij terminal is reached by `openshell forward service`; the gateway's
+# service route does not carry the WebSocket upgrade.
+#
+# Apply with hack/apply-release.sh. The sandbox image applies to new workspaces;
+# an existing sandbox keeps the image it was created with.
+version: 0.4.0-rc.0
+verified_at: "2026-12-02"
+crd: v1alpha1
+operator: image-registry.openshift-image-registry.svc:5000/joczbox/joczbox-operator@sha256:496c9243ef643b310f6cf355de317e1eddc62d6d6f12bfce2e6487be69778621
+sandbox: image-registry.openshift-image-registry.svc:5000/joczbox/joczbox-image@sha256:75df33ce0a4109d55b6f821957eb32349b5e6c523e9aad2cf30190f6052004f4
+publish: image-registry.openshift-image-registry.svc:5000/joczbox/joczbox-publish@sha256:e11a03bd2e00c906f96e1f53fadf30308ecb75cabfdc65eb7d4f8dd975983fa7
+sdk: github.com/ai-openshell/sdk-go v0.1.7
+contracts:
+  task: joczbox.task/v1
+  taskResult: joczbox.task-result/v1
+  publish: joczbox.publish/v1
+  seed: joczbox.seed/v1

@@ -1,5 +1,69 @@
 # Changelog: joczbox-operator
 
+## 0.4.0-rc.0 — 2026-12-02
+
+Truthful, collision-free, multi-service exposure with derived public URLs.
+
+### Added
+
+- `--route-gateway`, `--route-gateway-namespace`, `--route-section`,
+  `--gateway-public-scheme` and `--gateway-public-port`. The Gateway name is no
+  longer taken from the listener. `--gateway-listener` is a deprecated alias for
+  the section only.
+- `spec.exposure.services[]`: name, port, origin, authorization mode and
+  streaming per service. Empty keeps the single `svc`/`--exposure-port` shape.
+- `Exposed` is now an observation: it is `True` only when every declared
+  service's route has `Accepted=True` and `ResolvedRefs=True` for the configured
+  Gateway. Reasons: `RouteNotConfigured`, `RoutePending`, `RouteNotAccepted`,
+  `RouteBackendUnresolved`.
+- Per-service status URLs derived from the route host; the platform's internal
+  `:8080` is no longer reported.
+- Zellij is opt-in (`zellij:8082`); the runbook documents
+  `openshell forward service` for the terminal and token retrieval.
+- The exposure contract and the 002 contract pointer document the new shape.
+
+### Changed
+
+- Exposure objects are `<scope>--<sandbox>--<service>` and
+  `<scope>--<sandbox>--<service>-streaming`, with a scope label. Two
+  installations may use the same workspace and service names.
+- A service removed from the spec is withdrawn and its objects deleted; the
+  previous gateway namespace and previous OpenShell scope are cleaned.
+- The status URL, pairing link and condition all use the same derived
+  `https://<host>/` (443 omitted). `OPENCODE_WEB_ORIGIN` no longer names an
+  unexposed `--web` host.
+- The OpenCode web client on 4096 is not exposed (SameSite pairing); the
+  supported browser surface is `svc:15000`.
+- `0.3.0-rc.0` `<sandbox>-services`/`<sandbox>-streaming` objects are removed by
+  a label-checked runbook step, not automatically.
+
+### Compatibility
+
+| Component | Version |
+|---|---|
+| Go / controller-runtime / k8s.io | 1.26 / v0.25.0 / v0.37.0 |
+| `github.com/ai-openshell/sdk-go` | **v0.1.7** (pinned) |
+| CRD | `v1alpha1`, additive against `v0.3.0-rc.0` (`services[]`) |
+| Contracts | `joczbox.task/v1`, `joczbox.task-result/v1`, `joczbox.publish/v1`, `joczbox.seed/v1` |
+
+### Verification
+
+`make test`, `make test-race`, `make lint`, `hack/coverage.sh`,
+`hack/crd-compat.sh v0.3.0-rc.0`, `releases/test/apply-release-test.sh`.
+
+Live, two installations on one gateway (`joczbox`/dev, `joczbox-prod`/prod),
+same workspace name: four scoped routes and policies; both OpenCode URLs `200`
+with an authenticated POST (`400` with the pairing token, `401` without); both
+zellij pages `200` with a token login; status URLs are the browser URLs with no
+`:8080`; deleting one of two same-named workspaces left the other serving; a
+wrong Gateway reported `Exposed=False/RouteNotAccepted` naming it.
+
+The zellij **terminal** is not carried by the gateway's service path (loopback
+`101`; route `502 upstream_reset_before_response_started{protocol_error}`;
+`enable_websocket_tunnel` made no difference). The documented local forward is
+the supported path. The ingress-WebSocket upstream ask and the optional
+outbound-WebSocket task remain post-007 manual work.
+
 ## 0.3.0-rc.0 — 2026-12-02
 
 One OpenShell workspace scope per installation: sandbox names, provider sets and

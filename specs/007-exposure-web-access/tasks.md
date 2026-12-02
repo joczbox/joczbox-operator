@@ -57,7 +57,7 @@
 - [x] T030 Point the 002 exposure contract at the 007 contract; update the image docs for the zellij forward/token and the 4096 caveat
 - [x] T031 Full gates: `make generate manifests && make test && make test-race && make lint`, `hack/coverage.sh`, `hack/crd-compat.sh v0.3.0-rc.0`, `releases/test/apply-release-test.sh`, image `hack/test.sh`
 - [x] T032 Live two-scope proof (2026-12-02): four routes/policies; OpenCode `200` and an authenticated POST (`400` with the pairing token, `401` without) in both; zellij pages `200` and token login `200`; status URLs open and carry no `:8080`; deleting a same-named temp workspace left the other serving
-- [ ] T033 Release note and version: exposure flags renamed, object names and URLs unchanged where the scope already applied, legacy cleanup, zellij forward, OpenCode 4096 caveat
+- [x] T033 Release note and version: `CHANGELOG.md` 0.4.0-rc.0 records the route flags, scoped objects, additive services, derived URLs, legacy cleanup, zellij forward and the 4096 caveat; `releases/0.4.0-rc.0.yaml` pins the verified digests
 
 ## Dependencies
 
