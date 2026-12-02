@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-02
 
-**Status**: Draft
+**Status**: Implemented in `v0.2.0-rc.0`
 
 **Input**: User description: "Split daily development from a pinned, production-ish installation, and let every workspace declare whether it may use local or hosted inference. The only allowed providers are local-llm and enmaas. Interactive and task workspaces must both work on either class."
 

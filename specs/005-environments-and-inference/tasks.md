@@ -53,7 +53,7 @@ parallel.
 - [x] T027 `hack/crd-compat.sh` with the four rules (removed property, type change, new required, nested default) plus fixtures; wire into `ci.yaml`
 - [x] T028 Naming validation: reject a resolved sandbox name over 19 characters (`SandboxNameTooLong`) and document the `d-`/`p-` convention
 - [x] T029 Run `make generate manifests && make test && make test-race && make lint && hack/coverage.sh`; image `hack/test.sh`
-- [ ] T030 Update the plan and spec status, add the release note for the stream that carries the feature, and tag the pair
+- [x] T030 Update the plan and spec status, add the release note for the stream that carries the feature, and tag the pair
 
 ## Dependencies
 
@@ -76,8 +76,8 @@ T011 envtest provider set | T012 refusal cases | T013 legacy workspace
 # User Story 2 image side, in the image repository:
 T018 entrypoint | T019 task runner | T020 contract test
 ```
-- [ ] T031 Create `remote-rh-enmaas` from the `enmaas` profile in every scope the operator uses (credential from the `joczbox-enmaas` Secret via `hack/bootstrap-providers.sh`), switch the installation flag and the specs, then retire `enmaas` (R11, R14, R16)
-- [ ] T033 Replace the fullsend-flavoured `local-llm` instance with one created from `joczbox-local-llm`, so the local class does not inherit a profile marked `inference=false`; the admin probe (two throwaway profiles) decides whether the profile may also be marked inference-capable — the split does not depend on the answer
+- [x] T031 Create `remote-rh-enmaas` from the `enmaas` profile in every scope the operator uses (credential from the `joczbox-enmaas` Secret via `hack/bootstrap-providers.sh`), switch the installation flag and the specs, then retire `enmaas` (R11, R14, R16)
+- [x] T033 Replace the fullsend-flavoured `local-llm` instance with one created from `joczbox-local-llm`, so the local class does not inherit a profile marked `inference=false`; the admin probe (two throwaway profiles) decides whether the profile may also be marked inference-capable — the split does not depend on the answer
 - [x] T034 Checked-in profile templates with placeholder endpoints plus a site overlay for the real ones; `hack/verify-providers.sh` asserts both instances exist in every scope and declares the expected endpoint
 - [x] T035 Operator preflight: `Providers().Get` reports `ProviderMissing` (or `ProviderMisconfigured`) before a model call instead of a late attach error. The operator identity has no workspace admin role, so read-only is the whole of its provider responsibility
 - [x] T032 Document the required egress per class by role and port in the installation README and the quickstart; assert the profile contains both and the repository contains neither address

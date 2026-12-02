@@ -1,0 +1,17 @@
+# Release manifest: the exact software an installation runs.
+#
+# The digests are the ones deployed and verified live on 2026-12-02: the local
+# and remote inference classes were proven against these images (provider set,
+# JOCZBOX_INFERENCE and the egress boundary). Apply with hack/apply-release.sh.
+version: 0.2.0-rc.0
+verified_at: "2026-12-02"
+crd: v1alpha1
+operator: image-registry.openshift-image-registry.svc:5000/joczbox/joczbox-operator@sha256:959a53be01a5f5298135725bf9ecbfb5883183d4a714ff694d3cfb135db2bafe
+sandbox: image-registry.openshift-image-registry.svc:5000/joczbox/joczbox-image@sha256:f0335f54827787e66acaf305aac9dd41f483aee37a1c7bdf468da73765e7fcd0
+publish: image-registry.openshift-image-registry.svc:5000/joczbox/joczbox-publish@sha256:438fd96dcbaa742049a8e0d639767f12f65da14a44dc98b42aefbb5bde8d5637
+sdk: github.com/ai-openshell/sdk-go v0.1.7
+contracts:
+  task: joczbox.task/v1
+  taskResult: joczbox.task-result/v1
+  publish: joczbox.publish/v1
+  seed: joczbox.seed/v1
