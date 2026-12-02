@@ -1,0 +1,13 @@
+# The project-namespace objects an installation needs beyond the operator itself.
+#
+# Deliberately excludes:
+#   - the provider profiles (imported on the gateway, not applied to Kubernetes)
+#   - gateway-route-role.yaml (its namespace is the *gateway's*, and it carries a
+#     placeholder; use hack/grant-route-role.sh)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - policy-profile.yaml
+  - publish-policy.yaml
+  - publish-rbac.yaml
