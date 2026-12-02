@@ -19,6 +19,7 @@ package gateway
 import (
 	"context"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -190,18 +191,39 @@ func (w *SDKWriter) Unexpose(ctx context.Context, sandbox, service string) error
 	return err
 }
 
-// Upload copies a local file into a sandbox through the SDK file client.
+// Upload copies a local file into a sandbox. The SDK's file transport is a stub
+// at the pinned version, so the bytes travel through the gateway Exec channel;
+// see transfer.go.
 func (w *SDKWriter) Upload(ctx context.Context, sandbox, localPath, remotePath string) error {
-	if err := w.clientSnapshot().Files().Upload(ctx, Workspace, sandbox, localPath, remotePath); err != nil {
-		return w.fail(err)
+	if err := validateRemotePath(remotePath); err != nil {
+		return err
 	}
-	return nil
+	data, err := os.ReadFile(localPath)
+	if err != nil {
+		return fmt.Errorf("%w: read %s: %v", ErrInvalid, localPath, err)
+	}
+	_, err = w.Exec(ctx, sandbox, []string{"/bin/sh", "-c", uploadScript(data, remotePath)})
+	return err
 }
 
-// Download copies a file out of a sandbox through the SDK file client.
+// Download copies a file out of a sandbox through the gateway Exec channel.
 func (w *SDKWriter) Download(ctx context.Context, sandbox, remotePath, localPath string) error {
-	if err := w.clientSnapshot().Files().Download(ctx, Workspace, sandbox, remotePath, localPath); err != nil {
-		return w.fail(err)
+	if err := validateRemotePath(remotePath); err != nil {
+		return err
+	}
+	stdout, err := w.Exec(ctx, sandbox, []string{"/bin/sh", "-c", downloadCommand(remotePath)})
+	if err != nil {
+		return err
+	}
+	if len(stdout) > maxTransferBytes {
+		return errTransferTooLarge
+	}
+	data, err := decodeDownload(stdout)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(localPath, data, 0o600); err != nil {
+		return fmt.Errorf("write %s: %w", localPath, err)
 	}
 	return nil
 }

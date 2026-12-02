@@ -75,12 +75,20 @@ Upload(ctx context.Context, sandbox string, localPath, remotePath string) error
 Download(ctx context.Context, sandbox string, remotePath, localPath string) error
 ```
 
-Implementation (`sdk_writer.go`), using the pinned SDK v0.1.7:
+Implementation (`sdk_writer.go` + `transfer.go`) runs the transfer through the
+gateway Exec channel:
 
-```go
-w.clientSnapshot().Files().Upload(ctx, Workspace, sandbox, localPath, remotePath)
-w.clientSnapshot().Files().Download(ctx, Workspace, sandbox, remotePath, localPath)
+```sh
+mkdir -p <dir> && printf '%s' <base64> | base64 -d > <path>.tmp && mv <path>.tmp <path>
+base64 -w0 <path>
 ```
+
+The pinned SDK v0.1.7 (and v0.1.10, the newest) ships the file transport as a
+stub: `defaultSSHTransport.available()` returns `false`, so `Files().Upload` and
+`Files().Download` always fail with `ErrTransportNotAvailable`. Exec is the
+gateway channel that works and that the publish path already uses. The
+documents are small and bounded by these contracts, so the command line stays
+short, and the staged write keeps a half-written payload unreadable.
 
 `FakeWriter` gains `UploadFn`/`DownloadFn` and records `Uploads`/`Downloads`, so
 controller tests assert both the paths and the payload bytes.
