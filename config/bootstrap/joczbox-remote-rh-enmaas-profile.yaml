@@ -29,7 +29,15 @@ endpoints:
     protocol: rest
     access: read-only
     enforcement: enforce
+  # Embeddings (dewey) stay on the installation's lab host in every class, so a
+  # remote sandbox reaches that host on the embedding port and no other.
+  - host: lab.example.com
+    port: 11434
+    protocol: rest
+    access: read-only
+    enforcement: enforce
 binaries:
   - "**/opencode"
   - "**/node"
   - "**/curl"
+  - "**/dewey"

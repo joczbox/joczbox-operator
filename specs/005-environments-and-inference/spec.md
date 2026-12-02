@@ -208,8 +208,9 @@ sandbox appears in the gateway.
 - **SC-001**: All four shapes (interactive/task × local/remote) reach a working
   sandbox from a single declaration, with no manual provider step.
 - **SC-002**: A local-class sandbox cannot reach the hosted endpoint, and a
-  remote-class sandbox cannot reach the lab endpoints; both proven by a policy
-  assertion rather than by inspection.
+  remote-class sandbox cannot reach the lab model or image-model ports. The lab
+  embedding port is shared because dewey runs locally in every class. Both are
+  proven by a policy assertion rather than by inspection.
 - **SC-003**: The production-ish namespace stays on its manifest digests while
   development advances, and re-applying the manifest is a no-op.
 - **SC-004**: After a development CRD release, a pinned operator still reconciles

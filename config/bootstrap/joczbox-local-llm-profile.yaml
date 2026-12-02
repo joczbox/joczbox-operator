@@ -31,3 +31,4 @@ endpoints:
 binaries:
   - "**/opencode"
   - "**/node"
+  - "**/dewey"   # embeddings on port 11434 run locally in every class

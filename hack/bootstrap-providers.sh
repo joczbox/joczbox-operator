@@ -171,10 +171,26 @@ import_profile() { # file
     return 0
   fi
   say "  exists with different content; replacing the profile (--replace)"
+  # A profile in use cannot be deleted. Retire the providers built from it first;
+  # ensure_provider recreates them from the new profile afterwards.
+  local provider
+  while IFS= read -r provider; do
+    [[ -n $provider ]] || continue
+    say "  retiring provider $provider (uses this profile)"
+    run openshell -g "$gateway" provider delete "$provider" ||
+      fail "cannot delete provider $provider"
+  done < <(providers_using_profile "$id")
   run openshell -g "$gateway" profile delete "$id" ||
-    fail "cannot delete profile $id: a provider still uses it (retire that provider first)"
+    fail "cannot delete profile $id: a provider still uses it"
   run openshell -g "$gateway" profile import --file "$1" ||
     fail "cannot import $(basename "$1") after deleting it"
+}
+
+# providers_using_profile prints the providers created from a profile id.
+providers_using_profile() { # id
+  [[ $dry_run -eq 1 ]] && return 0
+  openshell -g "$gateway" provider list 2>/dev/null |
+    awk -v type="$1" '$2 == type {print $1}'
 }
 
 provider_type() { # name
@@ -264,4 +280,4 @@ for name in local-llm remote-rh-enmaas; do
 done
 
 say "done: both providers exist in $gateway/$scope"
-say "next: confirm the lab egress ports in the installation's policy profile, and that the operator may attach both"
+say "egress is provider-supplied: the local profile grants the lab model, image-model and embedding ports; the remote profile the hosted endpoint and the embedding port"

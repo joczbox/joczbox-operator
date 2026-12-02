@@ -135,8 +135,18 @@ func TestInferenceProfilesDescribeTheirClass(t *testing.T) {
 				!profile.Credentials[0].StablePlaceholder {
 				t.Errorf("%s: want exactly one secret ENMAAS_API_KEY credential with a stable placeholder", name)
 			}
-			if len(profile.Endpoints) != 1 || profile.Endpoints[0].Port != 443 {
-				t.Errorf("%s: want exactly one HTTPS endpoint", name)
+			ports := map[int]bool{}
+			for _, endpoint := range profile.Endpoints {
+				ports[endpoint.Port] = true
+			}
+			if !ports[443] {
+				t.Errorf("%s: the hosted endpoint on 443 is missing", name)
+			}
+			if !ports[11434] {
+				t.Errorf("%s: embeddings stay local in every class; the lab embedding port is missing", name)
+			}
+			if ports[8080] || ports[8090] {
+				t.Errorf("%s: a remote sandbox must not reach the lab model or image-model ports", name)
 			}
 		}
 	}

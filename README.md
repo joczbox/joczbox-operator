@@ -299,10 +299,14 @@ inference cannot leak work off the installation's lab host.
 | Class | Provider | Model | Egress |
 |---|---|---|---|
 | `local` (default) | `local-llm` | `lab/<OPENCODE_LLM_MODEL>` | the lab host on the model, image-model and embedding ports |
-| `remote` | `remote-rh-enmaas` | `hosted/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017` | the provider's endpoint over HTTPS |
+| `remote` | `remote-rh-enmaas` | `hosted/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017` | the provider's endpoint over HTTPS, plus the lab embedding port (dewey runs locally in every class) |
 
 The operator passes the class to the sandbox as `JOCZBOX_INFERENCE`, so the image
 selects the matching model; `TASK_MODEL` still overrides it for a one-off.
+
+Egress follows the class: the base sandbox policy no longer grants the lab host
+at all, so a `remote` sandbox has no route to the lab model or image-model ports
+— only to its provider and the embedding port.
 
 The installation bounds the choice with `--allowed-inference-providers`
 (default `local-llm,remote-rh-enmaas`) and may lock one class with

@@ -257,3 +257,22 @@ continues the project's pattern; spec 004 used R1–R14.
   to `APIReader` so the Role can drop `list`/`watch`, shrinking the surface for
   every Secret in `joczbox`. That is a code change with its own test, recorded in
   plan 0006.
+
+## R17 — Egress comes from the class profile, not the base policy
+
+- **Decision**: `joczbox-sandbox-policy` no longer grants the lab host. The
+  `joczbox-local-llm` profile grants the model, image-model and embedding ports;
+  `joczbox-remote-rh-enmaas` grants the hosted endpoint and the embedding port
+  only.
+- **Rationale**: a base policy that grants the lab to every sandbox makes the
+  class nominal — a remote workspace could reach the lab model even though it
+  carries no local provider. Putting each class's egress where its credential and
+  model already live makes the boundary real, and it is the same mechanism the
+  forge provider already uses.
+- **Dewey**: embeddings (port 11434) stay on the installation's lab host in every
+  class, because dewey runs inside the sandbox regardless of inference. Both
+  profiles therefore carry that port; only the local profile carries the model
+  (8080) and image-model (8090) ports.
+- **Consequence**: a sandbox created before this change keeps the policy it was
+  built with; new sandboxes get the class policy. The installation checklist
+  covers the profile, and a guardrail asserts the port sets.

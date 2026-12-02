@@ -15,6 +15,11 @@ pinned to a release manifest.
 Workspaces declare their class: `spec.inference: local|remote`; absent means
 local. Both `interactive` and `task` work on either class, and tasks publish.
 
+Egress is provider-supplied: the base policy grants no lab access, the local
+profile the model/image-model/embedding ports, the remote profile the hosted
+endpoint and the embedding port. A sandbox created before a profile change keeps
+its policy until it is recreated.
+
 Bootstrap once per cluster and gateway:
 
 ```sh

@@ -42,7 +42,7 @@ a pinned operator keeps reconciling after development upgrades the schema (R6).
 | Class | Provider instance | Profile it is created from | Egress the sandbox has | Model |
 |---|---|---|---|---|
 | `local` | `local-llm` | `joczbox-local-llm` | the installation's lab host on the model API, image-model and embeddings ports (`8080`, `8090`, `11434` in the example profile) | `lab/$OPENCODE_LLM_MODEL` |
-| `remote` | `remote-rh-enmaas` | `joczbox-remote-rh-enmaas` | HTTPS to the provider's endpoint, granted by its L7 rule | `hosted/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017` (default) |
+| `remote` | `remote-rh-enmaas` | `joczbox-remote-rh-enmaas` | HTTPS to the provider's endpoint plus the lab embedding port (dewey is local in every class) | `hosted/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017` (default) |
 | unclassified | deployment default or none | — | whatever is attached | image default (`lab/…`) |
 
 Providers and their profiles are both **workspace-scoped** in OpenShell, and a
@@ -58,8 +58,10 @@ declares a class (R14).
 | verification | `openshell provider get <name>` in the scope, or `Providers().Get` from the operator |
 | remote credential | `joczbox-bootstrap/joczbox-enmaas`, key `ENMAAS_API_KEY` — outside the operator's namespace-scoped Role |
 
-The addresses themselves live in the installation's policy profile and provider
-definition, never in this repository (R12). A provider that is attached without
+The base sandbox policy grants no lab egress: each class's profile does (R17), so
+a remote sandbox genuinely cannot reach the lab model. The addresses themselves
+live in the site profiles and the provider definition, never in this repository
+(R12). A provider that is attached without
 its egress granted fails at the first model call, which is why the profile is
 part of the installation checklist.
 

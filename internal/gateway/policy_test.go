@@ -56,7 +56,12 @@ func TestParseShippedPolicyProfile(t *testing.T) {
 	if !contains(policy.Filesystem.ReadOnly, "/bin") {
 		t.Fatalf("read-only paths = %v", policy.Filesystem.ReadOnly)
 	}
-	for _, key := range []string{"lab_inference", "github", "forgejo"} {
+	// The lab rule is deliberately absent: egress is provider-supplied, so the
+	// base profile must not grant it (spec 005 R17).
+	if _, ok := policy.NetworkPolicies["lab_inference"]; ok {
+		t.Fatal("the base profile must not grant the lab host; the class profile does")
+	}
+	for _, key := range []string{"github", "forgejo"} {
 		rule, ok := policy.NetworkPolicies[key]
 		if !ok {
 			t.Fatalf("network rule %q missing", key)
@@ -65,7 +70,7 @@ func TestParseShippedPolicyProfile(t *testing.T) {
 			t.Fatalf("rule %q is not enforceable: %+v", key, rule)
 		}
 	}
-	want := []string{"forgejo", "freshnews", "github", "lab_inference"}
+	want := []string{"forgejo", "freshnews", "github"}
 	keys := policy.NetworkPolicyKeys()
 	if len(keys) != len(want) {
 		t.Fatalf("network keys = %v, want %v", keys, want)

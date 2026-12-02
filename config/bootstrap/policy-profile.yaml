@@ -33,24 +33,17 @@ data:
     landlock:
       compatibility: best_effort
 
-    # Minimal lab-inference egress. OpenShell's Kubernetes runtime enforces
-    # network policy with binary identity, so each rule MUST name the binaries
-    # that may connect (an empty `binaries` list does not mean "any" at
-    # enforcement time). Paths are kernel-resolved /proc/<pid>/exe targets.
+    # Egress is provider-supplied. The lab (model, image-model, embeddings) is
+    # granted by the joczbox-local-llm profile on a local workspace, and the
+    # hosted endpoint by joczbox-remote-rh-enmaas on a remote one. Keeping lab
+    # access out of the base policy is what makes the class boundary real: a
+    # remote sandbox has no route to the lab model.
+    #
+    # OpenShell's Kubernetes runtime enforces network policy with binary
+    # identity, so each rule names the binaries that may connect (an empty
+    # `binaries` list does not mean "any" at enforcement time). Paths are
+    # kernel-resolved /proc/<pid>/exe targets.
     network_policies:
-      lab_inference:
-        name: lab_inference
-        endpoints:
-          - host: 10.0.0.20
-            port: 11434   # Ollama embeddings (dewey)
-          - host: 10.0.0.20
-            port: 8080    # LLM API (opencode)
-          - host: 10.0.0.20
-            port: 8090    # image model
-        binaries:
-          - path: /usr/local/bin/dewey
-          - path: /usr/local/bin/opencode
-          - path: /usr/bin/curl   # entrypoint reachability probe / diagnostics
       github:
         name: github
         endpoints:
