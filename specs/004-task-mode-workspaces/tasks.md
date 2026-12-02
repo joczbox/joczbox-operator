@@ -28,8 +28,8 @@ Single-project kubebuilder layout at the repository root:
 
 **Purpose**: Scaffolding that is not behaviour.
 
-- [ ] T001 Create the `internal/task` package with a package doc and the `Runner` seam interface in `internal/task/runner.go`
-- [ ] T002 Add golden fixtures derived from the contract schemas in `internal/task/testdata/task-payload.golden.json` and `internal/task/testdata/task-result.golden.json`
+- [x] T001 Create the `internal/task` package with a package doc and the `Runner` seam interface in `internal/task/runner.go`
+- [x] T002 Add golden fixtures derived from the contract schemas in `internal/task/testdata/task-payload.golden.json` and `internal/task/testdata/task-result.golden.json`
 
 ---
 
@@ -38,19 +38,19 @@ Single-project kubebuilder layout at the repository root:
 **Purpose**: The contract types, the gateway file transfer, and the mode
 validation every story depends on.
 
-- [ ] T003 [P] Add `Upload` and `Download` to the `Writer` interface in `internal/gateway/writer.go`
-- [ ] T004 [P] Implement `Upload`/`Download` on `SDKWriter` via the SDK `Files()` client in `internal/gateway/sdk_writer.go`
-- [ ] T005 [P] Implement `Upload`/`Download` on `FakeWriter` with call recording in `internal/gateway/writer_fake.go`
-- [ ] T006 Define `TaskPayload` v1 with build, validate and content hash in `internal/task/payload.go` (constraints: `data-model.md` `TaskSpec.repo`, `TaskSpec.change`, `TaskSpec.timeoutSeconds`; schema `contracts/task-payload.schema.json`)
-- [ ] T007 Define `TaskResult` v1 with atomic-write parse and validate in `internal/task/result.go` (schema `contracts/task-result.schema.json`)
-- [ ] T008 Map exit status, `timedOut` and `failureKind` to a task outcome in `internal/task/outcome.go` (table in `contracts/task-api.md` “Exit mapping”)
-- [ ] T009 [P] Unit-test the payload golden, hash stability and schema bounds in `internal/task/payload_test.go`
-- [ ] T010 [P] Unit-test result parsing (valid, non-zero, timed out, missing, unknown version, stale attempt) and the outcome mapping in `internal/task/result_test.go` and `internal/task/outcome_test.go`
-- [ ] T011 Trim `TaskSpec` to `repo`, `change`, `timeoutSeconds` and add `TaskStatus` in `api/v1alpha1/workspace_types.go` (constraints: `data-model.md` `TaskSpec.repo`, `TaskSpec.change`, `TaskSpec.timeoutSeconds`, `TaskStatus.phase`, `TaskStatus.reason`, `TaskStatus.attempt`, `TaskStatus.commit`, `TaskStatus.payloadHash`, `TaskStatus.message`)
-- [ ] T012 Accept `mode: task` in validation, enforce task field rules, and replace the hand-written emptiness check with `reflect.DeepEqual` in `internal/controller/validation.go` (rules 1–3 in `data-model.md` “Validation rules”)
-- [ ] T013 Relax the interactive-only guard in the seed reconciler in `internal/controller/seed.go`
-- [ ] T014 Regenerate the CRD and manifests into `config/crd/bases/joczbox.kieley.io_workspaces.yaml` with `make generate manifests`
-- [ ] T015 [P] Unit-test task-mode validation (accept `task`, reject task fields in `interactive`, reject an unseeded repo) in `internal/controller/validation_task_test.go`
+- [x] T003 [P] Add `Upload` and `Download` to the `Writer` interface in `internal/gateway/writer.go`
+- [x] T004 [P] Implement `Upload`/`Download` on `SDKWriter` via the SDK `Files()` client in `internal/gateway/sdk_writer.go`
+- [x] T005 [P] Implement `Upload`/`Download` on `FakeWriter` with call recording in `internal/gateway/writer_fake.go`
+- [x] T006 Define `TaskPayload` v1 with build, validate and content hash in `internal/task/payload.go` (constraints: `data-model.md` `TaskSpec.repo`, `TaskSpec.change`, `TaskSpec.timeoutSeconds`; schema `contracts/task-payload.schema.json`)
+- [x] T007 Define `TaskResult` v1 with atomic-write parse and validate in `internal/task/result.go` (schema `contracts/task-result.schema.json`)
+- [x] T008 Map exit status, `timedOut` and `failureKind` to a task outcome in `internal/task/outcome.go` (table in `contracts/task-api.md` “Exit mapping”)
+- [x] T009 [P] Unit-test the payload golden, hash stability and schema bounds in `internal/task/payload_test.go`
+- [x] T010 [P] Unit-test result parsing (valid, non-zero, timed out, missing, unknown version, stale attempt) and the outcome mapping in `internal/task/result_test.go` and `internal/task/outcome_test.go`
+- [x] T011 Trim `TaskSpec` to `repo`, `change`, `timeoutSeconds` and add `TaskStatus` in `api/v1alpha1/workspace_types.go` (constraints: `data-model.md` `TaskSpec.repo`, `TaskSpec.change`, `TaskSpec.timeoutSeconds`, `TaskStatus.phase`, `TaskStatus.reason`, `TaskStatus.attempt`, `TaskStatus.commit`, `TaskStatus.payloadHash`, `TaskStatus.message`)
+- [x] T012 Accept `mode: task` in validation, enforce task field rules, and replace the hand-written emptiness check with `reflect.DeepEqual` in `internal/controller/validation.go` (rules 1–3 in `data-model.md` “Validation rules”)
+- [x] T013 Relax the interactive-only guard in the seed reconciler in `internal/controller/seed.go`
+- [x] T014 Regenerate the CRD and manifests into `config/crd/bases/joczbox.kieley.io_workspaces.yaml` with `make generate manifests`
+- [x] T015 [P] Unit-test task-mode validation (accept `task`, reject task fields in `interactive`, reject an unseeded repo) in `internal/controller/validation_task_test.go`
 
 **Checkpoint**: contract types compile, the gateway can move files, and a task
 workspace validates — no story can start before this.
@@ -68,17 +68,17 @@ exactly that commit.
 
 ### Implementation for User Story 1
 
-- [ ] T016 [P] [US1] Add the hash-derived task sandbox name helper with a ≤ 19-character check in `internal/controller/task_helpers.go` (decision R7 in `research.md`)
-- [ ] T017 [P] [US1] Add deadline and attempt helpers in `internal/controller/task_helpers.go`
-- [ ] T018 [US1] Upload the attempt token and then the payload after `Seeded=True`, refusing when the change directory is absent, in `internal/controller/task.go` (operator obligations in `contracts/task-api.md`)
-- [ ] T019 [US1] Download and validate the result document, ignoring a stale attempt, in `internal/controller/task.go`
-- [ ] T020 [US1] Reconcile task phases, conditions and the commit into status in `internal/controller/task.go` (constraints: `data-model.md` `TaskStatus.phase`, `TaskStatus.commit`, `TaskStatus.startedAt`, `TaskStatus.finishedAt`)
-- [ ] T021 [US1] Wire the task step after seed and before publish in `internal/controller/workspace_controller.go`
-- [ ] T022 [US1] Derive the publish request from the task and gate publish on a finished run with a commit in `internal/controller/publish.go` (decision R8 in `research.md`)
-- [ ] T023 [US1] envtest the happy path: e2e reconcile produces `Succeeded` and a derived publish request in `internal/controller/task_test.go`
-- [ ] T024 [US1] envtest that publish waits for task completion in `internal/controller/task_test.go`
-- [ ] T025 [US1] Implement the payload inbox, attempt watcher and result writer in `/wip/src/github.com/joczbox/joczbox-image/scripts/k8s-entrypoint.sh` (supervisor obligations in `contracts/task-api.md`)
-- [ ] T026 [US1] Add the sandbox contract test with a stub `opencode` on `PATH` in `/wip/src/github.com/joczbox/joczbox-image/images/task/test/task-payload-test.sh`
+- [x] T016 [P] [US1] **Dropped (2026-12-01)**: one workspace sandbox spans every attempt, so there is no per-task sandbox name to derive; the attempt token resets the checkout.
+- [x] T017 [P] [US1] Add deadline and attempt helpers in `internal/controller/task_helpers.go`
+- [x] T018 [US1] Upload the attempt token and then the payload after `Seeded=True`, refusing when the change directory is absent, in `internal/controller/task.go` (operator obligations in `contracts/task-api.md`)
+- [x] T019 [US1] Download and validate the result document, ignoring a stale attempt, in `internal/controller/task.go`
+- [x] T020 [US1] Reconcile task phases, conditions and the commit into status in `internal/controller/task.go` (constraints: `data-model.md` `TaskStatus.phase`, `TaskStatus.commit`, `TaskStatus.startedAt`, `TaskStatus.finishedAt`)
+- [x] T021 [US1] Wire the task step after seed and before publish in `internal/controller/workspace_controller.go`
+- [x] T022 [US1] Derive the publish request from the task and gate publish on a finished run with a commit in `internal/controller/publish.go` (decision R8 in `research.md`)
+- [x] T023 [US1] envtest the happy path: e2e reconcile produces `Succeeded` and a derived publish request in `internal/controller/task_test.go`
+- [x] T024 [US1] envtest that publish waits for task completion in `internal/controller/task_test.go`
+- [x] T025 [US1] Implement the payload inbox, attempt watcher and result writer in `/wip/src/github.com/joczbox/joczbox-image/scripts/k8s-entrypoint.sh` (supervisor obligations in `contracts/task-api.md`)
+- [x] T026 [US1] Add the sandbox contract test with a stub `opencode` on `PATH` in `/wip/src/github.com/joczbox/joczbox-image/images/task/test/task-payload-test.sh`
 
 **Checkpoint**: US1 is demoable end to end; US2–US4 add failure handling, retry
 and hygiene without changing this path.
@@ -95,11 +95,11 @@ no pull request, and the workspace stays inspectable.
 
 ### Implementation for User Story 2
 
-- [ ] T027 [US2] Enforce the operator-owned deadline with a requeue at expiry, recording `TimedOut` in `internal/controller/task.go` (decision R11 in `research.md`)
-- [ ] T028 [US2] Map failure kinds to `TaskStatus.reason` codes and redacted, bounded messages in `internal/controller/task.go` (constraints: `data-model.md` `TaskStatus.reason`, `TaskStatus.message`)
-- [ ] T029 [US2] Refuse a task whose change directory is absent with a distinct reason before the agent starts in `internal/controller/task.go`
-- [ ] T030 [US2] Map a publish refusal to `Failed(PublishRefused)` without re-running the agent in `internal/controller/publish.go`
-- [ ] T031 [P] [US2] envtest each failure mode (timeout, model unavailable, agent failure, missing change, publish refusal) asserting no pull request and a stable reason in `internal/controller/task_failure_test.go`
+- [x] T027 [US2] Enforce the operator-owned deadline with a requeue at expiry, recording `TimedOut` in `internal/controller/task.go` (decision R11 in `research.md`)
+- [x] T028 [US2] Map failure kinds to `TaskStatus.reason` codes and redacted, bounded messages in `internal/controller/task.go` (constraints: `data-model.md` `TaskStatus.reason`, `TaskStatus.message`)
+- [x] T029 [US2] Refuse a task whose change directory is absent with a distinct reason before the agent starts in `internal/controller/task.go`
+- [x] T030 [US2] Map a publish refusal to `Failed(PublishRefused)` without re-running the agent in `internal/controller/publish.go`
+- [x] T031 [P] [US2] envtest each failure mode (timeout, model unavailable, agent failure, missing change, publish refusal) asserting no pull request and a stable reason in `internal/controller/task_failure_test.go`
 
 **Checkpoint**: US1 and US2 together make the feature trustworthy unattended.
 
@@ -114,9 +114,9 @@ checkout; repeat to the cap and confirm the fourth request is refused.
 
 ### Implementation for User Story 3
 
-- [ ] T032 [US3] Handle `joczbox.kieley.io/task-retry`: require a new token, persist the attempt before triggering, and refuse beyond attempt 4 in `internal/controller/task.go` (constraints: `data-model.md` annotations `joczbox.kieley.io/task-retry`, `TaskStatus.attempt`)
-- [ ] T033 [US3] Write the incremented attempt token so the supervisor resets the work tree in `internal/controller/task.go` (decision R6 in `research.md`)
-- [ ] T034 [P] [US3] envtest the attempt boundary (1–3 retry, 4th refused) and same-token no-op in `internal/controller/task_retry_test.go`
+- [x] T032 [US3] Handle `joczbox.kieley.io/task-retry`: require a new token, persist the attempt before triggering, and refuse beyond attempt 4 in `internal/controller/task.go` (constraints: `data-model.md` annotations `joczbox.kieley.io/task-retry`, `TaskStatus.attempt`)
+- [x] T033 [US3] Write the incremented attempt token so the supervisor resets the work tree in `internal/controller/task.go` (decision R6 in `research.md`)
+- [x] T034 [P] [US3] envtest the attempt boundary (1–3 retry, 4th refused) and same-token no-op in `internal/controller/task_retry_test.go`
 
 **Checkpoint**: retries are bounded and crash-safe.
 
@@ -133,11 +133,12 @@ and confirm identical behaviour.
 
 ### Implementation for User Story 4
 
-- [ ] T035 [US4] Delete the short-lived publish sandbox before releasing the finalizer in `internal/controller/delete.go` (decision R12 in `research.md`)
-- [ ] T036 [P] [US4] Add `observeTask(outcome, attempt, seconds)` to the metrics in `internal/controller/metrics.go` (Principle III provenance)
-- [ ] T037 [P] [US4] Add optional `ttlSecondsAfterFinished` for terminal task workspaces in `api/v1alpha1/workspace_types.go` and `internal/controller/task.go`
-- [ ] T038 [P] [US4] Add a guardrail test asserting task fixtures and status carry no forge credential in `test/guardrails/task_test.go`
-- [ ] T039 [P] [US4] envtest deletion cleanup and the interactive regression (SC-006) in `internal/controller/task_lifecycle_test.go`
+- [x] T035 [US4] Delete the short-lived publish sandbox before releasing the finalizer in `internal/controller/delete.go` (decision R12 in `research.md`)
+- [x] T036 [P] [US4] Add `observeTask(outcome, attempt, seconds)` to the metrics in `internal/controller/metrics.go` (Principle III provenance)
+- [ ] T037 [P] [US4] **Deferred (decision, 2026-12-01)**: an automatic delete contradicts the
+  confirmation-gated deletion rule. Recorded as an open question instead.
+- [x] T038 [P] [US4] Add a guardrail test asserting task fixtures and status carry no forge credential in `test/guardrails/task_test.go`
+- [x] T039 [P] [US4] envtest deletion cleanup and the interactive regression (SC-006) in `internal/controller/task_lifecycle_test.go`
 
 **Checkpoint**: all four stories are independently satisfied.
 
@@ -145,11 +146,11 @@ and confirm identical behaviour.
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T040 Rebuild the sandbox image and pin its digest in `config/overlays/write-mode/manager-write-args.yaml` after the entrypoint change
-- [ ] T041 Run `make generate manifests && make test && make lint` and confirm the `internal/task` coverage floor
+- [x] T040 Rebuild the sandbox image and pin its digest in `config/overlays/write-mode/manager-write-args.yaml` after the entrypoint change
+- [x] T041 Run `make generate manifests && make test && make lint` and confirm the `internal/task` coverage floor
 - [ ] T042 Execute the live proof in `specs/004-task-mode-workspaces/quickstart.md` (happy path, one failure, the retry cap) against Forgejo
-- [ ] T043 Update `README.md` and `docs/` with task mode, its retry annotations and the payload/result contract version
-- [ ] T044 Record the spec directory with `oczjflow plan link github.com/joczbox 0005 specs/004-task-mode-workspaces`
+- [x] T043 Update `README.md` and `docs/` with task mode, its retry annotations and the payload/result contract version
+- [x] T044 Record the spec directory with `oczjflow plan link github.com/joczbox 0005 specs/004-task-mode-workspaces`
 
 ---
 
