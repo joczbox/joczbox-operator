@@ -112,10 +112,12 @@ func providerWorkspace() *joczboxv1alpha1.Workspace {
 }
 
 func TestReconcileProvidersAttachesOnlyMissing(t *testing.T) {
-	writer := &gateway.FakeWriter{AttachedProviders: map[string][]string{"acme": {"enmaas"}}}
+	// The sandbox already carries the class provider and the deployment's extra,
+	// so only the workspace's own provider is missing.
+	writer := &gateway.FakeWriter{AttachedProviders: map[string][]string{"acme": {ProviderLocalLLM, "package-registries"}}}
 	reconciler := NewWorkspaceReconciler(nil, nil)
 	reconciler.UseWriter(writer)
-	reconciler.DefaultProviders = []string{"enmaas"}
+	reconciler.DefaultProviders = []string{"package-registries"}
 
 	workspace := providerWorkspace()
 	if _, ok := reconciler.reconcileProviders(context.Background(),
@@ -130,10 +132,9 @@ func TestReconcileProvidersAttachesOnlyMissing(t *testing.T) {
 }
 
 func TestReconcileProvidersIsIdempotent(t *testing.T) {
-	writer := &gateway.FakeWriter{AttachedProviders: map[string][]string{"acme": {"enmaas", "github-ro"}}}
+	writer := &gateway.FakeWriter{AttachedProviders: map[string][]string{"acme": {ProviderLocalLLM, "github-ro"}}}
 	reconciler := NewWorkspaceReconciler(nil, nil)
 	reconciler.UseWriter(writer)
-	reconciler.DefaultProviders = []string{"enmaas"}
 
 	if _, ok := reconciler.reconcileProviders(context.Background(),
 		providerWorkspace(), gateway.Sandbox{Name: "acme", Phase: sandboxPhaseReady}, 1); !ok {
@@ -152,7 +153,6 @@ func TestReconcileProvidersFailureIsReported(t *testing.T) {
 	}
 	reconciler := NewWorkspaceReconciler(nil, nil)
 	reconciler.UseWriter(writer)
-	reconciler.DefaultProviders = []string{"enmaas"}
 
 	workspace := providerWorkspace()
 	result, ok := reconciler.reconcileProviders(context.Background(),
@@ -180,7 +180,6 @@ func TestReconcileProvidersAttachFailureIsReported(t *testing.T) {
 	}
 	reconciler := NewWorkspaceReconciler(nil, nil)
 	reconciler.UseWriter(writer)
-	reconciler.DefaultProviders = []string{"enmaas"}
 
 	workspace := providerWorkspace()
 	if _, ok := reconciler.reconcileProviders(context.Background(),
@@ -200,7 +199,6 @@ func TestReconcileProvidersSkipsWhenNotReady(t *testing.T) {
 	writer := &gateway.FakeWriter{}
 	reconciler := NewWorkspaceReconciler(nil, nil)
 	reconciler.UseWriter(writer)
-	reconciler.DefaultProviders = []string{"enmaas"}
 
 	for _, phase := range []string{"Provisioning", "Stopped", "Deleting"} {
 		if _, ok := reconciler.reconcileProviders(context.Background(),
@@ -212,6 +210,8 @@ func TestReconcileProvidersSkipsWhenNotReady(t *testing.T) {
 		t.Fatalf("attached = %+v, want no calls", writer.Attached)
 	}
 
+	// A workspace that declares nothing still owns its class provider: local
+	// inference is the default, so "no providers" is no longer a state.
 	undeclared := &joczboxv1alpha1.Workspace{
 		ObjectMeta: metav1.ObjectMeta{Name: "plain", Namespace: "joczbox"},
 		Spec:       joczboxv1alpha1.WorkspaceSpec{Org: "github.com/plain"},
@@ -220,10 +220,10 @@ func TestReconcileProvidersSkipsWhenNotReady(t *testing.T) {
 	empty.UseWriter(writer)
 	if _, ok := empty.reconcileProviders(context.Background(),
 		undeclared, gateway.Sandbox{Name: "plain", Phase: sandboxPhaseReady}, 1); !ok {
-		t.Fatal("an empty provider set must be a no-op")
+		t.Fatal("an unclassified workspace must reconcile")
 	}
-	if len(writer.Attached) != 0 {
-		t.Fatalf("attached = %+v, want no calls without providers", writer.Attached)
+	if len(writer.Attached) != 1 || writer.Attached[0].Provider != ProviderLocalLLM {
+		t.Fatalf("attached = %+v, want only the local class provider", writer.Attached)
 	}
 }
 
@@ -231,7 +231,6 @@ func TestReconcileProvidersSkipsWhenNotReady(t *testing.T) {
 // operator has no writer and must not report a gap it cannot close.
 func TestReconcileProvidersReadOnlyDeployment(t *testing.T) {
 	reconciler := NewWorkspaceReconciler(nil, nil)
-	reconciler.DefaultProviders = []string{"enmaas"}
 	if _, ok := reconciler.reconcileProviders(context.Background(),
 		providerWorkspace(), gateway.Sandbox{Name: "acme", Phase: sandboxPhaseReady}, 1); !ok {
 		t.Fatal("read-only mode must not report a provider failure")

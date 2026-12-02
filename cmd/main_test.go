@@ -146,3 +146,53 @@ func TestWriteFlagsOverrideDefaults(t *testing.T) {
 		t.Fatalf("overrides lost: %+v", writes)
 	}
 }
+
+// TestInferenceFlagDefaults pins the two inference knobs: an unset allowlist
+// falls back to the built-in pair in the controller, and the lock accepts only
+// the two class names.
+func TestInferenceFlagDefaults(t *testing.T) {
+	var writes writeFlags
+	fs := flag.NewFlagSet("inference-defaults", flag.ContinueOnError)
+	bindWriteFlags(fs, &writes)
+	if err := fs.Parse(nil); err != nil {
+		t.Fatalf("parse defaults: %v", err)
+	}
+	if len(writes.AllowedInferenceProviders) != 0 {
+		t.Fatalf("allowlist = %v, want empty so the controller applies its default", writes.AllowedInferenceProviders)
+	}
+	if writes.RequireInference != "" {
+		t.Fatalf("lock = %q, want empty", writes.RequireInference)
+	}
+}
+
+// TestInferenceFlagValues pins the flag and environment forms.
+func TestInferenceFlagValues(t *testing.T) {
+	t.Setenv("JOCZBOX_ALLOWED_INFERENCE_PROVIDERS", "local-llm")
+	t.Setenv("JOCZBOX_REQUIRE_INFERENCE", "local")
+
+	var writes writeFlags
+	fs := flag.NewFlagSet("inference-env", flag.ContinueOnError)
+	bindWriteFlags(fs, &writes)
+	if err := fs.Parse(nil); err != nil {
+		t.Fatalf("parse env: %v", err)
+	}
+	if got := []string(writes.AllowedInferenceProviders); len(got) != 1 || got[0] != "local-llm" {
+		t.Fatalf("allowlist = %v, want [local-llm]", got)
+	}
+	if writes.RequireInference != "local" {
+		t.Fatalf("lock = %q, want local", writes.RequireInference)
+	}
+
+	var flagged writeFlags
+	fs = flag.NewFlagSet("inference-flags", flag.ContinueOnError)
+	bindWriteFlags(fs, &flagged)
+	if err := fs.Parse([]string{"--allowed-inference-providers=local-llm,remote-rh-enmaas", "--require-inference=remote"}); err != nil {
+		t.Fatalf("parse flags: %v", err)
+	}
+	if got := []string(flagged.AllowedInferenceProviders); len(got) != 2 {
+		t.Fatalf("allowlist = %v, want two entries", got)
+	}
+	if flagged.RequireInference != "remote" {
+		t.Fatalf("lock = %q, want remote", flagged.RequireInference)
+	}
+}

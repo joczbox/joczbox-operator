@@ -90,6 +90,9 @@ type Gateway interface {
 	Status(ctx context.Context) (Status, error)
 	GetSandbox(ctx context.Context, name string) (Sandbox, error)
 	ListSandboxes(ctx context.Context) ([]Sandbox, error)
+	// ListProviders lists the providers attached to a sandbox, sorted by name.
+	ListProviders(ctx context.Context, sandbox string) ([]string, error)
+	// ListServices lists exposed services for a sandbox.
 	ListServices(ctx context.Context, sandbox string) ([]Service, error)
 	PolicyStatus(ctx context.Context, sandbox string) (PolicyStatus, error)
 }

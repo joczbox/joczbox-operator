@@ -6,35 +6,35 @@ parallel.
 
 ## Phase 1: Setup
 
-- [ ] T001 Add `InferenceClass`, `WorkspaceSpec.Inference` and `WorkspaceStatus.Inference` (optional, enum `local|remote`) in `api/v1alpha1/workspace_types.go`; run `make generate manifests`
-- [ ] T002 Add reasons `InferenceForbidden`, `ProviderNotAllowed`, `InferenceImmutable`, `ProviderRejected` to the condition vocabulary
-- [ ] T003 [P] Extend `docs/crd-reference.md` and the README with the inference field, the allowlist flags and the naming convention (pending implementation notes)
+- [x] T001 Add `InferenceClass`, `WorkspaceSpec.Inference` and `WorkspaceStatus.Inference` (optional, enum `local|remote`) in `api/v1alpha1/workspace_types.go`; run `make generate manifests`
+- [x] T002 Add reasons `InferenceForbidden`, `ProviderNotAllowed`, `InferenceImmutable`, `ProviderRejected` to the condition vocabulary
+- [x] T003 [P] Extend `docs/crd-reference.md` and the README with the inference field, the allowlist flags and the naming convention (pending implementation notes)
 
 ## Phase 2: Foundational
 
-- [ ] T004 Add `--allowed-inference-providers` (default `local-llm,remote-rh-enmaas`, comma-tolerant; constrains inference providers only) and `--require-inference` (empty|local|remote) to `cmd/main.go` and the reconciler
-- [ ] T005 [P] Unit tests for flag parsing and the default allowlist in `cmd/main_test.go`
-- [ ] T006 [P] Table tests for `ValidateInference` and `ValidateProviders` (allowed, forbidden, unlisted, absent-therefore-local, name too long) in `internal/controller/validation_inference_test.go`
-- [ ] T007 Resolve the inference provider from the class in `internal/controller/providers.go`; keep `spec.providers` for extras only
+- [x] T004 Add `--allowed-inference-providers` (default `local-llm,remote-rh-enmaas`, comma-tolerant; constrains inference providers only) and `--require-inference` (empty|local|remote) to `cmd/main.go` and the reconciler
+- [x] T005 [P] Unit tests for flag parsing and the default allowlist in `cmd/main_test.go`
+- [x] T006 [P] Table tests for `ValidateInference` and `ValidateProviders` (allowed, forbidden, unlisted, absent-therefore-local, name too long) in `internal/controller/validation_inference_test.go`
+- [x] T007 Resolve the inference provider from the class in `internal/controller/providers.go`; keep `spec.providers` for extras only
 
 ## Phase 3: User Story 1 — declare the class (P1)
 
-- [ ] T008 [US1] Reject a forbidden effective class and an unlisted inference provider, before create, in `internal/controller/validation.go`
-- [ ] T009 [US1] Attach exactly one inference provider at create and converge an adopted sandbox to the same set in `providers.go`
-- [ ] T010 [US1] Report `status.inference` and the sorted `status.providers` the sandbox actually carries in `internal/controller/status.go` (or the reconciler tail)
-- [ ] T011 [P] [US1] envtest: local workspace carries `local-llm` and not `remote-rh-enmaas`, and the reverse, in `internal/controller/inference_test.go`
-- [ ] T012 [P] [US1] envtest: an unlisted provider and a forbidden class each report `Valid=False` and create no sandbox
-- [ ] T013 [P] [US1] envtest: a workspace without the field reconciles as local, carries `local-llm`, and reports `InferenceImplicit`
+- [x] T008 [US1] Reject a forbidden effective class and an unlisted inference provider, before create, in `internal/controller/validation.go`
+- [x] T009 [US1] Attach exactly one inference provider at create and converge an adopted sandbox to the same set in `providers.go`
+- [x] T010 [US1] Report `status.inference` and the sorted `status.providers` the sandbox actually carries in `internal/controller/status.go` (or the reconciler tail)
+- [x] T011 [P] [US1] envtest: local workspace carries `local-llm` and not `remote-rh-enmaas`, and the reverse, in `internal/controller/inference_test.go`
+- [x] T012 [P] [US1] envtest: an unlisted provider and a forbidden class each report `Valid=False` and create no sandbox
+- [x] T013 [P] [US1] envtest: a workspace without the field reconciles as local, carries `local-llm`, and reports `InferenceImplicit`
 
 ## Phase 4: User Story 2 — both modes on both classes (P1)
 
-- [ ] T014 [US2] Set `JOCZBOX_INFERENCE` in `buildEnvironment` from the effective class (`local` when absent) in `internal/controller/credentials.go`
-- [ ] T015 [US2] Refuse a class change on a workspace whose sandbox exists (`InferenceImmutable`), leaving the sandbox untouched, in `internal/controller/validation.go` or the reconcile guard
-- [ ] T016 [P] [US2] envtest: `JOCZBOX_INFERENCE` is present at create for both classes and for a task workspace
-- [ ] T017 [P] [US2] envtest: the four shapes reconcile with the same assertions except provider and class
-- [ ] T018 [US2] Image: entrypoint default model follows `JOCZBOX_INFERENCE` in `scripts/k8s-entrypoint.sh`
-- [ ] T019 [US2] Image: task runner derives `--model` from `JOCZBOX_INFERENCE`, keeping `TASK_MODEL` as the override, in `scripts/k8s-task-run.sh`
-- [ ] T020 [P] [US2] Image contract test: local selects `lab/…`, remote selects `hosted/…`, `TASK_MODEL` wins, and no `hosted/…` model appears for a local sandbox
+- [x] T014 [US2] Set `JOCZBOX_INFERENCE` in `buildEnvironment` from the effective class (`local` when absent) in `internal/controller/credentials.go`
+- [x] T015 [US2] Refuse a class change on a workspace whose sandbox exists (`InferenceImmutable`), leaving the sandbox untouched, in `internal/controller/validation.go` or the reconcile guard
+- [x] T016 [P] [US2] envtest: `JOCZBOX_INFERENCE` is present at create for both classes and for a task workspace
+- [x] T017 [P] [US2] envtest: the four shapes reconcile with the same assertions except provider and class
+- [x] T018 [US2] Image: entrypoint default model follows `JOCZBOX_INFERENCE` in `scripts/k8s-entrypoint.sh`
+- [x] T019 [US2] Image: task runner derives `--model` from `JOCZBOX_INFERENCE`, keeping `TASK_MODEL` as the override, in `scripts/k8s-task-run.sh`
+- [x] T020 [P] [US2] Image contract test: local selects `lab/…`, remote selects `hosted/…`, `TASK_MODEL` wins, and no `hosted/…` model appears for a local sandbox
 
 ## Phase 5: User Story 3 — pin an installation (P2)
 
@@ -51,7 +51,7 @@ parallel.
 ## Phase 7: Polish and release
 
 - [ ] T027 `hack/crd-compat.sh` with the four rules (removed property, type change, new required, nested default) plus fixtures; wire into `ci.yaml`
-- [ ] T028 Naming validation: reject a resolved sandbox name over 19 characters (`SandboxNameTooLong`) and document the `d-`/`p-` convention
+- [x] T028 Naming validation: reject a resolved sandbox name over 19 characters (`SandboxNameTooLong`) and document the `d-`/`p-` convention
 - [ ] T029 Run `make generate manifests && make test && make test-race && make lint && hack/coverage.sh`; image `hack/test.sh`
 - [ ] T030 Update the plan and spec status, add the release note for the stream that carries the feature, and tag the pair
 
@@ -82,6 +82,6 @@ T018 entrypoint | T019 task runner | T020 contract test
 - [ ] T035 Operator preflight: `Providers().Get` reports `ProviderMissing` (or `ProviderMisconfigured`) before a model call instead of a late attach error. The operator identity has no workspace admin role, so read-only is the whole of its provider responsibility
 - [ ] T032 Document the required egress per class by role and port in the installation README and the quickstart; assert the profile contains both and the repository contains neither address
 - [ ] T036 `hack/bootstrap-providers.sh`: default to `joczbox-bootstrap/joczbox-enmaas` (creating the namespace if absent), accept `--from-env` only as an explicit opt-in, create or refresh both providers idempotently, verify each with `provider get`, and refuse to print the credential
-- [ ] T037 Reject a resolved sandbox name over 19 characters in validation and cover it with a unit test and an envtest
-- [ ] T038 `InferenceImplicit` condition on a workspace whose class was inferred as local, with an envtest
+- [x] T037 Reject a resolved sandbox name over 19 characters in validation and cover it with a unit test and an envtest
+- [x] T038 `InferenceImplicit` condition on a workspace whose class was inferred as local, with an envtest
 - [ ] T039 Guardrail: the deploy bundle grants the operator no RoleBinding, Role or ClusterRole that reaches `joczbox-bootstrap`

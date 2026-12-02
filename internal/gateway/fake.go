@@ -16,7 +16,10 @@ limitations under the License.
 
 package gateway
 
-import "context"
+import (
+	"context"
+	"sort"
+)
 
 // Fake is an in-memory Gateway for unit and envtest use.
 type Fake struct {
@@ -24,11 +27,15 @@ type Fake struct {
 	// the adapter when the platform reports a new gateway address.
 	Endpoint  string
 	Retargets []string
+	// Providers is the attached provider set per sandbox, returned by
+	// ListProviders.
+	Providers map[string][]string
 
 	StatusFn        func(ctx context.Context) (Status, error)
 	GetSandboxFn    func(ctx context.Context, name string) (Sandbox, error)
 	ListSandboxesFn func(ctx context.Context) ([]Sandbox, error)
 	ListServicesFn  func(ctx context.Context, sandbox string) ([]Service, error)
+	ListProvidersFn func(ctx context.Context, sandbox string) ([]string, error)
 	PolicyStatusFn  func(ctx context.Context, sandbox string) (PolicyStatus, error)
 }
 
@@ -51,6 +58,16 @@ func (f *Fake) ListSandboxes(ctx context.Context) ([]Sandbox, error) {
 		return f.ListSandboxesFn(ctx)
 	}
 	return nil, nil
+}
+
+// ListProviders returns the attached providers recorded for a sandbox.
+func (f *Fake) ListProviders(ctx context.Context, sandbox string) ([]string, error) {
+	if f.ListProvidersFn != nil {
+		return f.ListProvidersFn(ctx, sandbox)
+	}
+	out := append([]string(nil), f.Providers[sandbox]...)
+	sort.Strings(out)
+	return out, nil
 }
 
 func (f *Fake) ListServices(ctx context.Context, sandbox string) ([]Service, error) {

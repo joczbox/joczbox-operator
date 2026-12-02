@@ -200,6 +200,7 @@ func (r *WorkspaceReconciler) createSandbox(ctx context.Context, workspace *jocz
 		return reportBlocked(workspace, generation, err, r.resync()), nil
 	}
 
+	providers := r.desiredProviders(workspace)
 	created, err := writer.CreateSandbox(ctx, sandboxName, gateway.CreateSpec{
 		Image:         image,
 		Command:       []string{sandboxEntrypoint},
@@ -210,7 +211,7 @@ func (r *WorkspaceReconciler) createSandbox(ctx context.Context, workspace *jocz
 		// Providers are part of the create request: attachment is what makes
 		// the sandbox receive placeholders and the provider's egress policy
 		// instead of a raw credential.
-		Providers: r.desiredProviders(workspace),
+		Providers: providers,
 	})
 	if err != nil {
 		if errors.Is(err, gateway.ErrAlreadyExists) {
@@ -233,6 +234,7 @@ func (r *WorkspaceReconciler) createSandbox(ctx context.Context, workspace *jocz
 		metav1.ConditionTrue, joczboxv1alpha1.ReasonSandboxCreated,
 		fmt.Sprintf("sandbox %q created with image %s", sandboxName, image), generation)
 	applySandboxReadiness(workspace, generation, created.Phase)
+	applyInferenceStatus(workspace, generation, providers)
 	observeSandboxCreate("created")
 	return ctrl.Result{RequeueAfter: r.resync()}, nil
 }

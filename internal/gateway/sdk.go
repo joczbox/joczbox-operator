@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 
@@ -167,6 +168,25 @@ func (s *SDK) ListSandboxes(ctx context.Context) ([]Sandbox, error) {
 			}
 			out = append(out, toSandbox(sb))
 		}
+		return out, nil
+	})
+}
+
+// ListProviders lists the providers attached to a sandbox.
+func (s *SDK) ListProviders(ctx context.Context, sandbox string) ([]string, error) {
+	return observed("ListProviders", func() ([]string, error) {
+		list, err := s.clientSnapshot().Sandboxes().ListAllProviders(ctx, Workspace, sandbox)
+		if err != nil {
+			return nil, s.fail(err)
+		}
+		out := make([]string, 0, len(list))
+		for _, provider := range list {
+			if provider == nil {
+				continue
+			}
+			out = append(out, provider.Name)
+		}
+		sort.Strings(out)
 		return out, nil
 	})
 }

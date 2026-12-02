@@ -102,6 +102,11 @@ type WorkspaceReconciler struct {
 	GatewayListener string
 	// DefaultImage is used when the spec declares neither a digest nor a stream.
 	DefaultImage string
+	// AllowedInferenceProviders bounds which inference providers a workspace
+	// may end up with. Empty means the built-in pair.
+	AllowedInferenceProviders []string
+	// RequireInference locks the installation to one class; empty permits both.
+	RequireInference joczboxv1alpha1.InferenceClass
 	// DefaultProviders are gateway credential providers attached to every
 	// sandbox in addition to the workspace's own. They are the platform's
 	// credential boundary: a workspace cannot remove one.
@@ -390,6 +395,18 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 	previousGatewayNamespace := workspace.Status.Gateway.Namespace
 	workspace.Status.SandboxName = ResolveSandboxName(workspace)
 
+	if err := r.inferencePolicy().ValidateInference(workspace); err != nil {
+		reason := joczboxv1alpha1.ReasonValidationFailed
+		if conditionErr, ok := AsConditionError(err); ok {
+			reason = conditionErr.ConditionReason()
+		}
+		SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionValid,
+			metav1.ConditionFalse, reason, err.Error(), generation)
+		workspace.Status.ObservedGeneration = workspace.Status.BoundGeneration
+		logf.FromContext(ctx).Info("workspace inference rejected", "reason", reason, "message", err.Error())
+		return ctrl.Result{}, nil
+	}
+
 	if err := ValidateSpec(workspace); err != nil {
 		reason := joczboxv1alpha1.ReasonValidationFailed
 		if conditionErr, ok := AsConditionError(err); ok {
@@ -520,6 +537,19 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 		fmt.Sprintf("sandbox %q observed", sandbox.Name), generation)
 
 	applySandboxReadiness(workspace, generation, sandbox.Phase)
+
+	// The effective class and the providers the sandbox actually carries. The
+	// class is what the spec asks for (or local when it asks for nothing); the
+	// list is what the gateway reports, which is what a credential or egress
+	// problem is diagnosed from.
+	providers, err := gw.ListProviders(ctx, sandbox.Name)
+	if err != nil {
+		// Informational: a stale list is better than a failed reconcile, and the
+		// next pass refreshes it.
+		logf.FromContext(ctx).Error(err, "list sandbox providers", "sandbox", sandbox.Name)
+		providers = nil
+	}
+	applyInferenceStatus(workspace, generation, providers)
 
 	// Seeding materialises the declared repositories once the sandbox is ready.
 	// It reports on Seeded only; a seed failure never blocks exposure.

@@ -32,6 +32,7 @@ func TestInterfaceHasNoWriteMethods(t *testing.T) {
 		"Status":        true,
 		"GetSandbox":    true,
 		"ListSandboxes": true,
+		"ListProviders": true,
 		"ListServices":  true,
 		"PolicyStatus":  true,
 	}
