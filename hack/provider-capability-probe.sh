@@ -56,7 +56,7 @@ if ! gw profile list >"$work/baseline.out" 2>&1; then
   step auth "cannot list profiles: $(tail -n 2 "$work/baseline.out" | tr '\n' ' ')"
   exit 1
 fi
-step baseline-profiles "$(grep -c '^- id=' "$work/baseline.out" 2>/dev/null || echo 0)"
+step baseline "$(head -n 1 "$work/baseline.out" 2>/dev/null)"
 
 # The proto field is `inference_capable`; the CLI shows it as `inference`.
 write_profile zz-probe-inf-a inference_capable
@@ -80,7 +80,7 @@ done
 run create-a gw provider create --name zz-probe-a --type zz-probe-inf-a || true
 run create-b gw provider create --name zz-probe-b --type zz-probe-inf-b || true
 run provider-list gw provider list || true
-step providers "$(grep -c 'name=zz-probe' "$work/provider-list.out" 2>/dev/null || echo 0)"
+step providers "$(grep -cE 'zz-probe-(a|b)[[:space:]]' "$work/provider-list.out" 2>/dev/null || echo 0)"
 printf 'DETAIL providers: %s\n' "$(grep 'zz-probe' "$work/provider-list.out" 2>/dev/null | tr '\n' ' ')"
 
 run delete-providers gw provider delete zz-probe-a zz-probe-b || true

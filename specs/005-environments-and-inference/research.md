@@ -200,9 +200,11 @@ continues the project's pattern; spec 004 used R1–R14.
   coexist in one scope (`fullsend-local-llm` and `enmaas`), so the category is
   not exclusive. The `InferenceCapable` flag is per-profile metadata
   (`ProviderProfile.InferenceCapable`), not a pointer to "the" inference provider.
-- **Open**: whether two profiles may both set `InferenceCapable`. Only a
-  workspace admin can test it, and the answer does not change the split: with the
-  flag exclusive the local profile stays `inference=false` — which is its current
-  state and works because the sandbox gets the provider by explicit attachment.
-  When an admin is available, import two probe profiles and compare; T033 carries
-  the step.
+- **Probe result, part two (2026-12-02, run as a workspace admin)**: two
+  profiles imported with `Inference capable: true`, and a provider created from
+  each in the same scope. Both registered, both described as inference capable,
+  both deleted afterwards with no leftovers. **The flag is not exclusive.**
+- **Consequence**: `joczbox-local-llm` may be marked inference capable like the
+  remote profile, so both classes describe themselves the same way. Nothing about
+  the environment, gateway, scope or namespacing split changes: the split rests
+  on one provider *attached* per sandbox, which the workspace spec chooses.

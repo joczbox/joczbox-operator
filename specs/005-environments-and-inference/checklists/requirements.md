@@ -42,5 +42,5 @@
       fullsend profile marked `inference=false` (R14)
 - [ ] Confirm the installation profile grants the lab egress the local provider
       needs, on all three ports
-- [ ] Verify whether two `inference=true` profiles may share one scope before
-      marking the local profile as inference
+- [x] Verified as a workspace admin: two inference-capable profiles and their
+      providers coexist in one scope (`hack/provider-capability-probe.sh`)
