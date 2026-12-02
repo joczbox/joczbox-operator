@@ -47,23 +47,25 @@ const (
 
 // createHarness keeps gateway state that changes as the operator creates.
 type createHarness struct {
-	gw        *gateway.Fake
-	writer    *gateway.FakeWriter
-	routes    *fakeRouteApplier
-	sandboxes map[string]gateway.Sandbox
-	services  map[string]gateway.Service
+	gw          *gateway.Fake
+	writer      *gateway.FakeWriter
+	routes      *fakeRouteApplier
+	routeStatus *fakeRouteStatusReader
+	sandboxes   map[string]gateway.Sandbox
+	services    map[string]gateway.Service
 	// attached is the provider set each sandbox carries, for ListProviders.
 	attached map[string][]string
 }
 
 func newCreateHarness() *createHarness {
 	harness := &createHarness{
-		gw:        readyGateway(),
-		writer:    &gateway.FakeWriter{},
-		routes:    &fakeRouteApplier{},
-		sandboxes: map[string]gateway.Sandbox{},
-		services:  map[string]gateway.Service{},
-		attached:  map[string][]string{},
+		gw:          readyGateway(),
+		writer:      &gateway.FakeWriter{},
+		routes:      &fakeRouteApplier{},
+		routeStatus: &fakeRouteStatusReader{},
+		sandboxes:   map[string]gateway.Sandbox{},
+		services:    map[string]gateway.Service{},
+		attached:    map[string][]string{},
 	}
 	harness.gw.GetSandboxFn = func(_ context.Context, name string) (gateway.Sandbox, error) {
 		if sandbox, ok := harness.sandboxes[name]; ok {
@@ -109,6 +111,10 @@ func (h *createHarness) reconciler() *WorkspaceReconciler {
 	reconciler.UseAdapters(nil, h.gw, gatewayRecord)
 	reconciler.UseWriter(h.writer)
 	reconciler.Routes = h.routes
+	reconciler.RouteStatus = h.routeStatus
+	reconciler.RouteGateway = "openshell-grpc-gateway"
+	reconciler.RouteGatewayNamespace = "openshift-ingress"
+	reconciler.RouteSection = "grpc"
 	reconciler.Resync = time.Minute
 	return reconciler
 }
@@ -178,7 +184,7 @@ var _ = Describe("Sandbox creation (US1)", func() {
 		Expect(spec.Labels).To(HaveKeyWithValue(labelManagedBy, managedByOperator))
 		Expect(spec.Environment).To(HaveKey(keyServerPassword))
 		Expect(spec.Environment).To(HaveKeyWithValue(keyPairURL, "https://default--fresh--svc.gw.example/"))
-		Expect(spec.Environment).To(HaveKeyWithValue(keyWebOrigin, "https://default--fresh--web.gw.example"))
+		Expect(spec.Environment).NotTo(HaveKey(keyWebOrigin), "4096 is not exposed, so no web origin is invented")
 		Expect(spec.Environment).NotTo(HaveKey("GH_TOKEN"))
 
 		got := fetchWorkspace(workspace)

@@ -66,14 +66,18 @@ const (
 	ReasonGatewayReady           = "GatewayReady"
 	// ReasonGatewayScopeMissing means the installation's OpenShell workspace
 	// scope does not exist; an admin creates it and admits the operator.
-	ReasonGatewayScopeMissing = "GatewayScopeMissing"
-	ReasonReconciled          = "Reconciled"
-	ReasonExposureReady       = "ExposureReady"
-	ReasonExposureDisabled    = "ExposureDisabled"
-	ReasonGatewayExposeFailed = "GatewayExposeFailed"
-	ReasonRouteNotApplied     = "RouteNotApplied"
-	ReasonBaseDomainMissing   = "BaseDomainMissing"
-	ReasonWritesDisabled      = "WritesDisabled"
+	ReasonGatewayScopeMissing    = "GatewayScopeMissing"
+	ReasonReconciled             = "Reconciled"
+	ReasonExposureReady          = "ExposureReady"
+	ReasonExposureDisabled       = "ExposureDisabled"
+	ReasonGatewayExposeFailed    = "GatewayExposeFailed"
+	ReasonRouteNotApplied        = "RouteNotApplied"
+	ReasonRouteNotConfigured     = "RouteNotConfigured"
+	ReasonRoutePending           = "RoutePending"
+	ReasonRouteNotAccepted       = "RouteNotAccepted"
+	ReasonRouteBackendUnresolved = "RouteBackendUnresolved"
+	ReasonBaseDomainMissing      = "BaseDomainMissing"
+	ReasonWritesDisabled         = "WritesDisabled"
 	// Task-specific reasons, reported on the task conditions.
 	ReasonTaskTimedOut         = "TimedOut"
 	ReasonTaskModelUnavailable = "ModelUnavailable"
@@ -182,11 +186,41 @@ const (
 	ExposureModeNone    ExposureMode = "none"
 )
 
+// ExposureService is one loopback HTTP surface a workspace publishes.
+type ExposureService struct {
+	// Name is the gateway service name and the host-label component.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=21
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Name string `json:"name"`
+
+	// Port is the loopback port the service listens on.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port int32 `json:"port"`
+
+	// Origin is the Origin header sent to the service. Empty uses
+	// http://127.0.0.1:<port>.
+	// +optional
+	Origin string `json:"origin,omitempty"`
+
+	// AuthorizationMode is passed to the gateway expose call.
+	// +kubebuilder:validation:Enum=strip;bearer
+	// +kubebuilder:default=strip
+	// +optional
+	AuthorizationMode string `json:"authorizationMode,omitempty"`
+
+	// Streaming keeps the SSE/WebSocket timeouts. Default true.
+	// +optional
+	Streaming *bool `json:"streaming,omitempty"`
+}
+
 // Exposure describes the published service intent.
 type Exposure struct {
 	// +kubebuilder:default=service
 	// +optional
 	Mode ExposureMode `json:"mode,omitempty"`
+	// Port is the default service's port when Services is empty.
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=65535
 	// +kubebuilder:default=15000
@@ -198,9 +232,16 @@ type Exposure struct {
 	// +optional
 	BaseDomain string `json:"baseDomain,omitempty"`
 
-	// ServiceName is the gateway service name; default svc.
+	// ServiceName is the default service's name when Services is empty;
+	// default svc.
 	// +optional
 	ServiceName string `json:"serviceName,omitempty"`
+
+	// Services are the loopback HTTP surfaces to publish. Empty means one
+	// service from Port/ServiceName. When set, Port/ServiceName are ignored.
+	// +optional
+	// +kubebuilder:validation:MaxItems=8
+	Services []ExposureService `json:"services,omitempty"`
 }
 
 // SecretNames references credentials by name. Values are never part of the

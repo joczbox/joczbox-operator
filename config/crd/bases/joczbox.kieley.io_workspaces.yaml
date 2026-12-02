@@ -88,14 +88,62 @@ spec:
                     type: string
                   port:
                     default: 15000
+                    description: Port is the default service's port when Services
+                      is empty.
                     format: int32
                     maximum: 65535
                     minimum: 1
                     type: integer
                   serviceName:
-                    description: ServiceName is the gateway service name; default
-                      svc.
+                    description: |-
+                      ServiceName is the default service's name when Services is empty;
+                      default svc.
                     type: string
+                  services:
+                    description: |-
+                      Services are the loopback HTTP surfaces to publish. Empty means one
+                      service from Port/ServiceName. When set, Port/ServiceName are ignored.
+                    items:
+                      description: ExposureService is one loopback HTTP surface a
+                        workspace publishes.
+                      properties:
+                        authorizationMode:
+                          default: strip
+                          description: AuthorizationMode is passed to the gateway
+                            expose call.
+                          enum:
+                          - strip
+                          - bearer
+                          type: string
+                        name:
+                          description: Name is the gateway service name and the host-label
+                            component.
+                          maxLength: 21
+                          minLength: 1
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                        origin:
+                          description: |-
+                            Origin is the Origin header sent to the service. Empty uses
+                            http://127.0.0.1:<port>.
+                          type: string
+                        port:
+                          description: Port is the loopback port the service listens
+                            on.
+                          format: int32
+                          maximum: 65535
+                          minimum: 1
+                          type: integer
+                        streaming:
+                          description: Streaming keeps the SSE/WebSocket timeouts.
+                            Default true.
+                          type: boolean
+                      required:
+                      - name
+                      - port
+                      type: object
+                    maxItems: 8
+                    type: array
                 type: object
               image:
                 description: |-
@@ -300,14 +348,62 @@ spec:
                         type: string
                       port:
                         default: 15000
+                        description: Port is the default service's port when Services
+                          is empty.
                         format: int32
                         maximum: 65535
                         minimum: 1
                         type: integer
                       serviceName:
-                        description: ServiceName is the gateway service name; default
-                          svc.
+                        description: |-
+                          ServiceName is the default service's name when Services is empty;
+                          default svc.
                         type: string
+                      services:
+                        description: |-
+                          Services are the loopback HTTP surfaces to publish. Empty means one
+                          service from Port/ServiceName. When set, Port/ServiceName are ignored.
+                        items:
+                          description: ExposureService is one loopback HTTP surface
+                            a workspace publishes.
+                          properties:
+                            authorizationMode:
+                              default: strip
+                              description: AuthorizationMode is passed to the gateway
+                                expose call.
+                              enum:
+                              - strip
+                              - bearer
+                              type: string
+                            name:
+                              description: Name is the gateway service name and the
+                                host-label component.
+                              maxLength: 21
+                              minLength: 1
+                              pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                              type: string
+                            origin:
+                              description: |-
+                                Origin is the Origin header sent to the service. Empty uses
+                                http://127.0.0.1:<port>.
+                              type: string
+                            port:
+                              description: Port is the loopback port the service listens
+                                on.
+                              format: int32
+                              maximum: 65535
+                              minimum: 1
+                              type: integer
+                            streaming:
+                              description: Streaming keeps the SSE/WebSocket timeouts.
+                                Default true.
+                              type: boolean
+                          required:
+                          - name
+                          - port
+                          type: object
+                        maxItems: 8
+                        type: array
                     type: object
                   image:
                     description: |-

@@ -17,6 +17,7 @@ limitations under the License.
 package controller
 
 import (
+	"net/url"
 	"reflect"
 	"regexp"
 	"strings"
@@ -29,6 +30,13 @@ const maxDNSLabel = 63
 
 // maxSandboxName is the gateway's sandbox-name limit.
 const maxSandboxName = 19
+
+// maxServiceName leaves room for the scope and sandbox in a 63-character host
+// label: 19 + 2 + 19 + 2 + 21 = 63.
+const maxServiceName = 21
+
+// maxExposureServices bounds one workspace's published surfaces.
+const maxExposureServices = 8
 
 // Bounds for the seed declaration and the publish request. They mirror the CRD
 // markers so a create or publish never carries a value the gateway or git would
@@ -95,6 +103,9 @@ func ValidateSpec(ws *joczboxv1alpha1.Workspace) error {
 		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
 			"spec.exposure.port %d is not a TCP port", port)
 	}
+	if err := validateExposureServices(ws.Spec.Exposure); err != nil {
+		return err
+	}
 
 	if err := validateProviders(ws.Spec.Providers); err != nil {
 		return err
@@ -108,6 +119,60 @@ func ValidateSpec(ws *joczboxv1alpha1.Workspace) error {
 		}
 	}
 
+	return nil
+}
+
+// validateExposureServices checks the additive service list and the
+// single-service sugar. It cannot check the composed host label: that needs the
+// installation's scope, so exposureTargetFor does it.
+func validateExposureServices(exposure joczboxv1alpha1.Exposure) error {
+	if len(exposure.Services) == 0 {
+		if name := strings.TrimSpace(exposure.ServiceName); name != "" {
+			if len(name) > maxServiceName || !dnsLabelRE.MatchString(name) {
+				return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+					"spec.exposure.serviceName %q is not a DNS label of at most %d characters", name, maxServiceName)
+			}
+		}
+		return nil
+	}
+	if len(exposure.Services) > maxExposureServices {
+		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+			"spec.exposure.services has %d entries; the limit is %d", len(exposure.Services), maxExposureServices)
+	}
+	seen := make(map[string]struct{}, len(exposure.Services))
+	for i, service := range exposure.Services {
+		name := strings.TrimSpace(service.Name)
+		if name == "" {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.exposure.services[%d].name is required", i)
+		}
+		if len(name) > maxServiceName || !dnsLabelRE.MatchString(name) {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.exposure.services[%d].name %q is not a DNS label of at most %d characters", i, name, maxServiceName)
+		}
+		if _, duplicate := seen[name]; duplicate {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.exposure.services has duplicate name %q", name)
+		}
+		seen[name] = struct{}{}
+		if service.Port < 1 || service.Port > 65535 {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.exposure.services[%d].port %d is not a TCP port", i, service.Port)
+		}
+		if origin := strings.TrimSpace(service.Origin); origin != "" {
+			parsed, err := url.Parse(origin)
+			if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+				return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+					"spec.exposure.services[%d].origin %q is not an http(s) URL", i, origin)
+			}
+		}
+		switch service.AuthorizationMode {
+		case "", "strip", "bearer":
+		default:
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.exposure.services[%d].authorizationMode %q is not strip or bearer", i, service.AuthorizationMode)
+		}
+	}
 	return nil
 }
 

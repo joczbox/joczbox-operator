@@ -21,7 +21,11 @@ spec:
         - --credential-secret=joczbox/joczbox-operator-oidc
         - --enable-writes=true
         - --gateway-base-domain=gw.example.com
-        - --gateway-listener=example-gateway-listener
+        # The Gateway name is site-specific: hack/apply-site-args.sh sets
+        # --route-gateway after the overlay is applied. Without it exposure
+        # fails closed with RouteNotConfigured.
+        - --route-gateway-namespace=openshift-ingress
+        - --route-section=grpc
         # The publish path is provider-only: the gate Job uploads a validated
         # bundle and the operator pushes in a short-lived sandbox. The provider
         # supplies the L7 Forgejo endpoint; the policy omits the L4 rule.

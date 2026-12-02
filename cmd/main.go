@@ -20,6 +20,7 @@ import (
 	"context"
 	"crypto/tls"
 	"flag"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -31,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/apimachinery/pkg/util/validation"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -117,6 +119,10 @@ func main() {
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 
+	if err := normalizeAndValidateWriteFlags(&writes); err != nil {
+		setupLog.Error(err, "invalid write flags")
+		os.Exit(1)
+	}
 	if v := writes.RequireInference; v != "" && v != string(joczboxv1alpha1.InferenceLocal) && v != string(joczboxv1alpha1.InferenceRemote) {
 		setupLog.Error(nil, "invalid --require-inference; use local, remote, or leave empty", "value", v)
 		os.Exit(1)
@@ -229,7 +235,11 @@ func main() {
 	reconciler.Resync = resync
 	reconciler.CredentialRef = parseNamespacedName(credentialSecret)
 	reconciler.GatewayBaseDomain = writes.BaseDomain
-	reconciler.GatewayListener = writes.Listener
+	reconciler.RouteGateway = writes.RouteGateway
+	reconciler.RouteGatewayNamespace = writes.RouteGatewayNamespace
+	reconciler.RouteSection = writes.RouteSection
+	reconciler.PublicScheme = writes.PublicScheme
+	reconciler.PublicPort = int32(writes.PublicPort)
 	reconciler.DefaultImage = writes.DefaultImage
 	reconciler.DefaultProviders = append([]string(nil), writes.Providers...)
 	reconciler.OpenShellWorkspace = writes.OpenShellWorkspace
@@ -243,6 +253,7 @@ func main() {
 	reconciler.PublishSandboxImage = writes.PublishSandboxImage
 	reconciler.APIReader = mgr.GetAPIReader()
 	reconciler.Routes = controller.NewClientRouteApplier(mgr.GetClient())
+	reconciler.RouteStatus = controller.NewClientRouteStatusReader(mgr.GetAPIReader())
 
 	if hypershellURL != "" && gatewayName != "" {
 		cfg := wiring.Config{
@@ -318,6 +329,45 @@ func operatorNamespace() string {
 	return "joczbox"
 }
 
+// envOr returns the environment value when set, otherwise the fallback.
+func envOr(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}
+
+// normalizeAndValidateWriteFlags applies the deprecated listener alias and
+// rejects a malformed route or public-URL configuration. The Gateway name is
+// allowed to be empty: exposure then fails closed with RouteNotConfigured.
+func normalizeAndValidateWriteFlags(w *writeFlags) error {
+	if w.Listener != "" {
+		fmt.Fprintf(os.Stderr, "warning: --gateway-listener is deprecated; using --route-section=%s. The Gateway name is --route-gateway.\n", w.Listener)
+		w.RouteSection = w.Listener
+	}
+	if w.PublicScheme != "http" && w.PublicScheme != "https" {
+		return fmt.Errorf("--gateway-public-scheme must be http or https, got %q", w.PublicScheme)
+	}
+	if w.PublicPort < 1 || w.PublicPort > 65535 {
+		return fmt.Errorf("--gateway-public-port must be 1-65535, got %d", w.PublicPort)
+	}
+	if w.RouteGateway != "" {
+		if errs := validation.IsDNS1123Subdomain(w.RouteGateway); len(errs) != 0 {
+			return fmt.Errorf("--route-gateway %q is not a DNS subdomain: %v", w.RouteGateway, errs)
+		}
+	}
+	if errs := validation.IsDNS1123Label(w.RouteGatewayNamespace); len(errs) != 0 {
+		return fmt.Errorf("--route-gateway-namespace %q is not a DNS label: %v", w.RouteGatewayNamespace, errs)
+	}
+	if errs := validation.IsDNS1123Label(w.RouteSection); len(errs) != 0 {
+		return fmt.Errorf("--route-section %q is not a DNS label: %v", w.RouteSection, errs)
+	}
+	if w.Enable && w.RouteGateway == "" {
+		fmt.Fprintln(os.Stderr, "warning: writes are enabled without --route-gateway; exposure will report RouteNotConfigured")
+	}
+	return nil
+}
+
 // writeFlags are the flags that control the gateway write path. They are bound
 // through a function so the defaults are pinned by a test instead of by
 // recollection.
@@ -326,7 +376,17 @@ type writeFlags struct {
 	Enable bool
 	// BaseDomain is the public service domain used when a spec does not set one.
 	BaseDomain string
-	// Listener is the Gateway API listener name routes attach to.
+	// RouteGateway is the Gateway API Gateway name exposed routes attach to.
+	RouteGateway string
+	// RouteGatewayNamespace is the namespace of that Gateway.
+	RouteGatewayNamespace string
+	// RouteSection is the listener section the routes attach to.
+	RouteSection string
+	// PublicScheme is the scheme of the published URL (https by default).
+	PublicScheme string
+	// PublicPort is the edge port of the published URL (443 by default).
+	PublicPort int
+	// Listener is the deprecated alias for RouteSection.
 	Listener string
 	// DefaultImage is used when a spec declares neither a digest nor a stream.
 	DefaultImage string
@@ -357,8 +417,18 @@ func bindWriteFlags(fs *flag.FlagSet, writes *writeFlags) {
 		"Enable the gateway write path (create, expose, delete). False keeps the operator read-only.")
 	fs.StringVar(&writes.BaseDomain, "gateway-base-domain", os.Getenv("JOCZBOX_BASE_DOMAIN"),
 		"Public base domain for exposed services (e.g. gw.example.com).")
-	fs.StringVar(&writes.Listener, "gateway-listener", "example-gateway-listener",
-		"Gateway API listener parent name used by exposed route objects.")
+	fs.StringVar(&writes.RouteGateway, "route-gateway", os.Getenv("JOCZBOX_ROUTE_GATEWAY"),
+		"Gateway API Gateway name exposed routes attach to (e.g. openshell-grpc-gateway). Empty fails closed when writes are enabled.")
+	fs.StringVar(&writes.RouteGatewayNamespace, "route-gateway-namespace", envOr("JOCZBOX_ROUTE_GATEWAY_NAMESPACE", "openshift-ingress"),
+		"Namespace of the Gateway API Gateway exposed routes attach to.")
+	fs.StringVar(&writes.RouteSection, "route-section", envOr("JOCZBOX_ROUTE_SECTION", "grpc"),
+		"Gateway API listener section exposed routes attach to.")
+	fs.StringVar(&writes.PublicScheme, "gateway-public-scheme", envOr("JOCZBOX_GATEWAY_PUBLIC_SCHEME", "https"),
+		"Scheme of the published URL (http or https).")
+	fs.IntVar(&writes.PublicPort, "gateway-public-port", 443,
+		"Edge port of the published URL (443 is omitted from the URL).")
+	fs.StringVar(&writes.Listener, "gateway-listener", "",
+		"Deprecated: use --route-section. The value is the listener section, not the Gateway name.")
 	fs.StringVar(&writes.DefaultImage, "default-image", os.Getenv("JOCZBOX_DEFAULT_IMAGE"),
 		"Image used when the spec declares neither a digest nor a stream.")
 	fs.StringVar(&writes.JobImage, "job-image", os.Getenv("JOCZBOX_JOB_IMAGE"),

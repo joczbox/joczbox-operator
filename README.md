@@ -140,7 +140,11 @@ The manager needs three things to reach the platform:
 | `--credential-secret` | `joczbox/joczbox-operator-oidc` | Secret with the gateway grant (`client-id`, `client-secret`, `issuer`, `audience`, `token-endpoint`) and the optional platform grant (`platform-client-id`, `platform-client-secret`, `platform-audience`) |
 | `--enable-writes` | `false` | Build the gateway write adapter. False is the read-only operator: create paths report `WritesDisabled` |
 | `--gateway-base-domain` | `$JOCZBOX_BASE_DOMAIN` | Public service domain used when `spec.exposure.baseDomain` is empty |
-| `--gateway-listener` | `example-gateway-listener` | Gateway API listener the exposed routes attach to |
+| `--route-gateway` | empty | Gateway API **Gateway** name the exposed routes attach to (e.g. `openshell-grpc-gateway`); empty fails closed with `RouteNotConfigured` |
+| `--route-gateway-namespace` | `openshift-ingress` | Namespace of that Gateway |
+| `--route-section` | `grpc` | Listener section the exposed routes attach to |
+| `--gateway-public-scheme` | `https` | Scheme of the published URL |
+| `--gateway-public-port` | `443` | Edge port of the published URL (443 is omitted) |
 | `--default-image` | `$JOCZBOX_DEFAULT_IMAGE` | Image used when the spec declares neither a digest nor a stream |
 | `--provider` | `$JOCZBOX_PROVIDERS` | Gateway credential provider attached to every sandbox, in addition to `spec.providers` (repeatable; the environment form is comma-separated). Attachment is what gives the sandbox placeholders instead of the real credential |
 | `--job-image` | `$JOCZBOX_JOB_IMAGE` | Seed/publish Job image (pinned by digest). Empty reports `Seeded=False` / `PublishFailed` rather than starting an unrunnable Job |

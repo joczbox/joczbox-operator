@@ -1,5 +1,11 @@
 # Kubernetes exposure contract
 
+> **Superseded by [spec 007](../../007-exposure-web-access/contracts/exposure-k8s.md).**
+> This contract documents the original single-service exposure. Since 007 the
+> parent is named by `--route-gateway` (not `--gateway-listener`), objects are
+> qualified by scope and service, the status URL is derived, and a workspace may
+> declare several services. Read 007 before applying this.
+
 Two objects, both in the **gateway namespace** (the namespace of the gateway
 record), owned by the `Workspace`:
 

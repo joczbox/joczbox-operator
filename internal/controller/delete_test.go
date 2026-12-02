@@ -140,8 +140,8 @@ var _ = Describe("Workspace deletion (US4)", func() {
 
 		Expect(harness.writer.Deleted).To(ContainElement("removable"))
 		Expect(harness.routes.Deleted).To(ConsistOf(
-			"HTTPRoute/"+gatewayRecord.Namespace+"/removable-services",
-			"BackendTrafficPolicy/"+gatewayRecord.Namespace+"/removable-streaming",
+			"HTTPRoute/"+gatewayRecord.Namespace+"/default--removable--svc",
+			"BackendTrafficPolicy/"+gatewayRecord.Namespace+"/default--removable--svc-streaming",
 		))
 		gone := &joczboxv1alpha1.Workspace{}
 		err := k8sClient.Get(ctx, client.ObjectKeyFromObject(workspace), gone)

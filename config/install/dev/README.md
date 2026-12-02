@@ -6,7 +6,7 @@ pinned to a release manifest.
 | Item | Value |
 |---|---|
 | Namespace | `joczbox-dev` |
-| Operator flags | `--enable-writes`, `--gateway-listener=grpc`, `--provider=<extras>`, `--publish-provider=...`, `--publish-policy-profile=...`, `--job-image=<publish>`, `--allowed-inference-providers=local-llm,remote-rh-enmaas` |
+| Operator flags | `--enable-writes`, `--route-gateway=openshell-grpc-gateway`, `--route-section=grpc`, `--provider=<extras>`, `--publish-provider=...`, `--publish-policy-profile=...`, `--job-image=<publish>`, `--allowed-inference-providers=local-llm,remote-rh-enmaas` |
 | Inference lock | none — both classes available |
 | Secrets | `joczbox-runtime`, `joczbox-operator-oidc`, `joczbox-forgejo-ro`, `joczbox-forgejo` (write, publish path only) |
 | Provider credential | `joczbox-bootstrap/joczbox-enmaas` (outside the operator's namespace) |

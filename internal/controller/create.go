@@ -188,13 +188,13 @@ func (r *WorkspaceReconciler) createSandbox(ctx context.Context, workspace *jocz
 		return reportBlocked(workspace, generation, err, r.resync()), nil
 	}
 
-	pairURL, webOrigin, err := r.exposureEnvironment(workspace, sandboxName)
+	pairURL, err := r.exposureEnvironment(workspace, sandboxName)
 	if err != nil {
 		observeSandboxCreate("failed")
 		return reportBlocked(workspace, generation, err, r.resync()), nil
 	}
 
-	environment, err := r.buildEnvironment(ctx, workspace, pairURL, webOrigin)
+	environment, err := r.buildEnvironment(ctx, workspace, pairURL, "")
 	if err != nil {
 		observeSandboxCreate("failed")
 		return reportBlocked(workspace, generation, err, r.resync()), nil
