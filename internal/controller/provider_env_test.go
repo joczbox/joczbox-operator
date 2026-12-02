@@ -190,7 +190,6 @@ var _ = Describe("Provider environment delivery", func() {
 		}
 		Expect(serviceExecs).To(Equal(1))
 		reconcileOnce(reconciler, got)
-		got = fetchWorkspace(workspace)
 		serviceExecs = 0
 		for _, exec := range harness.writer.Execs {
 			if len(exec.Command) == 3 && exec.Command[0] == "/bin/sh" && exec.Command[1] == "-lc" {
