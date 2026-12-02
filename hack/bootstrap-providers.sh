@@ -55,6 +55,11 @@ local_profile="$profile_dir/joczbox-local-llm-profile.yaml"
 remote_profile="$profile_dir/joczbox-remote-rh-enmaas-profile.yaml"
 for profile in "$local_profile" "$remote_profile"; do
   [[ -f $profile ]] || fail "missing $profile; copy config/bootstrap/*-profile.yaml to $profile_dir and set the real endpoints (they are not committed)"
+  # A copied-but-unedited profile would create a provider pointing at
+  # lab.example.com: it would look configured and never work.
+  if grep -q 'example\.com' "$profile"; then
+    fail "$profile still carries the repository placeholder endpoint; edit the site copy before bootstrapping"
+  fi
 done
 
 # The credential stays in a variable and is passed as a command prefix, so it is
@@ -74,6 +79,12 @@ credential() {
   [[ -n $value ]] || fail "$namespace/$name has no $secret_key"
   printf '%s' "$value"
 }
+
+# Validate every input before touching the gateway: a missing variable or a
+# placeholder profile should fail here, not after a half-finished import.
+if [[ $from_env -eq 1 && -z ${ENMAAS_API_KEY:-} ]]; then
+  fail "--from-env needs ENMAAS_API_KEY in the environment"
+fi
 
 provider_exists() { # name
   # A dry run must not need a reachable gateway.

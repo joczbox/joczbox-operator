@@ -44,6 +44,7 @@ jobs:
       - name: Release and gate self-tests
         run: |
           bash hack/crd-compat-test.sh
+          bash hack/bootstrap-providers-test.sh
           bash releases/test/apply-release-test.sh
 
       - name: Golden script semantics
