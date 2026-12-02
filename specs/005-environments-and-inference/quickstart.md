@@ -9,8 +9,16 @@ cd /wip/src/github.com/joczbox/joczbox-operator
 make generate manifests
 ```
 
-Both inference providers must exist on the gateway (`local-llm`, `enmaas`). The
-operator attaches by name; it does not create them.
+Both inference providers must exist on the gateway (`local-llm` and
+`remote-rh-enmaas`; the hosted one is currently named `enmaas` and is renamed as a
+site step — see R11 for the migration order). The operator attaches by name; it
+does not create them.
+
+A provider is only usable when its egress is granted. The installation's policy
+profile must allow the lab host on the model API, image-model and embeddings
+ports for `local-llm`, and the provider's L7 rule must cover the remote endpoint
+for `remote-rh-enmaas`. The addresses stay in the profile and the provider
+definition, never in this repository.
 
 ## Level 1 — validation units
 
@@ -31,7 +39,7 @@ make test
 Expected new cases:
 
 - `TestInferenceSelectsProvider` — a local workspace's sandbox carries
-  `local-llm` and not `enmaas`, and the reverse.
+  `local-llm` and not `remote-rh-enmaas`, and the reverse.
 - `TestUnclassifiedIsRemote` — a workspace without the field still reconciles.
 - `TestInferenceImmutable` — a change on a live workspace is refused and the
   sandbox is untouched.
@@ -53,9 +61,10 @@ with `remote` it selects `hosted/…`; `TASK_MODEL` overrides both.
 ```sh
 # development
 oc apply -f config/install/dev/namespace.yaml
-# ... secrets, operator with --allowed-providers=local-llm,enmaas
+# ... secrets, operator with --allowed-providers=local-llm,remote-rh-enmaas
 
-# production-ish, pinned
+# production-ish, pinned — it publishes too (interactive and task), so it carries
+# --publish-provider, --publish-policy-profile and --job-image as well
 oc apply -f releases/0.1.0-rc.0.yaml
 ```
 
@@ -81,7 +90,8 @@ spec:
 Confirm with:
 
 ```sh
-oc get jbws -n joczbox-dev -o custom-columns=NAME:.metadata.name,MODE:.spec.mode,CLASS:.spec.inference,PHASE:.status.task.phase
+oc get jbws -n joczbox-dev \
+  -o custom-columns=NAME:.metadata.name,MODE:.spec.mode,CLASS:.spec.inference,ATTACHED:.status.providers,PHASE:.status.task.phase
 ```
 
 Pinning check:

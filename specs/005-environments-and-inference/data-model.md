@@ -17,13 +17,14 @@ a pinned operator keeps reconciling after development upgrades the schema (R6).
 | Field | Type | Meaning |
 |---|---|---|
 | `status.inference` | string | The class the sandbox actually carries. Empty for a workspace created before the feature. |
+| `status.providers` | []string | Sorted list of providers the sandbox actually carries (bounded by 16). Attach converges asynchronously, so it can lag the spec. |
 | `status.conditions[Valid]` | condition | `InferenceRequired`, `InferenceForbidden`, `InferenceImmutable`, `ProviderNotAllowed` reasons are added to the existing vocabulary. |
 
 ## Installation configuration (operator flags)
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--allowed-providers` | `local-llm,enmaas` | Provider names a workspace may name in `spec.providers`. A name outside the list is invalid. |
+| `--allowed-providers` | `local-llm,remote-rh-enmaas` | Provider names a workspace may name in `spec.providers`. A name outside the list is invalid. |
 | `--require-inference` | empty | `local` or `remote` locks the installation to one class. Empty permits both. |
 | `--provider` | empty | Still supported as a forced extra provider; no longer used to select the inference provider. |
 
@@ -39,9 +40,14 @@ a pinned operator keeps reconciling after development upgrades the schema (R6).
 
 | Class | Provider | Egress the sandbox has | Model |
 |---|---|---|---|
-| `local` | `local-llm` | lab endpoints only (`10.0.0.20:8080/8090/11434`, the documented example host) | `lab/$OPENCODE_LLM_MODEL` |
-| `remote` | `enmaas` | hosted endpoint only (provider L7 rule) | `hosted/rits/zai-org/glm-5-3` (default) |
+| `local` | `local-llm` | the installation's lab host on the model API, image-model and embeddings ports (`8080`, `8090`, `11434` in the example profile) | `lab/$OPENCODE_LLM_MODEL` |
+| `remote` | `remote-rh-enmaas` | HTTPS to the provider's endpoint, granted by its L7 rule | `hosted/rits/zai-org/glm-5-3` (default) |
 | unclassified | deployment default or none | whatever is attached | image default (`lab/…`) |
+
+The addresses themselves live in the installation's policy profile and provider
+definition, never in this repository (R12). A provider that is attached without
+its egress granted fails at the first model call, which is why the profile is
+part of the installation checklist.
 
 ## Release manifest
 

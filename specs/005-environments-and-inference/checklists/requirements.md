@@ -32,6 +32,11 @@
 
 ## Open items carried from the plan
 
-- [ ] Confirm the gateway's local provider name is `local-llm`
-- [ ] Decide whether `status.inference` is enough or a provider list is also wanted
-- [ ] Decide whether production needs the publish path at all
+- [x] Confirmed: the gateway's local provider is `local-llm` and is in use
+- [x] `status` carries both the class and the attached provider list (R13)
+- [x] Confirmed: production publishes too, interactive and task (publish flags in
+      its installation)
+- [ ] Rename `enmaas` to `remote-rh-enmaas` on the gateway before a workspace
+      declares `remote` (R11)
+- [ ] Confirm the installation profile grants the lab egress the local provider
+      needs, on all three ports

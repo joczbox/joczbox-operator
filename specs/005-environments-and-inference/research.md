@@ -30,9 +30,9 @@ continues the project's pattern; spec 004 used R1–R14.
 
 ## R3 — Allowlist, and no deployment-wide default provider
 
-- **Decision**: `--allowed-providers` (default `local-llm,enmaas`) bounds what a
-  workspace may name; `--require-inference` (empty, `local`, or `remote`) locks an
-  installation. The deployment-wide `--provider` default is dropped from the
+- **Decision**: `--allowed-providers` (default `local-llm,remote-rh-enmaas`)
+  bounds what a workspace may name; `--require-inference` (empty, `local`, or
+  `remote`) locks an installation. The deployment-wide `--provider` default is dropped from the
   example deployment so the spec decides, but the flag keeps working for
   installations that want a forced extra provider.
 - **Rationale**: `ResolveProviders` is an add-only union by design, which is
@@ -122,3 +122,43 @@ continues the project's pattern; spec 004 used R1–R14.
   invalidate every running workspace on upgrade.
 - **Consequence**: the field is optional in the CRD and required only by policy
   (`--require-inference`), not by the schema.
+
+## R11 — Provider names, and renaming the hosted one
+
+- **Decision**: the two inference providers are `local-llm` and
+  `remote-rh-enmaas`. The gateway currently defines the hosted provider as
+  `enmaas`; it is renamed (or a second provider with the same profile is created
+  and the old one retired) as a site step, before any workspace declares
+  `remote`. The provider keeps injecting `ENMAAS_API_KEY`, so the image needs no
+  change beyond its comments.
+- **Rationale**: the name should say which remote it is. A bare `enmaas` does not
+  distinguish it from a future second remote, and the allowlist is the place
+  where that distinction matters.
+- **Migration order**: create/rename on the gateway → update
+  `--provider` in the installation → update the workspaces that name it. The
+  add-only union means the old name keeps working until it is removed from the
+  deployment and the specs, so the switch is not atomic.
+
+## R12 — Egress is documented by role and port, never by address
+
+- **Decision**: the spec and docs name the egress each class needs by role and
+  port — the model API, the image-model port and the embeddings port for
+  `local-llm`; HTTPS for `remote-rh-enmaas`, supplied by the provider's L7 rule.
+  The addresses live in the installation's policy profile and provider
+  definition, both site-side.
+- **Rationale**: a provider is only usable when its egress is granted, and that
+  is the part that is easy to forget. The addresses are not needed to understand
+  the requirement, and the endpoint must never enter the public history — it does
+  not today (zero occurrences in either repository's tree or history).
+- **Consequence**: the quickstart points at the policy profile for the concrete
+  values; the repository stays free of them.
+
+## R13 — Status carries the attached providers
+
+- **Decision**: `status.providers` is the sorted list of providers the sandbox
+  actually carries, alongside `status.inference`.
+- **Rationale**: the class says what was asked for; the list says what is
+  attached, which is what a credential or egress problem is diagnosed from.
+  Attach is asynchronous (it converges an adopted sandbox), so the two can differ.
+- **Consequence**: two additive status fields; the list is bounded by the
+  existing 16-provider maximum.

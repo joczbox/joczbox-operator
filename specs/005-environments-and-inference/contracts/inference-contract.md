@@ -33,6 +33,10 @@ Status addition:
 // workspace predates the field.
 // +optional
 Inference string `json:"inference,omitempty"`
+
+// Providers is the sorted set of providers the sandbox actually carries.
+// +optional
+Providers []string `json:"providers,omitempty"`
 ```
 
 ### Validation
@@ -43,6 +47,7 @@ Inference string `json:"inference,omitempty"`
 | class allowed by `--require-inference` (or empty flag) | valid |
 | class forbidden by `--require-inference` | `Valid=False`, reason `InferenceForbidden` |
 | `spec.providers` name outside `--allowed-providers` | `Valid=False`, reason `ProviderNotAllowed` |
+| provider attached but its egress is not granted | attach succeeds, the first model call fails; the installation checklist covers it |
 | class changed on a workspace with a sandbox | `Valid=False`, reason `InferenceImmutable`, sandbox untouched |
 
 ## 2. Operator → image

@@ -21,7 +21,7 @@ parallel.
 
 - [ ] T008 [US1] Reject a class the installation forbids and an unlisted provider, before create, in `internal/controller/validation.go`
 - [ ] T009 [US1] Attach exactly one inference provider at create and converge an adopted sandbox to the same set in `providers.go`
-- [ ] T010 [US1] Report `status.inference` from what the sandbox carries in `internal/controller/status.go` (or the reconciler tail)
+- [ ] T010 [US1] Report `status.inference` and the sorted `status.providers` the sandbox actually carries in `internal/controller/status.go` (or the reconciler tail)
 - [ ] T011 [P] [US1] envtest: local workspace carries `local-llm` and not `enmaas`, and the reverse, in `internal/controller/inference_test.go`
 - [ ] T012 [P] [US1] envtest: an unlisted provider and a forbidden class each report `Valid=False` and create no sandbox
 - [ ] T013 [P] [US1] envtest: a workspace without the field still reconciles and reports an empty class
@@ -40,7 +40,7 @@ parallel.
 
 - [ ] T021 [US3] Define the release manifest schema and a checked-in `releases/0.1.0-rc.0.yaml`
 - [ ] T022 [US3] `hack/apply-release.sh`: CRD → operator → job image → verify, idempotent, refuses a digest the registry does not serve
-- [ ] T023 [P] [US3] Document the two-namespace layout in `config/install/{dev,prod}/README.md` (flags, secrets, naming)
+- [ ] T023 [P] [US3] Document the two-namespace layout in `config/install/{dev,prod}/README.md` (flags, secrets, naming) and that production carries the publish flags, policy profile and job image
 - [ ] T024 [P] [US3] Test: applying the manifest twice makes no change, and the recorded digests match the deployment
 
 ## Phase 6: User Story 4 — refuse what is not allowed (P2)
@@ -76,3 +76,5 @@ T011 envtest provider set | T012 refusal cases | T013 legacy workspace
 # User Story 2 image side, in the image repository:
 T018 entrypoint | T019 task runner | T020 contract test
 ```
+- [ ] T031 Rename the hosted provider to `remote-rh-enmaas` on the gateway, update the installation flag and the workspace specs in the documented order (R11); note that the provider keeps injecting `ENMAAS_API_KEY`
+- [ ] T032 Document the required egress per class by role and port in the installation README and the quickstart; assert the profile contains both and the repository contains neither address

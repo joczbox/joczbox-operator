@@ -163,14 +163,19 @@ sandbox appears in the gateway.
   MUST be documented and validated.
 - **FR-010**: A provider the gateway rejects MUST surface as a condition on the
   workspace, never as a partially attached sandbox.
-- **FR-011**: The class MUST be visible in status so an operator can answer
-  "which model is this workspace allowed to use" without reading the image.
+- **FR-011**: Status MUST report the declared class and the providers the
+  sandbox actually carries, so an operator can answer "which model may this
+  workspace use, and what is attached" without reading the image or the gateway.
+- **FR-012**: The inference providers MUST be named `local-llm` and
+  `remote-rh-enmaas`. The egress each class requires MUST be documented by role
+  and port, and the provider endpoints MUST NOT enter the repository or its
+  history.
 
 ### Key Entities
 
 - **Inference class**: `local` or `remote`; selects the provider and the model.
 - **Provider allowlist**: installation-level set of provider names a workspace
-  may name.
+  may name (`local-llm`, `remote-rh-enmaas`).
 - **Release manifest**: the digest tuple that defines one installation's software.
 - **Installation**: one namespace, one operator deployment, one gateway binding.
 
@@ -194,8 +199,10 @@ sandbox appears in the gateway.
 
 ## Assumptions
 
-- Both inference providers are defined on the gateway; the operator attaches by
-  name and does not create providers.
+- Both inference providers are defined on the gateway (`local-llm` and, after the
+  rename, `remote-rh-enmaas`); the operator attaches by name and does not create
+  providers. A provider is usable only when its egress is granted in the
+  installation's policy profile.
 - The interactive workspace's image keeps working without a declared class
   (unclassified, treated as remote for backwards compatibility) until it is
   updated.

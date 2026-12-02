@@ -75,6 +75,8 @@ are configuration and release mechanics.
 | The CRD gate is too strict for a legitimate change | breaking changes go through a new API version, which the gate allows |
 | An unclassified workspace is silently treated as remote | `status.inference` is empty and the README says so |
 | Local inference is slower, so task budgets fail | `task.timeoutSeconds` is already per workspace; the quickstart calls it out |
+| The provider rename half-applies | documented migration order: gateway → deployment flag → specs; the add-only union keeps the old name working until removed |
+| Production needs publishing too | the production installation carries the same publish flags, policy profile and job image as development; only the digests are pinned |
 
 ## Verification
 
