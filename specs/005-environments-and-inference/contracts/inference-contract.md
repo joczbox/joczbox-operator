@@ -1,0 +1,84 @@
+# Contracts: environments and inference classes
+
+Two seams change: the workspace API (additive) and the operator → image channel.
+The release manifest is a third, checked-in document rather than an interface.
+
+## 1. Workspace API
+
+```go
+// InferenceClass selects the provider and the model a sandbox may use.
+// +kubebuilder:validation:Enum=local;remote
+type InferenceClass string
+
+const (
+    InferenceLocal  InferenceClass = "local"
+    InferenceRemote InferenceClass = "remote"
+)
+
+type WorkspaceSpec struct {
+    // ... existing fields ...
+
+    // Inference declares which provider and model this workspace may use.
+    // Optional: an unclassified workspace keeps the behaviour it had before
+    // this field existed (remote). Immutable while a sandbox exists.
+    // +optional
+    Inference InferenceClass `json:"inference,omitempty"`
+}
+```
+
+Status addition:
+
+```go
+// Inference is the class the sandbox actually carries. Empty when the
+// workspace predates the field.
+// +optional
+Inference string `json:"inference,omitempty"`
+```
+
+### Validation
+
+| Situation | Result |
+|---|---|
+| class absent | valid; treated as remote; `status.inference` empty |
+| class allowed by `--require-inference` (or empty flag) | valid |
+| class forbidden by `--require-inference` | `Valid=False`, reason `InferenceForbidden` |
+| `spec.providers` name outside `--allowed-providers` | `Valid=False`, reason `ProviderNotAllowed` |
+| class changed on a workspace with a sandbox | `Valid=False`, reason `InferenceImmutable`, sandbox untouched |
+
+## 2. Operator → image
+
+The operator sets one variable in `CreateSpec.Environment`:
+
+| Variable | Values | Meaning |
+|---|---|---|
+| `JOCZBOX_INFERENCE` | `local` \| `remote` | The class, as declared. Absent means the image default (lab). |
+
+The image maps it:
+
+| Class | Default model | Notes |
+|---|---|---|
+| `local` | `lab/$OPENCODE_LLM_MODEL` | the pre-existing default |
+| `remote` | `hosted/rits/zai-org/glm-5-3` | overridable with `TASK_MODEL` for a task run |
+
+The task runner MUST derive its `--model` from `JOCZBOX_INFERENCE` and MUST NOT
+emit a `hosted/…` model when the class is `local`. A contract test asserts both.
+
+## 3. Release manifest
+
+```yaml
+version: 0.1.0-rc.0
+crd: v1alpha1
+operator: sha256:…
+sandbox: sha256:…
+publish: sha256:…
+sdk: github.com/ai-openshell/sdk-go v0.1.7
+contracts: { task: joczbox.task/v1, taskResult: joczbox.task-result/v1,
+             publish: joczbox.publish/v1, seed: joczbox.seed/v1 }
+```
+
+| Rule | Meaning |
+|---|---|
+| `operator`, `sandbox`, `publish` | full image references including digest |
+| `crd` | API version the operator expects; a newer installed version is fine if additive |
+| `sdk` | the pinned SDK; a mismatch with `go.mod` fails the release check |
+| re-apply | must be a no-op |

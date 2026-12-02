@@ -1,0 +1,75 @@
+# Data model: environments and inference classes
+
+Everything here is additive to `api/v1alpha1`. Nothing is removed or retyped, so
+a pinned operator keeps reconciling after development upgrades the schema (R6).
+
+## Workspace spec
+
+| Field | Type | Where | Meaning |
+|---|---|---|---|
+| `spec.inference` | enum `local` \| `remote` | Workspace | Which provider and model this sandbox may use. Optional for backward compatibility (R10); immutable once a sandbox exists (R5). |
+| `spec.providers` | []string | Workspace | Extra providers beyond the inference one. The inference providers are declared by `spec.inference`, not here. |
+
+`spec.mode` (`interactive` \| `task`) is unchanged and independent.
+
+## Workspace status
+
+| Field | Type | Meaning |
+|---|---|---|
+| `status.inference` | string | The class the sandbox actually carries. Empty for a workspace created before the feature. |
+| `status.conditions[Valid]` | condition | `InferenceRequired`, `InferenceForbidden`, `InferenceImmutable`, `ProviderNotAllowed` reasons are added to the existing vocabulary. |
+
+## Installation configuration (operator flags)
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--allowed-providers` | `local-llm,enmaas` | Provider names a workspace may name in `spec.providers`. A name outside the list is invalid. |
+| `--require-inference` | empty | `local` or `remote` locks the installation to one class. Empty permits both. |
+| `--provider` | empty | Still supported as a forced extra provider; no longer used to select the inference provider. |
+
+## Sandbox environment (operator → image contract)
+
+| Variable | Value | Consumer |
+|---|---|---|
+| `JOCZBOX_INFERENCE` | `local` \| `remote` | Image entrypoint (default model) and task runner (task model) |
+| `TASK_MODEL` | provider/model | Escape hatch; overrides the class-derived task model |
+| `OPENCODE_SERVER_PASSWORD`, `OPENCODE_PAIR_URL`, `OPENCODE_WEB_ORIGIN` | unchanged | Supervisor |
+
+## Provider mapping
+
+| Class | Provider | Egress the sandbox has | Model |
+|---|---|---|---|
+| `local` | `local-llm` | lab endpoints only (`10.0.0.20:8080/8090/11434`, the documented example host) | `lab/$OPENCODE_LLM_MODEL` |
+| `remote` | `enmaas` | hosted endpoint only (provider L7 rule) | `hosted/rits/zai-org/glm-5-3` (default) |
+| unclassified | deployment default or none | whatever is attached | image default (`lab/…`) |
+
+## Release manifest
+
+`releases/<version>.yaml`, checked in:
+
+```yaml
+version: 0.1.0-rc.0
+crd: v1alpha1
+operator: sha256:…
+sandbox: sha256:…
+publish: sha256:…
+sdk: github.com/ai-openshell/sdk-go v0.1.7
+contracts:
+  task: joczbox.task/v1
+  taskResult: joczbox.task-result/v1
+  publish: joczbox.publish/v1
+  seed: joczbox.seed/v1
+```
+
+Applying a manifest sets three images and asserts the CRD API version. It does
+not tag, build or mutate anything else.
+
+## State transitions (validation)
+
+| From | Trigger | To |
+|---|---|---|
+| no sandbox | `spec.inference` absent | valid, unclassified (remote behaviour) |
+| no sandbox | class allowed | valid, provider selected at create |
+| no sandbox | class forbidden by `--require-inference` | `Valid=False` (`InferenceForbidden`) |
+| no sandbox | `spec.providers` names an unlisted provider | `Valid=False` (`ProviderNotAllowed`) |
+| live sandbox | `spec.inference` changed | `Valid=False` (`InferenceImmutable`), sandbox untouched |

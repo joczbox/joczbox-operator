@@ -1,0 +1,124 @@
+# Research: environments and inference classes
+
+Decisions taken before implementation, with the evidence behind each. Numbering
+continues the project's pattern; spec 004 used R1–R14.
+
+## R1 — Two namespaces on one cluster, one gateway
+
+- **Decision**: development and the production-ish installation are two
+  namespaces (`joczbox-dev`, `joczbox-prod`) on one cluster, sharing one gateway
+  and one CRD. A second gateway stays one `--gateway-name` away; a second cluster
+  is not built.
+- **Rationale**: the operator is namespaced by construction — cache, RBAC,
+  Secrets and watched Workspaces are all scoped by `--namespace`. The only shared
+  risk is the cluster-scoped CRD, which R6 addresses with a gate. A second
+  gateway adds a credential domain to operate without removing that risk.
+- **Consequence**: both installations' sandboxes live in the gateway's single
+  `default` OpenShell workspace, so names must be unique across installations
+  (R8).
+
+## R2 — `spec.inference` is a first-class field
+
+- **Decision**: a workspace declares `spec.inference: local | remote`. It is not
+  inferred from `spec.providers`, and it is distinct from `spec.mode`.
+- **Rationale**: it gives validation something to enforce (R3), the image
+  something to select a model from (R4), and it survives a provider rename. An
+  inference class derived from a provider list would have to be re-derived
+  whenever the allowlist changed.
+- **Consequence**: `spec.providers` keeps its current meaning (extra providers a
+  workspace wants) but the two inference providers are no longer declared there.
+
+## R3 — Allowlist, and no deployment-wide default provider
+
+- **Decision**: `--allowed-providers` (default `local-llm,enmaas`) bounds what a
+  workspace may name; `--require-inference` (empty, `local`, or `remote`) locks an
+  installation. The deployment-wide `--provider` default is dropped from the
+  example deployment so the spec decides, but the flag keeps working for
+  installations that want a forced extra provider.
+- **Rationale**: `ResolveProviders` is an add-only union by design, which is
+  right for a credential the platform requires and wrong for a choice the
+  workspace must make. An allowlist is the smallest mechanism that keeps "only
+  these two providers" true while letting the workspace choose.
+- **Consequence**: a workspace that declares no class stays unclassified and is
+  treated as remote for backward compatibility (R10).
+
+## R4 — The class reaches the image through the sandbox environment
+
+- **Decision**: the operator sets `JOCZBOX_INFERENCE=local|remote` in
+  `CreateSpec.Environment`. The image maps it to a model: `local` selects
+  `lab/$OPENCODE_LLM_MODEL`, `remote` selects `hosted/<model>` (default
+  `hosted/rits/zai-org/glm-5-3`). The task runner reads the same value instead of
+  hardcoding `hosted/…`; `TASK_MODEL` remains the escape hatch for a specific
+  model.
+- **Rationale**: the sandbox environment is the only per-sandbox channel the
+  operator has; it already carries the runtime password and the web origin. A
+  contract file would be overkill for one enum.
+- **Consequence**: an image-side change is required, and the task runner's
+  hardcoded model becomes a lookup. Both are covered by the image contract test.
+
+## R5 — The class is immutable once a sandbox exists
+
+- **Decision**: changing `spec.inference` on a workspace with a live sandbox is
+  refused with a condition naming the recreate path; it is not applied to the
+  running sandbox.
+- **Rationale**: provider attachment happens at create, and an attached provider
+  cannot be removed (add-only union). Re-pointing a running sandbox would leave a
+  provider behind that the new class forbids — the exact failure the feature
+  prevents.
+- **Consequence**: switching class means a new sandbox, which is data loss; the
+  operator says so rather than doing it silently.
+
+## R6 — A CRD compatibility gate in CI
+
+- **Decision**: CI fails a schema change that removes a property, changes a
+  property's type, adds a required property, or adds a default to a nested
+  optional property. The gate runs on the CRD generated from `api/`.
+- **Rationale**: the CRD is the one object every installation shares. An
+  installation pinned to an older operator must keep reconciling after
+  development upgrades the schema. The nested-default rule is not theoretical:
+  a default on `task.timeoutSeconds` materialised an empty task block and failed
+  53 envtests at once.
+- **Consequence**: a genuinely breaking schema change needs a new API version
+  (`v1beta1`), not an edit to `v1alpha1`.
+
+## R7 — A release manifest per installation state
+
+- **Decision**: each release is one checked-in file naming the operator, sandbox
+  and publish digests, the CRD API version and the contract versions. The
+  install procedure applies CRD (additive) → operator image → job image →
+  verify, and is idempotent.
+- **Rationale**: tags describe source; digests describe what runs. A
+  production-ish installation needs the second, and an idempotent apply means a
+  re-run is safe during a maintenance window.
+- **Consequence**: a rollout is a manifest change plus an apply; no new
+  controller logic.
+
+## R8 — Naming convention for the shared gateway workspace
+
+- **Decision**: workspace names carry an environment and shape prefix
+  (`d-int-loc`, `p-tsk-rem`), documented and validated with a warning above a
+  threshold; sandbox names equal workspace names and must stay within 19
+  characters.
+- **Rationale**: the gateway has one OpenShell workspace, so two installations
+  share a name space. A collision is refused at create, which is safe but
+  confusing; the convention prevents it.
+- **Consequence**: the operator does not enforce a prefix (names are free-form);
+  it documents the convention and warns on length.
+
+## R9 — The class is visible in status
+
+- **Decision**: `status.inference` reports the class the sandbox actually runs
+  (empty for a workspace created before this feature).
+- **Rationale**: "which model is this workspace allowed to use" must be
+  answerable from the resource, not from the image or the provider list.
+- **Consequence**: one more status field, additive.
+
+## R10 — Unclassified workspaces stay valid
+
+- **Decision**: a workspace with no `spec.inference` keeps working; it is treated
+  as remote (the behaviour every existing sandbox has) and `status.inference` is
+  empty.
+- **Rationale**: the release candidate is deployed. Requiring the field would
+  invalidate every running workspace on upgrade.
+- **Consequence**: the field is optional in the CRD and required only by policy
+  (`--require-inference`), not by the schema.

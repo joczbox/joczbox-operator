@@ -1,0 +1,78 @@
+# Tasks: environments and inference classes
+
+Task list for spec 005 / plan 0006. Work in order; tests before implementation
+within a user story. `[P]` marks tasks that touch different files and can run in
+parallel.
+
+## Phase 1: Setup
+
+- [ ] T001 Add `InferenceClass`, `WorkspaceSpec.Inference` and `WorkspaceStatus.Inference` (optional, enum `local|remote`) in `api/v1alpha1/workspace_types.go`; run `make generate manifests`
+- [ ] T002 Add reasons `InferenceForbidden`, `ProviderNotAllowed`, `InferenceImmutable`, `ProviderRejected` to the condition vocabulary
+- [ ] T003 [P] Extend `docs/crd-reference.md` and the README with the inference field, the allowlist flags and the naming convention (pending implementation notes)
+
+## Phase 2: Foundational
+
+- [ ] T004 Add `--allowed-providers` (default `local-llm,enmaas`, comma-tolerant) and `--require-inference` (empty|local|remote) to `cmd/main.go` and the reconciler
+- [ ] T005 [P] Unit tests for flag parsing and the default allowlist in `cmd/main_test.go`
+- [ ] T006 [P] Table tests for `ValidateInference` and `ValidateProviders` (allowed, forbidden, unlisted, legacy-absent) in `internal/controller/validation_inference_test.go`
+- [ ] T007 Resolve the inference provider from the class in `internal/controller/providers.go`; keep `spec.providers` for extras only
+
+## Phase 3: User Story 1 — declare the class (P1)
+
+- [ ] T008 [US1] Reject a class the installation forbids and an unlisted provider, before create, in `internal/controller/validation.go`
+- [ ] T009 [US1] Attach exactly one inference provider at create and converge an adopted sandbox to the same set in `providers.go`
+- [ ] T010 [US1] Report `status.inference` from what the sandbox carries in `internal/controller/status.go` (or the reconciler tail)
+- [ ] T011 [P] [US1] envtest: local workspace carries `local-llm` and not `enmaas`, and the reverse, in `internal/controller/inference_test.go`
+- [ ] T012 [P] [US1] envtest: an unlisted provider and a forbidden class each report `Valid=False` and create no sandbox
+- [ ] T013 [P] [US1] envtest: a workspace without the field still reconciles and reports an empty class
+
+## Phase 4: User Story 2 — both modes on both classes (P1)
+
+- [ ] T014 [US2] Set `JOCZBOX_INFERENCE` in `buildEnvironment` from the declared class, defaulting to `remote` when absent, in `internal/controller/credentials.go`
+- [ ] T015 [US2] Refuse a class change on a workspace whose sandbox exists (`InferenceImmutable`), leaving the sandbox untouched, in `internal/controller/validation.go` or the reconcile guard
+- [ ] T016 [P] [US2] envtest: `JOCZBOX_INFERENCE` is present at create for both classes and for a task workspace
+- [ ] T017 [P] [US2] envtest: the four shapes reconcile with the same assertions except provider and class
+- [ ] T018 [US2] Image: entrypoint default model follows `JOCZBOX_INFERENCE` in `scripts/k8s-entrypoint.sh`
+- [ ] T019 [US2] Image: task runner derives `--model` from `JOCZBOX_INFERENCE`, keeping `TASK_MODEL` as the override, in `scripts/k8s-task-run.sh`
+- [ ] T020 [P] [US2] Image contract test: local selects `lab/…`, remote selects `hosted/…`, `TASK_MODEL` wins, and no `hosted/…` model appears for a local sandbox
+
+## Phase 5: User Story 3 — pin an installation (P2)
+
+- [ ] T021 [US3] Define the release manifest schema and a checked-in `releases/0.1.0-rc.0.yaml`
+- [ ] T022 [US3] `hack/apply-release.sh`: CRD → operator → job image → verify, idempotent, refuses a digest the registry does not serve
+- [ ] T023 [P] [US3] Document the two-namespace layout in `config/install/{dev,prod}/README.md` (flags, secrets, naming)
+- [ ] T024 [P] [US3] Test: applying the manifest twice makes no change, and the recorded digests match the deployment
+
+## Phase 6: User Story 4 — refuse what is not allowed (P2)
+
+- [ ] T025 [US4] Surface a gateway provider rejection as a condition instead of a half-configured sandbox, in `internal/controller/providers.go`
+- [ ] T026 [P] [US4] Guardrail: a local-class policy has no hosted endpoint and a remote-class policy has no lab endpoint, in `test/guardrails/inference_test.go`
+
+## Phase 7: Polish and release
+
+- [ ] T027 `hack/crd-compat.sh` with the four rules (removed property, type change, new required, nested default) plus fixtures; wire into `ci.yaml`
+- [ ] T028 Naming validation: warn above the length threshold and document the `d-`/`p-` convention
+- [ ] T029 Run `make generate manifests && make test && make test-race && make lint && hack/coverage.sh`; image `hack/test.sh`
+- [ ] T030 Update the plan and spec status, add the release note for the stream that carries the feature, and tag the pair
+
+## Dependencies
+
+- Phase 2 blocks Phases 3–6.
+- US2's image tasks (T018–T020) do not depend on US1's controller work beyond the
+  environment variable existing (T014).
+- US3 and US4 are independent of each other; US3 depends on nothing in US1/US2
+  except the manifest naming the images.
+- T027 must land before the first CRD change that touches a released field.
+
+## Parallel example
+
+```text
+# Foundational, after T004:
+T005 flags tests      | T006 validation tests | T007 provider selection
+
+# User Story 1:
+T011 envtest provider set | T012 refusal cases | T013 legacy workspace
+
+# User Story 2 image side, in the image repository:
+T018 entrypoint | T019 task runner | T020 contract test
+```
