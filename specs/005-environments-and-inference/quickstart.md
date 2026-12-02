@@ -27,7 +27,13 @@ openshell profile import --file config/site/joczbox-remote-rh-enmaas.yaml
 # local: no credential
 openshell provider create --name local-llm --type joczbox-local-llm
 
-# remote: the key is read from the Secret by the bootstrap, never by hand
+# the key lives outside the operator's namespace, so the operator can never read
+# it (its Role is namespace-scoped to joczbox, with list/watch on secrets)
+kubectl create namespace joczbox-bootstrap --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n joczbox-bootstrap create secret generic joczbox-enmaas \
+  --from-literal=ENMAAS_API_KEY="$ENMAAS_API_KEY" --dry-run=client -o yaml | kubectl apply -f -
+
+# remote: the bootstrap reads that Secret itself and never prints it
 hack/bootstrap-providers.sh
 
 openshell provider get local-llm

@@ -39,7 +39,8 @@
 - [x] Decisions taken: allowlist constrains inference providers only; unclassified
       means local; a name over 19 characters is rejected; the remote credential
       comes from a Secret
-- [ ] Create `joczbox-enmaas` (key `ENMAAS_API_KEY`) before the bootstrap runs
+- [ ] Create `joczbox-bootstrap/joczbox-enmaas` (key `ENMAAS_API_KEY`) before the
+      bootstrap runs; it is deliberately outside the operator's namespace
 - [ ] Recreate `remote-rh-enmaas` from the `enmaas` profile (no rename) and retire
       `enmaas` after the switch (R11, R14, R16)
 - [ ] Recreate `local-llm` from `joczbox-local-llm`: the current instance is a
@@ -50,3 +51,5 @@
       providers coexist in one scope (`hack/provider-capability-probe.sh`)
 - [x] Confirmed: an unclassified workspace is local and is refused only by a
       `remote` lock
+- [x] The credential is stored where the operator cannot read it; the Secret-based
+      bootstrap defaults to it and `--from-env` is an explicit opt-in

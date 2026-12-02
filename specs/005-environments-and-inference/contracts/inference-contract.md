@@ -78,13 +78,14 @@ before a workspace declares a class.
 | Class | Instance | Profile | Credential | Verification |
 |---|---|---|---|---|
 | local | `local-llm` | `joczbox-local-llm` | none | `openshell provider get local-llm` |
-| remote | `remote-rh-enmaas` | `joczbox-remote-rh-enmaas` | `ENMAAS_API_KEY` from the `joczbox-enmaas` Secret (stable placeholder) | `openshell provider get remote-rh-enmaas` |
+| remote | `remote-rh-enmaas` | `joczbox-remote-rh-enmaas` | `ENMAAS_API_KEY` from `joczbox-bootstrap/joczbox-enmaas` (stable placeholder) | `openshell provider get remote-rh-enmaas` |
 
 | Rule | Meaning |
 |---|---|
 | create, never rename | `remote-rh-enmaas` is created new; `enmaas` is retired after the switch |
 | profile owns the endpoint | the address lives in the site profile, never in the repository |
-| credential from a Secret | `hack/bootstrap-providers.sh` reads `joczbox-enmaas` host-side; the operator never reads it |
+| credential from a Secret | `hack/bootstrap-providers.sh` reads `joczbox-bootstrap/joczbox-enmaas` as the admin; the operator has no access path to that namespace |
+| no silent fallback | the script uses the Secret by default and `--from-env` only when asked; it never prints the value |
 | operator is read-only | `Providers().Get` reports `ProviderMissing`; creating one needs the credential, which the operator does not hold |
 | egress is separate | a created provider without its policy egress fails at the first model call |
 

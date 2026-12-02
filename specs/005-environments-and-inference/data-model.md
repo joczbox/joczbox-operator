@@ -56,6 +56,7 @@ declares a class (R14).
 | existing `enmaas` | instance of `enmaas` (`inference=true`, `ENMAAS_API_KEY`, port 443) — retired after `remote-rh-enmaas` is in use |
 | rename | not supported: create the new instance, switch, retire the old |
 | verification | `openshell provider get <name>` in the scope, or `Providers().Get` from the operator |
+| remote credential | `joczbox-bootstrap/joczbox-enmaas`, key `ENMAAS_API_KEY` — outside the operator's namespace-scoped Role |
 
 The addresses themselves live in the installation's policy profile and provider
 definition, never in this repository (R12). A provider that is attached without

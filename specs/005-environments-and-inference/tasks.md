@@ -81,6 +81,7 @@ T018 entrypoint | T019 task runner | T020 contract test
 - [ ] T034 Checked-in profile templates with placeholder endpoints plus a site overlay for the real ones; `hack/verify-providers.sh` asserts both instances exist in every scope and declares the expected endpoint
 - [ ] T035 Operator preflight: `Providers().Get` reports `ProviderMissing` (or `ProviderMisconfigured`) before a model call instead of a late attach error. The operator identity has no workspace admin role, so read-only is the whole of its provider responsibility
 - [ ] T032 Document the required egress per class by role and port in the installation README and the quickstart; assert the profile contains both and the repository contains neither address
-- [ ] T036 `hack/bootstrap-providers.sh`: read `joczbox-enmaas` host-side, create or refresh both providers idempotently, verify each with `provider get`, and refuse to print the credential
+- [ ] T036 `hack/bootstrap-providers.sh`: default to `joczbox-bootstrap/joczbox-enmaas` (creating the namespace if absent), accept `--from-env` only as an explicit opt-in, create or refresh both providers idempotently, verify each with `provider get`, and refuse to print the credential
 - [ ] T037 Reject a resolved sandbox name over 19 characters in validation and cover it with a unit test and an envtest
 - [ ] T038 `InferenceImplicit` condition on a workspace whose class was inferred as local, with an envtest
+- [ ] T039 Guardrail: the deploy bundle grants the operator no RoleBinding, Role or ClusterRole that reaches `joczbox-bootstrap`

@@ -232,16 +232,28 @@ continues the project's pattern; spec 004 used R1–R14.
 - **Consequence**: this is new validation for every mode; the names in use are
   well under the limit.
 
-## R16 — The remote credential is restored from a Secret
+## R16 — The remote credential lives outside the operator's namespace
 
-- **Decision**: the admin creates `joczbox-enmaas` (key `ENMAAS_API_KEY`), and
-  `hack/bootstrap-providers.sh` reads it host-side to create or refresh
-  `remote-rh-enmaas`. The operator never reads the Secret.
-- **Rationale**: the value currently exists only inside the `enmaas` provider, so
-  recreating the provider would otherwise mean re-typing a secret by hand — not
-  repeatable, and easy to get wrong. A Secret makes the bootstrap idempotent and
-  reviewable without exposing the value.
-- **Consequence**: rotation updates the Secret and re-runs the bootstrap; the
-  operator holds no permission that would let it read the value for its own use
-  beyond the namespace's normal Secret access, and the guardrail test asserts it
-  is not injected into a sandbox.
+- **Evidence**: the operator's Role grants `create, delete, get, list, patch,
+  update, watch` on `secrets` with no `resourceNames`, scoped to `joczbox`. A
+  namespace-scoped `list`/`watch` cannot be name-restricted, so **any Secret in
+  `joczbox` is readable by the operator** — including the Forgejo write token
+  today. The cached client uses an informer for `get` on Secrets, which is why
+  `list`/`watch` are effectively required at the moment.
+- **Decision**: the credential lives in **`joczbox-bootstrap/joczbox-enmaas`**
+  (key `ENMAAS_API_KEY`); `hack/bootstrap-providers.sh` reads it as the admin and
+  creates or refreshes `remote-rh-enmaas`. The operator has no RoleBinding or
+  ClusterRole that reaches that namespace, so it can neither enumerate nor fetch
+  the value. The script defaults to the Secret and accepts `--from-env` only as an
+  explicit opt-in; it never falls back silently.
+- **Rationale**: storing the value preserves repeatability and rotation, which is
+  the whole reason to store it. Keeping it out of `joczbox` means the operator's
+  blast radius does not grow: it never needs the key, only the provider name.
+- **Consequence**: the bootstrap creates the namespace if missing; a guardrail
+  test asserts the deploy bundle grants the operator no access to it; rotation
+  updates the Secret and re-runs the bootstrap. The value is never written to a
+  manifest or a commit, and the script refuses to print it.
+- **Follow-up (not this increment)**: move the operator's two cached Secret reads
+  to `APIReader` so the Role can drop `list`/`watch`, shrinking the surface for
+  every Secret in `joczbox`. That is a code change with its own test, recorded in
+  plan 0006.
