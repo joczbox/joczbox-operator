@@ -34,8 +34,8 @@ spec:
         # provider, so the key stays in the gateway and the sandbox only sees an
         # opaque placeholder. A workspace may add providers but cannot remove
         # this one.
-        # The gateway provider is named for the remote it reaches. The hosted
-        # provider is currently defined as `enmaas`; rename it (or create the
-        # renamed one and retire the old) before applying this overlay — see
-        # specs/005-environments-and-inference research R11 for the order.
-        - --provider=remote-rh-enmaas
+        # No deployment-wide inference provider: the workspace's
+        # spec.inference selects it (local-llm or remote-rh-enmaas), and an
+        # inference provider named here would be ignored. Non-inference
+        # providers a workspace may not remove can still be listed here.
+        - --allowed-inference-providers=local-llm,remote-rh-enmaas
