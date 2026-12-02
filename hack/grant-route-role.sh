@@ -56,13 +56,33 @@ render() {
       "$manifest"
 }
 
+# The RoleBinding accumulates one subject per installation. Applying a manifest
+# with a single subject would replace the list and silently revoke every other
+# installation's operator.
+binding=joczbox-operator-route-writer
+add_subject='[{"op":"add","path":"/subjects/-","value":{"kind":"ServiceAccount","name":"'"$service_account"'","namespace":"'"$operator_namespace"'"}}]'
+remove_subject='[{"op":"test","path":"/subjects","value":[{"kind":"ServiceAccount","name":"'"$service_account"'","namespace":"'"$operator_namespace"'"}]},{"op":"remove","path":"/subjects/0"}]'
+
 if [ "$delete" -eq 1 ]; then
-  render | kubectl delete --ignore-not-found -f -
-  echo "grant-route-role: revoked in $namespace"
+  if kubectl get rolebinding "$binding" -n "$namespace" >/dev/null 2>&1; then
+    kubectl patch rolebinding "$binding" -n "$namespace" --type=json -p "$remove_subject" 2>/dev/null ||
+      echo "grant-route-role: $operator_namespace:$service_account was not a subject" >&2
+  fi
+  echo "grant-route-role: revoked $operator_namespace:$service_account in $namespace"
   exit 0
 fi
 
-render | kubectl apply -f -
+if kubectl get rolebinding "$binding" -n "$namespace" >/dev/null 2>&1; then
+  if kubectl get rolebinding "$binding" -n "$namespace" -o json |
+       jq -e --arg ns "$operator_namespace" --arg sa "$service_account" \
+         '.subjects[]? | select(.namespace==$ns and .name==$sa)' >/dev/null; then
+    echo "grant-route-role: $operator_namespace:$service_account is already a subject"
+  else
+    kubectl patch rolebinding "$binding" -n "$namespace" --type=json -p "$add_subject" >/dev/null
+  fi
+else
+  render | kubectl apply -f -
+fi
 
 subject="system:serviceaccount:$operator_namespace:$service_account"
 if ! kubectl auth can-i create httproutes.gateway.networking.k8s.io -n "$namespace" --as="$subject" >/dev/null; then

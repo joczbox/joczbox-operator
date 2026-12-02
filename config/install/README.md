@@ -99,22 +99,22 @@ kustomize rewrites resource **namespaces**, not the `--namespace` *argument*.
 Patch the site arguments and the image digests after applying:
 
 ```sh
-OPERATOR_IMAGE=<digest> JOB_IMAGE=<digest> \
-  hack/apply-site-args.sh joczbox-prod prod
+hack/apply-site-args.sh --namespace joczbox-prod --scope prod \
+  --hypershell-url <url> --gateway-name <gateway> \
+  --base-domain <domain> --listener <listener> \
+  --operator-image <digest> --job-image <digest>
 ```
+
+It refuses a placeholder value (`example.com`, `example-gateway`) and runs
+`--dry-run` without touching the cluster.
 
 An installation in its own namespace also needs pull rights **in the image
 namespace** for its operator, seed and publish ServiceAccounts and for the
 scope's sandbox ServiceAccount:
 
 ```sh
-for sa in joczbox-operator-controller-manager joczbox-seed joczbox-publish; do
-  oc create rolebinding "joczbox-prod-${sa}-puller" -n joczbox \
-    --clusterrole=system:image-puller --serviceaccount="joczbox-prod:${sa}"
-done
-oc create rolebinding joczbox-prod-sandbox-puller -n joczbox \
-  --clusterrole=system:image-puller \
-  --serviceaccount="openshell-<gateway-id>-prod:openshell-gateway-sandbox"
+hack/grant-image-pull.sh --installation joczbox-prod --image-namespace joczbox \
+  --gateway-namespace <gateway-namespace> --scope prod
 ```
 
 ### 4. Pin the release
@@ -136,8 +136,8 @@ for **this** installation's ServiceAccount:
 OPERATOR_NAMESPACE=joczbox-dev hack/grant-route-role.sh openshell-d9137def5cbe1181
 ```
 
-The grant **replaces** the RoleBinding's subject, so a second grant for another
-installation removes the first. Both subjects must be present:
+The grant **adds** a subject, so several installations share one RoleBinding; the
+script is idempotent and `--delete` removes only its own subject. Check:
 
 ```sh
 oc get rolebinding -n <gateway-ns> joczbox-operator-route-writer -o json |

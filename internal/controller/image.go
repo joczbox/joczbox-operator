@@ -93,7 +93,8 @@ func (r *WorkspaceReconciler) imageStreamReference(ctx context.Context, namespac
 	if err := reader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, imageStream); err != nil {
 		if apierrors.IsNotFound(err) {
 			return "", NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
-				"image stream %s/%s was not found", namespace, name)
+				"image stream %s/%s was not found; an installation outside the image namespace must name spec.image.digest instead of a stream",
+				namespace, name)
 		}
 		return "", NewTransientErrorWithCause(joczboxv1alpha1.ReasonReadFailed, err,
 			"read image stream %s/%s", namespace, name)
