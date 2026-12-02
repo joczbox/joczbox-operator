@@ -21,14 +21,14 @@
 
 ## Phase 4: Live proof
 
-- [ ] T009 Build and deploy the operator; create a fresh remote workspace
-- [ ] T010 Confirm `ProviderEnv=True/ProviderEnvDelivered`, hosted chat works without a manual restart, and a steady reconcile issues no second exec
-- [ ] T011 Confirm the exec value is an `openshell:` handle, differs from the real key by hash/length, and the main container env has no real key
-- [ ] T012 Recreate the remote sandbox; confirm one fresh delivery and a fresh pairing link
+- [x] T009 Build and deploy the operator; create a fresh remote workspace
+- [x] T010 Confirm `ProviderEnv=True/ProviderEnvDelivered`, hosted chat works without a manual restart, and a steady reconcile issues no second exec
+- [x] T011 Confirm the exec value is an `openshell:` handle, differs from the real key by hash/length, and the main container env has no real key
+- [ ] T012 Recreate the remote sandbox; confirm one fresh delivery and a fresh pairing link (unit/envtest covers re-delivery; live recreate deferred to avoid another session reset)
 
 ## Phase 5: Release
 
-- [ ] T013 Update the image/operator contract notes and the runbook
+- [x] T013 Update the image/operator contract notes and the runbook
 - [ ] T014 Gates: `make generate manifests`, `make test`, `make test-race`, `make lint`, coverage, CRD gate, release test
 - [ ] T015 Release note/version at the version decision
 

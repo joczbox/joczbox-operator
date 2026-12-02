@@ -41,8 +41,10 @@ resource. With a pin it only adopts; a set-but-missing sandbox is an error.
 |---|---|
 | `phase` | `Pending`, `Ready`, `Degraded` or `Stopped`, derived from the conditions and the sandbox phase. Preserved across a gateway outage. |
 | `sandboxName` | The observed sandbox (pinned name or resource name). |
+| `sandboxID` | The gateway identity of the observed sandbox. A recreated sandbox has a new ID. |
+| `providerEnvDeliveredFor` | `<sandboxID>\|<sorted providers>` for which the app service was started with the provider environment. |
 | `gateway` | `{name, namespace, endpoint, address, version, reachable}`. `endpoint` is the platform's published address (`grpcs://host:443`); `address` is the `host:port` the operator dials. |
-| `exposedServices` | `[{name, port, url}]`, ordered by name. `url` is the gateway's own service URL verbatim; it may carry the gateway's internal `:8080`. The public host is the route hostname on 443. |
+| `exposedServices` | `[{name, port, url}]`, ordered by name. `port` is the sandbox target port; `url` is the derived public URL (`https://<scope>--<sandbox>--<service>.<baseDomain>/`, 443 omitted). It never carries the gateway's internal `:8080`. |
 | `policyVersion` | Highest policy version observed for the sandbox. |
 | `imageDigest` | The image reference resolved and used at create. Empty for an adopted sandbox. |
 | `boundSpec` / `boundGeneration` | The last spec that passed validation, and its generation. Never overwritten by a rejected spec. |
@@ -59,7 +61,8 @@ resource. With a pin it only adopts; a set-but-missing sandbox is an error.
 | `Deployed` | Does a sandbox exist for this workspace? | `SandboxNotFound` (a pinned sandbox is gone, never created), `SandboxCollision` (a same-name sandbox is not ours), `ImagePullDenied`, `CreateFailed`, `WritesDisabled`. |
 | `Ready` | Is the workspace usable? | Sandbox not ready, stopped, terminating or claimed twice; a blocked create; or `DeleteConfirmationRequired` while deletion waits for its annotation. |
 | `GatewayReachable` | Can the platform and gateway be read? | `GatewayUnreachable` (retry on resync) or `GatewayUnauthenticated` (retry in 30 s with a new token). |
-| `Exposed` | Is the declared service published and its route applied? | `ExposureDisabled` (mode `none` or the write path is off), `BaseDomainMissing`, `GatewayExposeFailed`, `RouteNotApplied`. A false `Exposed` never disturbs the sandbox. |
+| `Exposed` | Is the declared service published and its route applied? | `ExposureDisabled` (mode `none` or the write path is off), `BaseDomainMissing`, `GatewayExposeFailed`, `RouteNotApplied`, `RouteNotConfigured`, `RoutePending`, `RouteNotAccepted`, `RouteBackendUnresolved`. A false `Exposed` never disturbs the sandbox. |
+| `ProviderEnv` | Was the app service started with the provider credential handle? | `ProviderEnvPending` (sandbox not ready), `ProviderEnvDeliveryFailed` (exec/start failed; retry), `WritesDisabled` (read-only). `ProviderEnvNotRequired` is True for local/task workspaces. The real credential never reaches the sandbox. |
 | `Seeded` | Are the declared repositories, layout and context present? | `SeedInProgress`, `SeedPartial` (some repos failed), `SeedFailed`, `SeedSkipped` (no repos declared; True). A false `Seeded` never disturbs the sandbox. |
 | `Published` | Did the latest publish request succeed? | `PublishInProgress`, `PublishRefused` (invalid or unsafe target; no push), `PublishFailed` (the Job failed or produced no PR URL). |
 | `Inference` | Which inference class does the sandbox run on? | `True` with `InferenceExplicit` or `InferenceImplicit` (the class was assumed as local). |
