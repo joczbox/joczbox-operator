@@ -77,7 +77,10 @@ const (
 	ReasonTaskMissingChange = "MissingChange"
 	// ReasonTaskRetryRefused means a retry was asked for after the last
 	// attempt; the phase stays terminal.
-	ReasonTaskRetryRefused   = "RetryRefused"
+	ReasonTaskRetryRefused = "RetryRefused"
+	// ReasonTaskInvalidResult means the supervisor's result document was
+	// unreadable or did not match the contract; retrying cannot fix it.
+	ReasonTaskInvalidResult  = "InvalidResult"
 	ReasonDeleteConfirmation = "DeleteConfirmationRequired"
 	ReasonImagePullDenied    = "ImagePullDenied"
 	// Create and adoption outcomes.

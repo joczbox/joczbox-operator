@@ -18,6 +18,8 @@ package controller
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -168,6 +170,44 @@ func TestReconcileTaskOutcomes(t *testing.T) {
 				t.Fatalf("TaskRunning = %+v, want False after a terminal phase", condition)
 			}
 		})
+	}
+}
+
+// TestReconcileTaskInvalidResultIsTerminal pins FR-017: an unreadable result
+// fails the attempt at once instead of waiting for the deadline.
+func TestReconcileTaskInvalidResultIsTerminal(t *testing.T) {
+	workspace := seededTaskWorkspace()
+	runner := &fakeTaskRunner{resultErr: fmt.Errorf("%w: bad json", task.ErrInvalidResult)}
+	reconciler := &WorkspaceReconciler{TaskRunner: runner}
+
+	reconciler.reconcileTask(context.Background(), workspace, taskSandbox(), 1) // deliver
+	reconciler.reconcileTask(context.Background(), workspace, taskSandbox(), 1) // collect
+
+	status := workspace.Status.Task
+	if status.Phase != joczboxv1alpha1.TaskPhaseFailed {
+		t.Fatalf("phase = %q, want Failed", status.Phase)
+	}
+	if status.Reason != joczboxv1alpha1.ReasonTaskInvalidResult {
+		t.Fatalf("reason = %q, want %q", status.Reason, joczboxv1alpha1.ReasonTaskInvalidResult)
+	}
+}
+
+// TestFailTaskNamesTheRetry pins FR-012: a failure with attempt budget left
+// states how to continue.
+func TestFailTaskNamesTheRetry(t *testing.T) {
+	workspace := seededTaskWorkspace()
+	status := &joczboxv1alpha1.TaskStatus{Phase: joczboxv1alpha1.TaskPhaseRunning, Attempt: 1}
+	reconciler := &WorkspaceReconciler{}
+	reconciler.failTask(workspace, status, 1, joczboxv1alpha1.ReasonTaskAgentFailed, "boom")
+	if !strings.Contains(status.Message, joczboxv1alpha1.AnnotationTaskRetry) {
+		t.Fatalf("message %q does not name the retry annotation", status.Message)
+	}
+
+	// The last attempt cannot be retried, so no hint is offered.
+	last := &joczboxv1alpha1.TaskStatus{Phase: joczboxv1alpha1.TaskPhaseRunning, Attempt: task.MaxAttempt}
+	reconciler.failTask(workspace, last, 1, joczboxv1alpha1.ReasonTaskAgentFailed, "boom")
+	if strings.Contains(last.Message, joczboxv1alpha1.AnnotationTaskRetry) {
+		t.Fatalf("the last attempt must not offer a retry: %q", last.Message)
 	}
 }
 

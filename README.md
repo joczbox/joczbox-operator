@@ -267,14 +267,23 @@ redacted, bounded `message`.
 | `joczbox.kieley.io/task-retry` | a new value restarts a failed or timed-out attempt in place: the supervisor resets the work tree and re-runs. Refused once the attempt reaches four. |
 | `joczbox.kieley.io/publish-retry` | re-publishes after a failed or refused publish, never re-running the agent. A refused publish is `Failed(PublishRefused)` and keeps the commit. |
 
-The operator owns the deadline (`startedAt + timeoutSeconds + 2m`), so a wedged
-or unreachable sandbox still fails. The task documents are
+The operator owns the deadline (`startedAt + timeoutSeconds + 30s`), so a wedged
+or unreachable sandbox still fails; the supervisor's own `timeout` normally
+reports first. The task documents are
 `joczbox.task/v1` and `joczbox.task-result/v1`; the contract and the failure
 mapping are in
 [`specs/004-task-mode-workspaces/contracts/task-api.md`](specs/004-task-mode-workspaces/contracts/task-api.md).
 
 Task commits are authored as `joczbox task <task.runner@joczbox.kieley.io>`, so
-unattended work is distinguishable from a person's in the published history.
+unattended work is distinguishable from a person's in the published history. A
+failure message names the retry annotation while attempt budget remains, and an
+unreadable result fails at once (`Failed(InvalidResult)`) instead of waiting for
+the deadline.
+
+A change that was already published is not published twice: an open pull request
+for `opsx/<change>` is reported and reused only when it tracks the same commit.
+A new run of the same change is refused before the push, naming the pull
+request, so a human decides whether to close it first.
 
 The agent runs on the hosted provider the image configures
 (`HOSTED_LLM_BASE_URL`, key `ENMAAS_API_KEY`); the runner selects the model with

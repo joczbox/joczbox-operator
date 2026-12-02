@@ -49,7 +49,12 @@ func (g GatewayRunner) Collect(ctx context.Context, sandbox string) (Result, err
 	if err != nil {
 		return Result{}, fmt.Errorf("read collected result: %w", err)
 	}
-	return ParseResult(data)
+	result, err := ParseResult(data)
+	if err != nil {
+		// The document came back and is not usable: retrying cannot fix it.
+		return Result{}, fmt.Errorf("%w: %v", ErrInvalidResult, err)
+	}
+	return result, nil
 }
 
 // upload writes data to a temporary file and hands the path to the gateway.

@@ -29,7 +29,7 @@ spec:
         - --publish-policy-profile=joczbox-publish-policy
         # Pinned publish image (Containerfile.publish in joczbox-image). Rebuild
         # and update this digest when the gate/push scripts change.
-        - --job-image=registry.example.com/joczbox/joczbox-publish@sha256:408affa32c28faa9191b7d476109c76443db6b64d07c587517949eb13fb05f45
+        - --job-image=registry.example.com/joczbox/joczbox-publish@sha256:1e10357d989924f0cce573dcd812b471f4f15f8e02b97c43b5b7a0173c3bf08a
         # Every sandbox in this installation carries the EnMaaS credential
         # provider, so the key stays in the gateway and the sandbox only sees an
         # opaque placeholder. A workspace may add providers but cannot remove

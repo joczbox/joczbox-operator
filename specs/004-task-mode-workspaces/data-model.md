@@ -18,11 +18,12 @@ Rejected/absent by design: `branch` and `ref` (derived from `change`), `base`
 | Field | Type | Meaning |
 |---|---|---|
 | `phase` | enum | `Pending`, `Running`, `Succeeded`, `NoChanges`, `Failed`, `TimedOut` |
-| `reason` | string | terminal reason code when not successful: `AgentFailed`, `ModelUnavailable`, `PublishRefused`, `Invalid`, `SeedFailed` |
+| `reason` | string | terminal reason code when not successful: `AgentFailed`, `ModelUnavailable`, `MissingChange`, `InvalidResult`, `PublishRefused`, `RetryRefused`, `TimedOut` |
 | `attempt` | int32 | 1-based; incremented only by an accepted retry, persisted before the run starts |
 | `startedAt` / `finishedAt` | timestamp | attempt window |
 | `commit` | string | SHA committed on the change branch, empty until committed |
 | `payloadHash` | string | `sha256:` of the payload actually written, so a stale payload is detectable |
+| `retryToken` | string | the `task-retry` value that started the current attempt; a reconcile with the same token is a no-op |
 | `message` | string | human-readable, redacted, ≤ 512 chars |
 
 Conditions added: `TaskRunning`, `TaskSucceeded`, `TaskFailed`, `NoChanges`,
@@ -59,10 +60,12 @@ attempt.
 | `Running` | deadline exceeded | `TimedOut` | terminal unless retried |
 | `Running` | result: model unavailable | `Failed(ModelUnavailable)` | terminal unless retried |
 | `Running` | result: other non-zero | `Failed(AgentFailed)` | terminal unless retried |
+| `Running` | result: unreadable or unknown version | `Failed(InvalidResult)` | terminal at once; waiting cannot fix a bad document |
+| `Running` | result: change directory absent (`missing-change`) | `Failed(MissingChange)` | terminal unless retried |
 | `Succeeded` | publish refused | `Failed(PublishRefused)` | retry via `publish-retry` (no agent re-run) |
 | `Succeeded` | publish succeeded | `Succeeded` + `Published=True` | terminal |
-| `Failed` / `TimedOut` | `task-retry` with a new token, attempt < 3 | `Running` | work tree reset, attempt+1 |
-| `Failed` / `TimedOut` | `task-retry` with a new token, attempt = 3 | `Failed` | refused, terminal, message names the cap |
+| `Failed` / `TimedOut` | `task-retry` with a new token, attempt < 4 | `Running` | work tree reset, attempt+1; the previous publish record is cleared |
+| `Failed` / `TimedOut` | `task-retry` with a new token, attempt = 4 | `Failed` | `RetryRefused`, terminal, message names the cap |
 | terminal | task reaches a terminal phase | terminal | a repeated reconcile must not re-run the agent |
 
 ## Validation rules

@@ -127,6 +127,22 @@ var _ = Describe("Task failure modes (US2)", func() {
 		expectCondition(latest, joczboxv1alpha1.ConditionTaskFailed, metav1.ConditionFalse, joczboxv1alpha1.ReasonPublishRefused)
 	})
 
+	It("fails at once on an unreadable result, naming how to continue", func() {
+		runner := &fakeTaskRunner{resultErr: fmt.Errorf("%w: bad json", task.ErrInvalidResult)}
+		reconciler := taskHarness(runner)
+		workspace := createWorkspace("task-unreadable", taskMode("repo-a"))
+
+		reconcileOnce(reconciler, workspace) // deliver
+		reconcileOnce(reconciler, workspace) // collect
+
+		got := fetchWorkspace(workspace)
+		Expect(got.Status.Task.Phase).To(Equal(joczboxv1alpha1.TaskPhaseFailed))
+		Expect(got.Status.Task.Reason).To(Equal(joczboxv1alpha1.ReasonTaskInvalidResult))
+		Expect(got.Status.Task.Message).To(ContainSubstring(joczboxv1alpha1.AnnotationTaskRetry),
+			"FR-012: a retryable failure states how to continue")
+		expectCondition(got, joczboxv1alpha1.ConditionTaskFailed, metav1.ConditionFalse, joczboxv1alpha1.ReasonTaskInvalidResult)
+	})
+
 	It("bounds a failure message and carries no credential", func() {
 		runner := &fakeTaskRunner{result: task.Result{
 			Schema:      task.SchemaResult,

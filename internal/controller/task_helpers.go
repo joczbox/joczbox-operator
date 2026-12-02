@@ -10,8 +10,10 @@ const (
 	// taskDefaultTimeoutSeconds bounds a run when the task does not set one.
 	taskDefaultTimeoutSeconds int32 = 1800
 	// taskDeadlineSlack gives the supervisor time to report after its own
-	// timeout fires before the operator declares the attempt dead.
-	taskDeadlineSlack = 2 * time.Minute
+	// timeout fires. SC-011 requires the timeout to be visible within a minute
+	// of the budget elapsing, and the running poll is 15s, so 30s leaves margin
+	// without letting a wedged sandbox sit for minutes.
+	taskDeadlineSlack = 30 * time.Second
 )
 
 // effectiveMode returns the declared mode, defaulting to interactive.

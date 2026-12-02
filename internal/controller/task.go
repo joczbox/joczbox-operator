@@ -100,6 +100,19 @@ func (r *WorkspaceReconciler) reconcileTask(ctx context.Context, workspace *jocz
 	settleTaskRunning(workspace, generation)
 }
 
+// withRetryHint states how to continue manually (FR-012). A failure that has
+// attempt budget left can be retried with the annotation; a refused retry
+// already says why it cannot.
+func withRetryHint(workspace *joczboxv1alpha1.Workspace, status *joczboxv1alpha1.TaskStatus, message string) string {
+	if effectiveMode(workspace) != joczboxv1alpha1.WorkspaceModeTask {
+		return message
+	}
+	if status.Attempt >= task.MaxAttempt {
+		return message
+	}
+	return message + "; retry with the joczbox.kieley.io/task-retry annotation"
+}
+
 // maybeRetryTask starts a new attempt when a fresh task-retry token asks for
 // one. The token is recorded before the attempt increments, so a reconcile that
 // sees the same token never restarts it twice. The cap is MaxAttempt: three
@@ -169,6 +182,14 @@ func (r *WorkspaceReconciler) collectTaskResult(ctx context.Context, workspace *
 				"waiting for the agent result", generation)
 			return
 		}
+		if errors.Is(err, task.ErrInvalidResult) {
+			// A document that cannot be parsed never becomes readable, so
+			// waiting for the deadline would only delay the same verdict.
+			observeTask("invalid-result", taskElapsed(status))
+			r.failTask(workspace, status, generation, joczboxv1alpha1.ReasonTaskInvalidResult,
+				fmt.Sprintf("the agent result is unreadable: %v", err))
+			return
+		}
 		// A transport problem is not a task failure: keep waiting until the
 		// deadline, which the operator owns.
 		log.FromContext(ctx).Error(err, "collect task result", "sandbox", sandbox.Name)
@@ -232,7 +253,7 @@ func (r *WorkspaceReconciler) failTask(workspace *joczboxv1alpha1.Workspace, sta
 		status.Phase = joczboxv1alpha1.TaskPhaseFailed
 	}
 	status.Reason = reason
-	status.Message = task.Message(message)
+	status.Message = task.Message(withRetryHint(workspace, status, message))
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionTaskFailed,
 		metav1.ConditionFalse, reason, status.Message, generation)
 }

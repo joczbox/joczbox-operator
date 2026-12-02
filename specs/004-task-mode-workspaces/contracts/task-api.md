@@ -46,6 +46,9 @@ type TaskStatus struct {
     Commit string `json:"commit,omitempty"`
     // +optional
     PayloadHash string `json:"payloadHash,omitempty"`
+    // RetryToken is the task-retry value that started the current attempt.
+    // +optional
+    RetryToken string `json:"retryToken,omitempty"`
     // +optional
     Message string `json:"message,omitempty"`
 }

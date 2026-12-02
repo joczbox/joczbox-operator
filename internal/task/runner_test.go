@@ -124,6 +124,30 @@ func TestGatewayRunnerCollect(t *testing.T) {
 	}
 }
 
+// TestGatewayRunnerCollectUnreadable pins FR-017: a document that came back and
+// cannot be parsed is ErrInvalidResult, which is not a "wait longer" signal.
+func TestGatewayRunnerCollectUnreadable(t *testing.T) {
+	cases := map[string]string{
+		"not json":      `{`,
+		"wrong schema":  `{"schema":"joczbox.task-result/v2","attempt":1,"exitCode":0,"failureKind":"none","finishedAt":"2026-12-01T00:00:00Z"}`,
+		"bad field":     `{"schema":"joczbox.task-result/v1","attempt":1,"exitCode":0,"failureKind":"weird","finishedAt":"2026-12-01T00:00:00Z"}`,
+		"unknown field": `{"schema":"joczbox.task-result/v1","attempt":1,"exitCode":0,"failureKind":"none","finishedAt":"2026-12-01T00:00:00Z","extra":1}`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			transfer := &fakeTransfer{content: map[string][]byte{PathResult: []byte(body)}}
+			runner := GatewayRunner{Files: transfer}
+			_, err := runner.Collect(context.Background(), "sandbox")
+			if !errors.Is(err, ErrInvalidResult) {
+				t.Fatalf("err = %v, want ErrInvalidResult", err)
+			}
+			if errors.Is(err, ErrNoResult) {
+				t.Fatal("an unreadable result must not read as not-ready-yet")
+			}
+		})
+	}
+}
+
 // TestGatewayRunnerCollectMissing pins that an absent result is ErrNoResult, not
 // a failure.
 func TestGatewayRunnerCollectMissing(t *testing.T) {

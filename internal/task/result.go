@@ -14,6 +14,12 @@ import (
 // failure: the controller keeps waiting until the deadline expires.
 var ErrNoResult = errors.New("task: no result yet")
 
+// ErrInvalidResult means a result document was read but cannot be trusted: bad
+// JSON, an unknown schema version, or a field outside the contract. Unlike a
+// missing result, it never becomes readable, so the controller fails the
+// attempt instead of waiting for the deadline (FR-017).
+var ErrInvalidResult = errors.New("task: unreadable result")
+
 // commitRE matches a full SHA-1 commit id.
 var commitRE = regexp.MustCompile(`^[a-f0-9]{40}$`)
 
