@@ -111,27 +111,35 @@ profile_matches() { # desired exported
 import sys
 import yaml
 
-VOLATILE = {"resource_version", "scope", "source", "annotations"}
+# Compare only what changes behaviour. The CLI's export omits flags it treats as
+# defaults (secret) and materialises others (query_param: ""), so a field-by-field
+# comparison reports a difference that does not exist.
+ENDPOINT_FIELDS = ("host", "port", "protocol", "access", "enforcement")
+CREDENTIAL_FIELDS = ("name", "required", "auth_style", "header_name")
 
 
-def normalise(doc):
+def projection(doc):
     if not isinstance(doc, dict):
         return doc
-    out = {k: v for k, v in doc.items() if k not in VOLATILE}
-    if isinstance(out.get("category"), str):
-        out["category"] = out["category"].lower()
-    for key in ("endpoints", "binaries", "credentials"):
-        value = out.get(key)
-        if value is None:
-            # The gateway materialises an empty list where the file omits it.
-            out[key] = []
-        elif isinstance(value, list):
-            out[key] = sorted(value, key=lambda item: str(item))
-    return out
+    endpoints = []
+    for endpoint in doc.get("endpoints") or []:
+        item = {key: endpoint.get(key) for key in ENDPOINT_FIELDS}
+        endpoints.append(item)
+    credentials = []
+    for credential in doc.get("credentials") or []:
+        item = {key: credential.get(key) for key in CREDENTIAL_FIELDS}
+        item["env_vars"] = sorted(credential.get("env_vars") or [])
+        credentials.append(item)
+    return {
+        "category": str(doc.get("category") or "").lower(),
+        "endpoints": sorted(endpoints, key=str),
+        "binaries": sorted(doc.get("binaries") or []),
+        "credentials": sorted(credentials, key=str),
+    }
 
 
-desired = normalise(yaml.safe_load(open(sys.argv[1])))
-stored = normalise(yaml.safe_load(open(sys.argv[2])))
+desired = projection(yaml.safe_load(open(sys.argv[1])))
+stored = projection(yaml.safe_load(open(sys.argv[2])))
 sys.exit(0 if desired == stored else 1)
 PROFILE_MATCH
 }
