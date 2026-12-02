@@ -190,7 +190,19 @@ continues the project's pattern; spec 004 used R1–R14.
 - **Consequence**: the repository carries **placeholder** profile files, in the
   same style as `forgejo-push-profile.yaml`; a site overlay supplies the real
   endpoints, so no address enters the public history.
-- **Open**: whether two `inference=true` profiles may coexist in one scope.
-  Verified on the gateway before marking the local profile `inference=true`; if
-  the flag is exclusive, the local profile stays `inference=false` and the class
-  depends on explicit attachment (or the environments get separate scopes).
+- **Probe result (2026-12-02)**: the operator identity holds no workspace admin
+  role — `profile import`, `provider create` and `provider delete` are refused
+  with "workspace role 'admin' required in workspace 'default'", while
+  `profile list` and `provider list` succeed. Creating a provider therefore
+  cannot be an operator responsibility, which confirms the bootstrap split; the
+  operator's `Providers().Get` preflight is the most it may do.
+- **What the probe did establish**: several `category=Inference` profiles already
+  coexist in one scope (`fullsend-local-llm` and `enmaas`), so the category is
+  not exclusive. The `InferenceCapable` flag is per-profile metadata
+  (`ProviderProfile.InferenceCapable`), not a pointer to "the" inference provider.
+- **Open**: whether two profiles may both set `InferenceCapable`. Only a
+  workspace admin can test it, and the answer does not change the split: with the
+  flag exclusive the local profile stays `inference=false` — which is its current
+  state and works because the sandbox gets the provider by explicit attachment.
+  When an admin is available, import two probe profiles and compare; T033 carries
+  the step.
