@@ -50,7 +50,7 @@
 ## Phase 8: Polish and release
 
 - [x] T025 Remove the prefix convention from `config/install/README.md`, `config/install/{dev,prod}` and spec 005's install notes
-- [ ] T026 Release note: hostnames change for an installation that adopts a scope; a wildcard certificate covers the names
+- [x] T026 Release note: `CHANGELOG.md` 0.3.0-rc.0 states that an installation adopting a scope gets new hostnames (`<scope>--<sandbox>--<service>`) and that saved links do not follow, while the wildcard certificate covers them
 - [x] T027 Run `make generate manifests && make test && make test-race && make lint && hack/coverage.sh`; image `hack/test.sh`
 - [x] T028 Live proof: two scopes, identical names, provider refusal, a scope carrying no provider, Job locality, hostname; **done 2026-12-02** (missing scope is covered by unit and envtest). The release manifest and tag follow the version decision
 

@@ -1,0 +1,23 @@
+# Release manifest: the exact software an installation runs.
+#
+# The digests are the ones deployed and verified live on 2026-12-02 on the OKD
+# cluster, from two installations sharing one gateway: joczbox on OpenShell
+# workspace scope dev, and joczbox-prod on scope prod. The same workspace name
+# produced one sandbox per scope, exposed at dev--proof-ws--svc and
+# prod--proof-ws--svc, and a remote-class workspace in prod was refused with
+# ProviderMissing because that scope carries only local-llm.
+#
+# Apply with hack/apply-release.sh. The sandbox image applies to new workspaces;
+# an existing sandbox keeps the image it was created with.
+version: 0.3.0-rc.0
+verified_at: "2026-12-02"
+crd: v1alpha1
+operator: image-registry.openshift-image-registry.svc:5000/joczbox/joczbox-operator@sha256:27bf45cd541f635d6fc200eb232833491ab1491c66d4f946d8058b731544181b
+sandbox: image-registry.openshift-image-registry.svc:5000/joczbox/joczbox-image@sha256:75df33ce0a4109d55b6f821957eb32349b5e6c523e9aad2cf30190f6052004f4
+publish: image-registry.openshift-image-registry.svc:5000/joczbox/joczbox-publish@sha256:e11a03bd2e00c906f96e1f53fadf30308ecb75cabfdc65eb7d4f8dd975983fa7
+sdk: github.com/ai-openshell/sdk-go v0.1.7
+contracts:
+  task: joczbox.task/v1
+  taskResult: joczbox.task-result/v1
+  publish: joczbox.publish/v1
+  seed: joczbox.seed/v1

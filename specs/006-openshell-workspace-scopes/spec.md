@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-02
 
-**Status**: Draft
+**Status**: Delivered in `v0.3.0-rc.0` (live-verified 2026-12-02; scope deletion, T011, unproven by design)
 
 **Input**: User description: "Give every installation its own OpenShell workspace scope, so sandbox names, provider sets and gateway RBAC are isolated by the platform instead of by the operator's name prefix, inference allowlist and label filtering. Development and production share one gateway — one credential domain — without sharing a name space."
 

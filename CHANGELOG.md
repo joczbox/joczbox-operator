@@ -1,5 +1,72 @@
 # Changelog: joczbox-operator
 
+## 0.3.0-rc.0 — 2026-12-02
+
+One OpenShell workspace scope per installation: sandbox names, provider sets and
+gateway RBAC are isolated by the platform instead of by an operator convention.
+
+### Added
+
+- `--openshell-workspace` (default: the gateway default) — every gateway read,
+  write, exec, transfer and policy call targets the installation's scope.
+  `gateway.Workspace` is no longer a constant.
+- `status.openshellWorkspace`, beside `status.gateway.name`: a workspace names its
+  full location.
+- A missing scope reports `Ready=False/GatewayScopeMissing`, naming it, before any
+  write. The check is read-only; the operator cannot create a scope, and should
+  not.
+- Per-scope provider bootstrap: `hack/bootstrap-providers.sh --workspace <scope>
+  --providers local-llm|remote-rh-enmaas`. A scope carrying no inference provider
+  is a supported "no model here" environment.
+- Installation tooling: `hack/apply-site-args.sh` (site arguments and images after
+  the generic overlay), `hack/grant-image-pull.sh` (cross-namespace pull grants in
+  the image namespace), and `config/install/{dev,prod}` with a runbook.
+- Seed and publish Jobs carry `OPENSHELL_WORKSPACE`; the image scripts pass it to
+  every CLI call, and the image suite fails a command that omits it.
+
+### Changed
+
+- Exposure hostnames carry the scope: `<scope>--<sandbox>--<service>.<domain>`.
+  **Any installation adopting a scope gets new URLs**; a wildcard certificate
+  covers them, saved links do not.
+- `hack/grant-route-role.sh` adds a subject instead of replacing the RoleBinding,
+  so several installations share one route grant.
+- `hack/bootstrap-providers.sh` passes `--workspace` on every call. It previously
+  inspected the gateway default while naming another scope.
+- A missing `spec.image.stream` now explains that an installation outside the image
+  namespace must name `spec.image.digest`.
+- The `d-`/`p-` sandbox-name prefix convention is retired: names are independent
+  across scopes. The 19-character limit remains.
+
+### Compatibility
+
+| Component | Version |
+|---|---|
+| Go / controller-runtime / k8s.io | 1.26 / v0.25.0 / v0.37.0 |
+| `github.com/ai-openshell/sdk-go` | **v0.1.7** (pinned) |
+| CRD | `v1alpha1`, additive against `v0.2.0-rc.0` (gate-verified) |
+| Contracts | `joczbox.task/v1`, `joczbox.task-result/v1`, `joczbox.publish/v1`, `joczbox.seed/v1` |
+
+Verified with operator, sandbox and publish digests in
+`releases/0.3.0-rc.0.yaml`.
+
+### Verification
+
+```sh
+make test && make test-race && make lint && bash hack/coverage.sh
+bash hack/crd-compat.sh
+bash hack/bootstrap-providers-test.sh
+bash releases/test/apply-release-test.sh
+cd ../joczbox-image && bash hack/test.sh
+```
+
+Live evidence: two installations on one gateway (`joczbox` on scope `dev`,
+`joczbox-prod` on scope `prod`) each ran a workspace of the same name, producing
+one sandbox per scope with hostnames `dev--proof-ws--svc…` and
+`prod--proof-ws--svc…`. A remote-class workspace in `prod` — a scope carrying only
+`local-llm` — was refused with `ProviderMissing`. The gateway default scope
+remained empty, and both seed Jobs carried their installation's scope.
+
 ## 0.2.0-rc.0 — 2026-12-02
 
 Adds per-workspace inference classes, a documented two-installation split, and
