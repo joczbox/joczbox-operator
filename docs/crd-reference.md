@@ -42,7 +42,7 @@ resource. With a pin it only adopts; a set-but-missing sandbox is an error.
 | `phase` | `Pending`, `Ready`, `Degraded` or `Stopped`, derived from the conditions and the sandbox phase. Preserved across a gateway outage. |
 | `sandboxName` | The observed sandbox (pinned name or resource name). |
 | `sandboxID` | The gateway identity of the observed sandbox. A recreated sandbox has a new ID. |
-| `providerEnvDeliveredFor` | `<sandboxID>\|<sorted providers>` for which the app service was started with the provider environment. |
+| `providerEnvDeliveredFor` | `<sandboxID>\|<sorted providers>\|process=<mainProcessStartedAtMs>` for which the app service was started with the provider environment. The process start is the runtime generation: a container restart, stop/start or pod recreation changes it, so delivery is repeated for the new process. Older gateways that do not report it omit the last segment. |
 | `gateway` | `{name, namespace, endpoint, address, version, reachable}`. `endpoint` is the platform's published address (`grpcs://host:443`); `address` is the `host:port` the operator dials. |
 | `exposedServices` | `[{name, port, url}]`, ordered by name. `port` is the sandbox target port; `url` is the derived public URL (`https://<scope>--<sandbox>--<service>.<baseDomain>/`, 443 omitted). It never carries the gateway's internal `:8080`. |
 | `policyVersion` | Highest policy version observed for the sandbox. |

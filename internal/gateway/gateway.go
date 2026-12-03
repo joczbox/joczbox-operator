@@ -62,6 +62,13 @@ type Sandbox struct {
 	Conditions    []Condition
 	PolicyVersion uint32
 	Labels        map[string]string
+	// MainProcessStartedAtMs is the gateway-reported start time of the
+	// sandbox's main process. It changes when the runtime restarts: a
+	// container restart, a stop/start, or a pod recreation. Process-delivered
+	// state (the provider environment) does not survive that, so this is the
+	// delivery key's runtime component. Zero when the gateway does not report
+	// it, which keeps the key stable for older gateways.
+	MainProcessStartedAtMs int64
 }
 
 // Service is one exposed service endpoint.

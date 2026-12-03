@@ -35,7 +35,7 @@ func TestEnsureProviderEnvironmentDeliversOnce(t *testing.T) {
 	workspace := testWorkspace()
 	workspace.Spec.Inference = joczboxv1alpha1.InferenceRemote
 	workspace.Status.Providers = []string{ProviderRemoteEnmaas}
-	sandbox := gateway.Sandbox{ID: "sb-1", Name: "acme", Phase: sandboxPhaseReady}
+	sandbox := gateway.Sandbox{ID: "sb-1", Name: "acme", Phase: sandboxPhaseReady, MainProcessStartedAtMs: 111}
 
 	ready, result := reconciler.ensureProviderEnvironment(context.Background(), workspace, sandbox, 1)
 	if !ready || result.RequeueAfter != 0 {
@@ -47,7 +47,7 @@ func TestEnsureProviderEnvironmentDeliversOnce(t *testing.T) {
 	if len(writer.Execs[0].Command) != 3 || writer.Execs[0].Command[0] != "/bin/sh" || writer.Execs[0].Command[1] != "-lc" {
 		t.Fatalf("command = %v", writer.Execs[0].Command)
 	}
-	if workspace.Status.ProviderEnvDeliveredFor != "sb-1|remote-rh-enmaas" {
+	if workspace.Status.ProviderEnvDeliveredFor != "sb-1|remote-rh-enmaas|process=111" {
 		t.Fatalf("deliveredFor = %q", workspace.Status.ProviderEnvDeliveredFor)
 	}
 	condition := conditionAt(workspace, joczboxv1alpha1.ConditionProviderEnv)
@@ -61,19 +61,76 @@ func TestEnsureProviderEnvironmentDeliversOnce(t *testing.T) {
 		t.Fatalf("second delivery: ready=%v execs=%d", ready, len(writer.Execs))
 	}
 
+	// A restarted runtime keeps the sandbox ID but replaces the main process,
+	// so the provider environment is gone and must be delivered again.
+	restarted := sandbox
+	restarted.MainProcessStartedAtMs = 222
+	ready, _ = reconciler.ensureProviderEnvironment(context.Background(), workspace, restarted, 1)
+	if !ready || len(writer.Execs) != 2 {
+		t.Fatalf("runtime-restart delivery: ready=%v execs=%d", ready, len(writer.Execs))
+	}
+
 	// A recreated sandbox has a new identity and needs the environment again.
-	recreated := sandbox
+	recreated := restarted
 	recreated.ID = "sb-2"
 	ready, _ = reconciler.ensureProviderEnvironment(context.Background(), workspace, recreated, 1)
-	if !ready || len(writer.Execs) != 2 {
+	if !ready || len(writer.Execs) != 3 {
 		t.Fatalf("recreated delivery: ready=%v execs=%d", ready, len(writer.Execs))
 	}
 
 	// A changed provider set also needs a fresh process environment.
 	workspace.Spec.Providers = []string{"extra"}
 	ready, _ = reconciler.ensureProviderEnvironment(context.Background(), workspace, recreated, 1)
-	if !ready || len(writer.Execs) != 3 {
+	if !ready || len(writer.Execs) != 4 {
 		t.Fatalf("provider-change delivery: ready=%v execs=%d", ready, len(writer.Execs))
+	}
+}
+
+func TestProviderEnvKeyTracksRuntimeGeneration(t *testing.T) {
+	cases := []struct {
+		name      string
+		sandbox   gateway.Sandbox
+		providers []string
+		want      string
+	}{
+		{
+			name:      "identity, sorted providers and process start",
+			sandbox:   gateway.Sandbox{ID: "sb-1", MainProcessStartedAtMs: 111},
+			providers: []string{"remote-rh-enmaas", "local-llm"},
+			want:      "sb-1|local-llm,remote-rh-enmaas|process=111",
+		},
+		{
+			name:    "sandbox name stands in for an empty ID",
+			sandbox: gateway.Sandbox{Name: "acme", MainProcessStartedAtMs: 5},
+			want:    "acme||process=5",
+		},
+		{
+			name:    "older gateway without a process start keeps the legacy key",
+			sandbox: gateway.Sandbox{ID: "sb-1"},
+			want:    "sb-1|",
+		},
+		{
+			name:    "no identity yields no key",
+			sandbox: gateway.Sandbox{MainProcessStartedAtMs: 5},
+			want:    "",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := providerEnvKey(tc.sandbox, tc.providers); got != tc.want {
+				t.Fatalf("providerEnvKey() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	first := providerEnvKey(gateway.Sandbox{ID: "sb-1", MainProcessStartedAtMs: 1}, []string{"p"})
+	second := providerEnvKey(gateway.Sandbox{ID: "sb-1", MainProcessStartedAtMs: 2}, []string{"p"})
+	if first == second {
+		t.Fatalf("a new main process must change the key: %q", first)
+	}
+	repeated := providerEnvKey(gateway.Sandbox{ID: "sb-1", MainProcessStartedAtMs: 1}, []string{"p"})
+	if first != repeated {
+		t.Fatalf("the same runtime must keep the key: %q vs %q", first, repeated)
 	}
 }
 
@@ -166,10 +223,11 @@ var _ = Describe("Provider environment delivery", func() {
 		harness := newCreateHarness()
 		const name = "provider-env"
 		harness.sandboxes[name] = gateway.Sandbox{
-			ID:     "sb-provider-env",
-			Name:   name,
-			Phase:  "Ready",
-			Labels: map[string]string{labelWorkspace: name, labelManagedBy: managedByOperator},
+			ID:                     "sb-provider-env",
+			Name:                   name,
+			Phase:                  "Ready",
+			MainProcessStartedAtMs: 1000,
+			Labels:                 map[string]string{labelWorkspace: name, labelManagedBy: managedByOperator},
 		}
 		workspace := createWorkspace(name, func(workspace *joczboxv1alpha1.Workspace) {
 			creating()(workspace)
@@ -182,6 +240,7 @@ var _ = Describe("Provider environment delivery", func() {
 		got := fetchWorkspace(workspace)
 		expectCondition(got, joczboxv1alpha1.ConditionProviderEnv, metav1.ConditionTrue, joczboxv1alpha1.ReasonProviderEnvDelivered)
 		Expect(got.Status.ProviderEnvDeliveredFor).To(HavePrefix("sb-provider-env|"))
+		Expect(got.Status.ProviderEnvDeliveredFor).To(HaveSuffix("|process=1000"))
 		serviceExecs := 0
 		for _, exec := range harness.writer.Execs {
 			if len(exec.Command) == 3 && exec.Command[0] == "/bin/sh" && exec.Command[1] == "-lc" {
@@ -197,5 +256,19 @@ var _ = Describe("Provider environment delivery", func() {
 			}
 		}
 		Expect(serviceExecs).To(Equal(1), "a steady reconcile must not restart the service again")
+
+		// A runtime restart keeps the sandbox ID but starts a new main process.
+		restarted := harness.sandboxes[name]
+		restarted.MainProcessStartedAtMs = 2000
+		harness.sandboxes[name] = restarted
+		reconcileOnce(reconciler, got)
+		serviceExecs = 0
+		for _, exec := range harness.writer.Execs {
+			if len(exec.Command) == 3 && exec.Command[0] == "/bin/sh" && exec.Command[1] == "-lc" {
+				serviceExecs++
+			}
+		}
+		Expect(serviceExecs).To(Equal(2), "a restarted runtime must receive the provider environment again")
+		Expect(fetchWorkspace(workspace).Status.ProviderEnvDeliveredFor).To(HaveSuffix("|process=2000"))
 	})
 })

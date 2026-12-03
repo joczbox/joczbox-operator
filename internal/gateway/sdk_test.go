@@ -93,8 +93,9 @@ func TestToSandboxCopiesObservedState(t *testing.T) {
 		Name:   "sandbox-1",
 		Labels: map[string]string{"app": "joczbox"},
 		Status: oserr.SandboxStatus{
-			Phase:                oserr.SandboxReady,
-			CurrentPolicyVersion: 7,
+			Phase:                  oserr.SandboxReady,
+			CurrentPolicyVersion:   7,
+			MainProcessStartedAtMs: 1712345678901,
 			Conditions: []oserr.SandboxCondition{
 				{Type: "Ready", Status: "True", Reason: "Reconciled", Message: "ok"},
 			},
@@ -103,6 +104,9 @@ func TestToSandboxCopiesObservedState(t *testing.T) {
 
 	if sandbox.Name != "sandbox-1" || sandbox.Phase != "Ready" || sandbox.PolicyVersion != 7 {
 		t.Fatalf("unexpected sandbox mapping: %+v", sandbox)
+	}
+	if sandbox.MainProcessStartedAtMs != 1712345678901 {
+		t.Fatalf("main process start not copied: %+v", sandbox)
 	}
 	if len(sandbox.Conditions) != 1 || sandbox.Conditions[0].Type != "Ready" {
 		t.Fatalf("conditions not copied: %+v", sandbox.Conditions)

@@ -295,11 +295,14 @@ handle; the real key never enters the sandbox.
 The delivery is recorded as `status.providerEnvDeliveredFor` and the
 `ProviderEnv` condition. Local and task workspaces report
 `ProviderEnvNotRequired`; a failure reports `ProviderEnvDeliveryFailed` and
-retries. The operator restarts the service only once per sandbox ID/provider
-set, and removes the stale pairing Secret so a fresh link is minted. The image
-contract is the existing `opencode service set port` / `service stop` /
-`serve --service` sequence; changing it requires a paired operator/image
-release.
+retries. The delivery key is the sandbox ID, the sorted provider set and the
+gateway-reported main process start time. The last component is the runtime
+generation: a container restart, stop/start or pod recreation replaces the
+process that held the handle while the sandbox ID stays the same, so the
+operator re-delivers for the new process. The operator also removes the stale
+pairing Secret so a fresh link is minted. The image contract is the existing
+`opencode service set port` / `service stop` / `serve --service` sequence;
+changing it requires a paired operator/image release.
 
 The zellij **page** is routable; its terminal is a WebSocket that the OpenShell
 gateway's service path does not carry. Use the loopback forward:
