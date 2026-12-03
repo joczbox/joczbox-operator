@@ -141,8 +141,13 @@ func (r *WorkspaceReconciler) ensureProviderEnvironment(ctx context.Context, wor
 }
 
 // providerEnvKey identifies the sandbox/provider combination that received the
-// provider environment. A recreated sandbox has a new ID; a changed provider
-// set needs a fresh process environment.
+// provider environment. A recreated sandbox has a new ID and a changed provider
+// set needs a fresh process environment. The main process start time is the
+// runtime generation: the environment lives in the app service process, so a
+// container restart, a stop/start, or a pod recreation replaces it while the
+// sandbox ID stays the same. Without that component a restarted sandbox would
+// report "already delivered" and the service would come back without the
+// credential placeholder and egress path.
 func providerEnvKey(sandbox gateway.Sandbox, providers []string) string {
 	id := strings.TrimSpace(sandbox.ID)
 	if id == "" {
@@ -153,5 +158,11 @@ func providerEnvKey(sandbox gateway.Sandbox, providers []string) string {
 	}
 	sorted := append([]string(nil), providers...)
 	sort.Strings(sorted)
-	return id + "|" + strings.Join(sorted, ",")
+	key := id + "|" + strings.Join(sorted, ",")
+	// Older gateways do not report the main process start; fall back to the
+	// identity/provider key rather than re-delivering on every reconcile.
+	if sandbox.MainProcessStartedAtMs > 0 {
+		key += fmt.Sprintf("|process=%d", sandbox.MainProcessStartedAtMs)
+	}
+	return key
 }

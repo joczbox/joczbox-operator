@@ -278,12 +278,13 @@ func toSandbox(sb *osdk.Sandbox) Sandbox {
 		})
 	}
 	return Sandbox{
-		ID:            sb.ID,
-		Name:          sb.Name,
-		Phase:         string(sb.Status.Phase),
-		Conditions:    conds,
-		PolicyVersion: sb.Status.CurrentPolicyVersion,
-		Labels:        sb.Labels,
+		ID:                     sb.ID,
+		Name:                   sb.Name,
+		Phase:                  string(sb.Status.Phase),
+		Conditions:             conds,
+		PolicyVersion:          sb.Status.CurrentPolicyVersion,
+		Labels:                 sb.Labels,
+		MainProcessStartedAtMs: sb.Status.MainProcessStartedAtMs,
 	}
 }
 
