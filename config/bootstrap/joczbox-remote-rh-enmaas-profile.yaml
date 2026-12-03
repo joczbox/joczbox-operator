@@ -31,11 +31,29 @@ endpoints:
     enforcement: enforce
   # Embeddings (dewey) stay on the installation's lab host in every class, so a
   # remote sandbox reaches that host on the embedding port and no other.
+  #
+  # Ollama embeddings are `POST /api/embed` (and the legacy
+  # `POST /api/embeddings`). A `read-only` endpoint admits GET only, so the
+  # embedding methods get their own path-scoped write rule. Chat and generation
+  # (`POST /api/chat`, `/api/generate`) stay outside a remote sandbox: the
+  # class boundary is about lab *inference*, not knowledge indexing.
   - host: lab.example.com
     port: 11434
     protocol: rest
     access: read-only
     enforcement: enforce
+  - host: lab.example.com
+    port: 11434
+    protocol: rest
+    access: read-write
+    enforcement: enforce
+    path: /api/embed
+  - host: lab.example.com
+    port: 11434
+    protocol: rest
+    access: read-write
+    enforcement: enforce
+    path: /api/embeddings
 binaries:
   - "**/opencode"
   - "**/node"

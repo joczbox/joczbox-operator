@@ -131,7 +131,7 @@ import yaml
 # Compare only what changes behaviour. The CLI's export omits flags it treats as
 # defaults (secret) and materialises others (query_param: ""), so a field-by-field
 # comparison reports a difference that does not exist.
-ENDPOINT_FIELDS = ("host", "port", "protocol", "access", "enforcement")
+ENDPOINT_FIELDS = ("host", "port", "protocol", "access", "enforcement", "path")
 CREDENTIAL_FIELDS = ("name", "required", "auth_style", "header_name")
 
 
