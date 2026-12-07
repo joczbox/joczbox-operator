@@ -1,0 +1,53 @@
+<!--
+  [P] marks tasks eligible for parallel execution.
+  Add [P] when a task: (a) touches different files from
+  other [P] tasks in the group, (b) has no dependency
+  on prior tasks in the group, (c) can safely execute
+  without ordering constraints.
+  Do NOT add [P] when tasks modify the same file —
+  parallel workers will cause merge conflicts.
+  Tasks without [P] run sequentially first, then [P]
+  tasks run in parallel.
+-->
+
+## 1. Platform prep
+
+- [ ] 1.1 Set the gateway Helm value `server.workspaceDefaultStorageSize=8Gi` and verify the rendered gateway TOML; record that the devcontainer uses `/tmp` for caches and that a `spec.storage` CRD field is deferred.
+- [ ] 1.2 Build the jumpstarter devcontainer image locally with Podman (`--platform linux/amd64`, `PREWARM=0`) and push it to the internal registry for `joczbox/jumpstarter-devcontainer:latest`.
+- [ ] 1.3 Verify the gateway can pull the internal image (the existing `openshell-gateway-sandbox` puller grant in `joczbox`).
+- [ ] 1.4 Write `hack/devcontainer-up.sh` that builds/pushes the image and creates the sandbox with `openshell sandbox create --name jumpstarter-dev --from <internal-image> --cpu 4 --memory 8Gi --policy .devcontainer/openshell/sandbox-policy.yaml --detach --restart-policy always -- sleep infinity`.
+- [ ] 1.5 Create the `jumpstarter-dev` sandbox from the script; verify `Ready`, `ssh`/exec, and that `make -C controller build` (longer than 15 s) works over SSH.
+
+## 2. Relay
+
+- [ ] 2.1 Add `cmd/relay` using the SDK `SSH().Tunnel`: read gateway endpoint/issuer/client id/secret, workspace scope, target sandbox, and listen address from env; copy bytes per connection; revoke on close.
+- [ ] 2.2 Add unit tests for relay config parsing and assert the token/secret never appears in logs or errors.
+- [ ] 2.3 Build the operator image with both the manager and relay binaries, push locally, and record the digest.
+- [ ] 2.4 [P] Add the relay Deployment and Service under `config/relay/`, referencing `joczbox-operator-oidc` env and the fixed target; deploy to `joczbox`.
+- [ ] 2.5 Verify the relay forwards `ssh-keyscan`/`ssh` to the devcontainer and that a closed connection revokes the session.
+
+## 3. Agent link
+
+- [ ] 3.1 Add `Spec.Devcontainer.Name` (the target sandbox name) to the CRD types; run `make generate manifests`.
+- [ ] 3.2 Add `--devcontainer-relay-endpoint` and `--devcontainer-relay-target` flags; link only when `spec.devcontainer.name` equals the configured target.
+- [ ] 3.3 Add unit tests for link decisions (absent target, missing sandbox, target not Ready, relay unset, target mismatch, cross-scope) and for SSH config/known_hosts rendering.
+- [ ] 3.4 Implement the link reconcile: resolve the target sandbox by name in the scope, gate on both Ready, obtain the host key with `ssh-keyscan` through the relay, cross-check the SDK fingerprint, and write `/sandbox/.ssh/config` and `known_hosts` via `Exec`/`Upload`.
+- [ ] 3.5 Add the relay endpoint and `/usr/bin/ssh` to the base `joczbox-sandbox-policy` (or a dedicated profile) and verify DNS resolves the relay host from the agent.
+- [ ] 3.6 Implement re-link when the target sandbox identity changes, cleanup when `spec.devcontainer.name` is cleared, and session revocation on delete.
+- [ ] 3.7 Add the `Linked` condition and `status.link` (target sandbox, relay endpoint, host-key fingerprint).
+
+## 4. Validation
+
+- [ ] 4.1 Create an agent workspace with `spec.devcontainer.name: jumpstarter-dev` and verify `Linked=True` after both sandboxes are Ready.
+- [ ] 4.2 [P] Run `ssh devcontainer` interactively, a build longer than 15 s, `scp` to `/sandbox`, and `sftp`.
+- [ ] 4.3 [P] Grep the agent filesystem, status, events, and logs for the relay token/client secret; assert none are present.
+- [ ] 4.4 Recreate the target sandbox and verify re-link with the new host key; clear `spec.devcontainer.name` and verify cleanup; delete the agent and verify cleanup/revocation.
+- [ ] 4.5 Verify the gateway workspace default is 8 Gi and the devcontainer caches under `/tmp`; record the deferred CRD field.
+- [ ] 4.6 Verify Dewey embeddings remain available in both the agent and the devcontainer (local agent, remote/path-scoped devcontainer).
+
+## 5. Docs and closeout
+
+- [ ] 5.1 Update the operator README/AGENTS with the link, the CLI-created devcontainer, and the fixed-relay limitation.
+- [ ] 5.2 Update the jumpstarter `.devcontainer/openshell/README.md` with the local build/push, the `--detach -- sleep infinity` create, and the 8 Gi/`tmp` cache guidance.
+- [ ] 5.3 Record the 15 s `exec` limit, the Vault `pipefail` bug, the deferred per-sandbox storage field, and the relay hardening follow-ups.
+- [ ] 5.4 Run `make test`, `make lint`, and `openspec validate two-sandbox-ssh-link`; commit the increment on `opsx/two-sandbox-ssh-link`.
