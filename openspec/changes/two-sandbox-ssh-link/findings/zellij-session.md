@@ -48,7 +48,7 @@ selects a pane; the focused pane is the default.
 - `/sandbox/zellij-rename.log` and `/sandbox/zellij-tabs.log` do not exist.
 - Devcontainer `/sandbox/jumpstarter`: `devcontainer-openshell`, clean.
 
-## Test run results (2026-12-07)
+## Test run results (2026-12-07, first run — superseded below)
 
 - **Controller suite:** passed (`/tmp/ctest.rc` = 0); all packages `ok`.
 - **Rust `jumpstarter-exec` integration:** 22 passed, 2 failed:
@@ -215,6 +215,183 @@ the Rust `jumpstarter-exec` suite. Controller passed; Rust lost only the two
   transcript.
 - **jumpstarter portable large-output generator:** filed as
   [jumpstarter-dev/jumpstarter#1503](https://github.com/jumpstarter-dev/jumpstarter/issues/1503).
+
+## Redeploy and re-run (2026-12-07, image `warm-1504`)
+
+Both images were rebuilt and redeployed; this run supersedes the state above.
+
+| Item | State |
+| --- | --- |
+| Agent image | `joczbox-image` rebuilt; digest unchanged (`sha256:3bd3788a…`) because the agent sources were already at the path-convention commit. |
+| Agent workspace | `agent-dev` recreated: Ready, `Linked=True`, `Exposed=True`, inference `remote` (`remote-rh-enmaas`), `ProviderEnv=Delivered`. |
+| Devcontainer image | `jumpstarter-openshell:warm-1504` (`cb87cba8…`), pushed as `joczbox/jumpstarter-devcontainer:warm-1504`, built with `PREWARM=1` (Go modules 739 MB, uv 866 MB, Cargo 68 MB in the image). |
+| Devcontainer sandbox | `jumpstarter-dev` recreated 2 CPU / 8 Gi with policy v4; `jumpstarter-warm` seeded `/tmp/jumpstarter` (bin 374M, cargo 65M, go 710M, uv 854M). |
+| Source | `/sandbox/src/github.com/jumpstarter-dev/jumpstarter`, branch `devcontainer-openshell`, head `e4cbac9a` (includes the wildcard gRPC binds and the `/dev/urandom` large-output workaround). |
+| Link | Agent re-linked to the new devcontainer; host key `SHA256:hVh51Ha9MvPxTLVOrWa0DWwJgICkbPNE5RLVw/pwPGQ`. |
+
+### Two-sandbox session verification
+
+`/sandbox/session-init.log` now records:
+
+```
+18:36:54 two-sandbox mode: linked devcontainer=jumpstarter-dev; no agent org root, wrote zellij session name=jumpstarter-dev
+```
+
+The full web-client path was verified by creating an **attached** pty session
+(the same shape the web client produces) with
+`script -q -e -c 'stty rows 40 cols 120; exec zellij attach --create …'`:
+
+- the web-generated name is renamed to `jumpstarter-dev`;
+- tabs are `organization` and `jumpstarter`;
+- the `jumpstarter` pane runs
+  `ssh -t devcontainer 'repo=$(find /sandbox/src …); cd …; exec bash -l'`;
+- its screen shows
+  `1001080000@jumpstarter-dev:~/src/github.com/jumpstarter-dev/jumpstarter$`.
+
+Verification caveat: a `zellij attach --create-background` session has **no
+client**, so its panes are `pane_rows=0`, `pane_columns=0`,
+`is_suppressed=true`; `zellij action new-tab` reports a tab id but no tab
+materialises. Use an attached pty (or the real web client) when testing layout
+actions.
+
+### Test results in this run
+
+- **Controller `go test`:** `rc=0`; every package `ok`.
+- **Builds:** `make build` in `controller/` and the repository root both
+  complete with the `POSIX_SPAWN_RESETIDS` shim below. The root build runs the
+  `python`, `protocol`, `controller` and `rust` stages: 73 wheels in
+  `python/dist`, `controller/bin/manager`, and the Rust workspace binaries
+  (`rust/target/debug/jumpstarter-exec`).
+- **Rust `jumpstarter-exec` integration:** 24/24 pass with the committed
+  `/dev/urandom` generator.
+- **Python per-package pytest:** run serially in the devcontainer; 55 of 73
+  packages clean, the rest classified below (this supersedes the parallel run
+  above). The core package reports 48 failures under `--cov` and 39 under
+  `--no-cov`; 9 of the difference is coverage instrumentation, not product
+  behaviour.
+
+### N1 — `make` fails with `Operation not permitted` (net-new, root-caused)
+
+Every `make` recipe fails while direct `go test`/`cargo test` work:
+
+```
+make: /bin/sh: Operation not permitted
+make: /usr/bin/env: Operation not permitted
+make: *** [Makefile:317: /tmp/jumpstarter/bin/controller-gen] Error 127
+```
+
+Root cause, isolated with probes in the devcontainer:
+
+- the sandbox denies **even no-op** `setuid(getuid())` and `setgid(getgid())`
+  with `EPERM` (uid/gid unchanged); `setsid()` is also `EPERM`;
+- GNU make (Fedora 4.3) launches recipe programs with `posix_spawn`, and the
+  spawn attributes it sets are `0x49` = `POSIX_SPAWN_RESETIDS` (0x01) |
+  `POSIX_SPAWN_SETSIGMASK` (0x08) | `POSIX_SPAWN_USEVFORK` (0x40);
+- glibc's spawn child performs the id reset before `exec`, gets `EPERM`, and
+  `posix_spawn` returns it; make reports the program name and error 127;
+- `posix_spawn` without `RESETIDS`, and plain `fork`/`vfork` + `exec`, work.
+
+Workaround (installed in the running devcontainer; ephemeral):
+
+- `/sandbox/.local/libexec/openshell-noresetids.so` — an `LD_PRELOAD` shim that
+  clears `POSIX_SPAWN_RESETIDS` before calling the real `posix_spawn`/
+  `posix_spawnp`;
+- `/sandbox/bin/make` — a wrapper that preloads the shim and execs
+  `/usr/bin/make`; `~/.bashrc` and `~/.profile` prepend `/sandbox/bin` to
+  `PATH`.
+
+With it, `make build` (controller and repository root) and recipe execution
+complete. The durable fix belongs in the devcontainer image (or in the sandbox
+runtime, by allowing a no-op id reset); see task 6.7.
+
+### N2 — gateway stream resets during create/exec (transient)
+
+`openshell sandbox create` and two long `sandbox exec` verification scripts
+ended with:
+
+```
+code: 'Internal error', message: "h2 protocol error: error reading a body from connection"
+… Reset(StreamId(n), INTERNAL_ERROR, Remote)
+```
+
+The create retry and later execs succeeded. The scripts that hit it lost their
+remaining output, so it is recorded as a transient gateway/supervisor stream
+reset to triage, not a reproducible failure (task 6.8).
+
+### Python sweep classification
+
+73 per-package suites ran serially (`uv run --frozen pytest packages/<pkg>`,
+900 s per package). 55 passed cleanly; 18 reported failures, errors or a
+timeout:
+
+| Package | rc | Result | Cause / class |
+| --- | --- | --- | --- |
+| `jumpstarter` | 3 | 48 failed / 1373 passed (with cov); 39 failed / 1382 passed (`--no-cov`) | 16 bind failures on the product/test default `127.0.0.1` (mapped-bind gap), 3 `killpg` EPERM, remainder gRPC timing/leak assertions |
+| `jumpstarter-cli-admin` | 1 | 10 failed / 75 passed | `create_test` fetches controller versions from `quay.io` unmocked; egress denied |
+| `jumpstarter-driver-adb` | 3 | 1 failed / 160 passed | `os.killpg(process.pid, SIGTERM)` → EPERM |
+| `jumpstarter-driver-androidemulator` | 1 | 1 failed / 28 passed | 5 s budget for `python -c pass` expired under load; passes in isolation |
+| `jumpstarter-driver-appium` | 3 | 6 failed / 49 passed | `os.killpg` → EPERM in `stop_server()` |
+| `jumpstarter-driver-dut-network` | 2 | collection error | `has_passwordless_sudo()` runs `sudo` without catching `FileNotFoundError` |
+| `jumpstarter-driver-flashers` | 124 | timeout at 900 s | `oras` retries `quay.io` with exponential backoff; egress denied |
+| `jumpstarter-driver-iosdevice` | 3 | 5 failed / 474 passed | iOS/Appium host-only; coverage combine internal error |
+| `jumpstarter-driver-iossimulator` | 3 | 1 failed / 87 passed | iOS simulator host-only; coverage combine internal error |
+| `jumpstarter-driver-mitmproxy` | 1 | 23 errors / 126 passed | demo tests require `JUMPSTARTER_HOST` (host-only lease) |
+| `jumpstarter-driver-qemu` | 1 | 4 failed / 94 passed | `github.com` egress (OVMF download), QEMU/KVM host-only |
+| `jumpstarter-driver-shell` | 1 | 4 failed / 26 passed | `killpg` EPERM (process-group streaming tests) |
+| `jumpstarter-driver-snmp` | 1 | 10 failed / 9 passed | UDP `sendto` → `EDESTADDRREQ` (below) |
+| `jumpstarter-driver-tftp` | 1 | 32 failed / 28 passed | UDP `sendto`/`sendmsg` → `EDESTADDRREQ` (below) |
+| `jumpstarter-driver-uboot` | 1 | 2 errors / 13 passed | `kojipkgs.fedoraproject.org` egress denied |
+| `jumpstarter-driver-zephyr` | 1 | 4 failed / 63 passed | `killpg` EPERM |
+| `jumpstarter-kubernetes` | 1 | 2 failed / 326 passed | subprocess stderr polluted by the coverage warning; **passes with `--no-cov`** |
+| `jumpstarter-mcp` | 1 | 1 failed / 51 passed | same coverage warning; **passes with `--no-cov`** |
+
+Additionally, `--cov` runs of `adb`, `iosdevice`, `iossimulator` and the core
+package end with `coverage.exceptions.DataError: Can't combine statement
+coverage data with branch data` because nested pytest children (spawned by the
+tests) write parallel coverage data with different settings. The failures are
+still reported; the coverage report itself is lost.
+
+### N3 — UDP `sendto`/`sendmsg` with a destination is broken (net-new)
+
+A minimal probe in the devcontainer:
+
+```python
+s = socket.socket(AF_INET, SOCK_DGRAM); s.bind(("0.0.0.0", 0))
+s.sendto(b"x", ("127.0.0.1", port))        # OSError [Errno 89] Destination address required
+s.sendmsg([b"x"], [], 0, ("127.0.0.1", port))  # same
+s.connect(("127.0.0.1", port)); s.send(b"x")   # works
+```
+
+The same happens for `127.0.0.2` and IPv6 `::1`; receiving with `recvfrom` works,
+but replying with `sendto` fails with `EACCES`. The sandbox's egress/socket
+interception appears to drop the destination sockaddr for `sendto`/`sendmsg`
+(equivalent to `send()` on an unconnected socket). This breaks every
+unconnected UDP path — the `tftp` server/client and `snmp` tests (42 failures
+together) — while DNS and other `connect()`-based UDP keep working. Runtime fix
+needed; task 6.9.
+
+### N4 — Coverage warning/parallel data (test-infra)
+
+`pytest-cov.pth` instruments every Python child, and
+`python/pyproject.toml` carries an unrecognised `[tool.coverage.run] skip_empty`
+option. Every child prints a `CoverageWarning` to stderr, which breaks tests
+that assert on child stderr (`kubernetes`, `mcp`), and nested pytest children
+write parallel data with a different branch setting, which makes
+`coverage combine` fail (`adb`, `iosdevice`, `iossimulator`, core). Neither is a
+sandbox defect; fix the coverage config and the subprocess instrumentation
+(tasks 6.10).
+
+### Test-robustness notes (not sandbox failures)
+
+- `jumpstarter-cli-admin` `create_test` should mock the controller-version
+  fetch; a sandbox without egress should not turn a unit test into a network
+  test.
+- `has_passwordless_sudo()` should catch `FileNotFoundError` and return False
+  instead of failing collection when `sudo` is absent.
+- `test_power_off_reaps_real_process_and_joins_log_threads` needs a larger or
+  load-aware timeout for the child interpreter.
+- The `mitmproxy` demo tests should skip (not error) when
+  `JUMPSTARTER_HOST` is unset.
 
 ## Root cause
 
