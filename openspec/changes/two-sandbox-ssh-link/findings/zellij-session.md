@@ -142,20 +142,45 @@ The agent ran the per-package Python pytest suites, the controller suite, and
 the Rust `jumpstarter-exec` suite. Controller passed; Rust lost only the two
 `large_output` tests. The Python run exposed additional sandbox gaps:
 
-- **PTY exhaustion:** `pty.openpty()` → `OSError: out of pty devices`; the
-  serial/console and streaming tests fail. The devcontainer policy's
-  `read_write` list omits `/dev/pts`, `/dev/ptmx`, `/dev/tty`, `/dev/shm`.
+- **PTY/devpts — policy v4 did not fix it:** policy v4 adds `/dev/pts`,
+  `/dev/ptmx`, `/dev/tty`, `/dev/shm` to `read_write`, but `pty.openpty()`
+  still fails with `OSError: out of pty devices`. In the workload,
+  `/dev/ptmx -> pts/ptmx`, `/dev/pts` is empty, and
+  `/proc/sys/kernel/pty/nr=13` / `max=4096`. The workload has no usable devpts
+  mount; the runtime provides ptys only to its own Zellij/SSH path. This needs
+  a runtime fix, not another policy entry; skip the pty tests for now.
 - **Process-group signals:** `os.killpg(os.getpgrp(), 0)` → `EPERM`; the shell,
-  zephyr and several timeout/streaming tests fail.
+  zephyr and several timeout/streaming tests fail. This is a runtime/seccomp
+  or PID-namespace gap.
 - **`sudo` absent:** the `dut` tests fail with
   `FileNotFoundError: 'sudo'`. The sandbox has no capabilities by design.
 - **Egress gaps:** `jumpstarter-driver-flashers` tries `quay.io` (OCI bundles)
   and `jumpstarter-driver-uboot` tries `kojipkgs.fedoraproject.org` (RPM);
-  both are blocked by the policy.
+  both are blocked by the policy. Add the hosts or filter those tests.
 - **IPv4-mapped IPv6 bind:** `::ffff:127.0.0.1` → `EACCES`; plain IPv4/IPv6
-  binds work.
-- **Local UDP:** `tftp`/`snmp` tests fail to bind/start their local servers;
-  the sandbox network policy appears to restrict more than egress.
+  binds, `listen`, and `SO_REUSEPORT` all work.
+- **gRPC server bind (`::ffff:127.0.0.1`):** several core and driver tests
+  report `Failed to bind to address 127.0.0.1:0`. With `GRPC_VERBOSITY=debug`
+  the C core says:
+  `Error in bind for address '[::ffff:127.0.0.1]:0': Permission denied`.
+  The Python test servers call `add_insecure_port("127.0.0.1:0")`; gRPC maps
+  that to the IPv4-mapped IPv6 address and the sandbox denies the bind.
+  `0.0.0.0:0`, `[::1]:0`, and `[::]:0` all bind successfully.
+  `GRPC_IPV6_INIT=0` did not change it.
+  Bind sites: `python/packages/jumpstarter/conftest.py:246`,
+  `client/lease_test.py:678,1094`, `client/status_monitor_test.py:700`,
+  `streams/common_test.py:57`, `grpc_environment_test.py:38`,
+  `grpc_operations_test.py:23,60,115`, and
+  `jumpstarter-cli/jumpstarter_cli/shell_test.py:1024`.
+  Fix either by binding `0.0.0.0:0`/`[::]:0` in the test fixtures, or by
+  allowing the mapped loopback bind in the sandbox.
+- **Local UDP:** a plain UDP bind works (`udp-ok`); the `tftp`/`snmp` failures
+  are likely the gRPC server bind above, not UDP itself.
+- **Leaked servers:** three `jumpstarter-exe` processes remained after the
+  suite; the leak tests intentionally leave servers. Use a fresh sandbox per
+  run or clean them up.
+- **Test concurrency:** the agent ran per-package pytest with `xargs -P 2`;
+  that amplifies pty/port pressure. Run serially for a cleaner signal.
 - **Expected host-only tests:** iOS/Appium/simulator, QEMU/KVM, USB, and
   `sudo`-dependent tests can never run in this sandbox; they should be
   filtered from the suite rather than counted as failures.

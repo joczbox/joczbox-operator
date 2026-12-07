@@ -57,10 +57,10 @@
 
 ## 6. Sandbox test-environment gaps (findings/zellij-session.md)
 
-- [ ] 6.1 Add `/dev/pts`, `/dev/ptmx`, `/dev/tty`, and `/dev/shm` to the devcontainer policy `read_write`; verify `pty.openpty()` succeeds and rerun the serial/console/streaming tests.
+- [x] 6.1 Add `/dev/pts`, `/dev/ptmx`, `/dev/tty`, and `/dev/shm` to the devcontainer policy `read_write` (policy v4). Result: `pty.openpty()` still fails; `/dev/pts` is empty, so this needs a runtime devpts fix. Skip pty tests or run them on the host until then.
 - [ ] 6.2 Decide on egress for `quay.io` and `kojipkgs.fedoraproject.org` (flashers/uboot), or filter those tests in the sandbox.
-- [ ] 6.3 Run the supported subset (controller, Rust, portable Python packages), filter host-only tests (iOS/Appium/QEMU/USB/sudo), and run serially to avoid pty/port pressure.
-- [ ] 6.4 Investigate the `killpg` `EPERM` and local UDP (`tftp`/`snmp`) bind failures; report upstream if the sandbox blocks them.
+- [ ] 6.3 Run the supported subset (controller, Rust, portable Python packages), filter host-only tests (iOS/Appium/QEMU/USB/sudo), use a fresh sandbox, and run serially to avoid pty/port pressure.
+- [ ] 6.4 Change the jumpstarter test gRPC servers to bind `0.0.0.0:0`/`[::]:0` (the sandbox denies the `::ffff:127.0.0.1` mapped bind) and investigate the `killpg` `EPERM`; report the mapped-bind restriction upstream.
 - [ ] 6.5 Make `k8s-jumpstarter-shell` tolerate a relay restart (reconnect), and avoid rolling the relay during an active session.
 - [ ] 6.6 Warm the devcontainer (`PREWARM=1`/`jumpstarter-warm`) and export the cache dirs (`UV_CACHE_DIR`, `GOCACHE`, `CARGO_HOME`) for the next run.
 
