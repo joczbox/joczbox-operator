@@ -99,6 +99,17 @@ func ValidateSpec(ws *joczboxv1alpha1.Workspace) error {
 			"spec.sandbox.name %q is not a DNS label", pinned)
 	}
 
+	if target := strings.TrimSpace(ws.Spec.Devcontainer.Name); target != "" {
+		if len(target) > maxSandboxName || !dnsLabelRE.MatchString(target) {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.devcontainer.name %q is not a DNS label of at most %d characters", target, maxSandboxName)
+		}
+		if target == ResolveSandboxName(ws) {
+			return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
+				"spec.devcontainer.name %q names this workspace's own sandbox", target)
+		}
+	}
+
 	if port := ws.Spec.Exposure.Port; port != 0 && (port < 1 || port > 65535) {
 		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,
 			"spec.exposure.port %d is not a TCP port", port)

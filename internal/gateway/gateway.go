@@ -69,6 +69,10 @@ type Sandbox struct {
 	// delivery key's runtime component. Zero when the gateway does not report
 	// it, which keeps the key stable for older gateways.
 	MainProcessStartedAtMs int64
+	// HostKeyFingerprint is the sandbox's stable SSH host identity in OpenSSH
+	// SHA256:<base64> form. It is empty only for legacy runtimes. It is public
+	// data (a fingerprint, not a key) and is safe to report in status.
+	HostKeyFingerprint string
 }
 
 // Service is one exposed service endpoint.

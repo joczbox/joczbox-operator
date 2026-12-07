@@ -156,6 +156,13 @@ live-build: ## Build the operator in-cluster and print the image digest.
 live-deploy: ## Build the operator in-cluster and deploy the resulting digest.
 	./hack/live-build.sh --deploy
 
+.PHONY: local-build local-deploy
+local-build: ## Build the operator locally and push it to the internal registry.
+	./hack/local-build.sh
+
+local-deploy: ## Build locally, push, and deploy the manager (preferred over live-deploy).
+	./hack/local-build.sh --deploy
+
 .PHONY: deploy-write-mode
 deploy-write-mode: manifests kustomize ## Deploy with the gateway write path enabled (config/overlays/write-mode).
 	"$(KUSTOMIZE)" build config/overlays/write-mode | "$(KUBECTL)" apply -f -

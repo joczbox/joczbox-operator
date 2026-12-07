@@ -251,6 +251,8 @@ func main() {
 		reconciler.PublishPolicyProfile = writes.PublishPolicyProfile
 	}
 	reconciler.PublishSandboxImage = writes.PublishSandboxImage
+	reconciler.DevcontainerRelayEndpoint = writes.DevcontainerRelayEndpoint
+	reconciler.DevcontainerRelayTarget = writes.DevcontainerRelayTarget
 	reconciler.APIReader = mgr.GetAPIReader()
 	reconciler.Routes = controller.NewClientRouteApplier(mgr.GetClient())
 	reconciler.RouteStatus = controller.NewClientRouteStatusReader(mgr.GetAPIReader())
@@ -410,6 +412,10 @@ type writeFlags struct {
 	PublishPolicyProfile string
 	// PublishSandboxImage overrides the publish sandbox image.
 	PublishSandboxImage string
+	// DevcontainerRelayEndpoint is the pre-deployed SSH relay (host:port).
+	DevcontainerRelayEndpoint string
+	// DevcontainerRelayTarget is the only devcontainer sandbox the relay serves.
+	DevcontainerRelayTarget string
 }
 
 func bindWriteFlags(fs *flag.FlagSet, writes *writeFlags) {
@@ -439,6 +445,12 @@ func bindWriteFlags(fs *flag.FlagSet, writes *writeFlags) {
 		"ConfigMap holding the publish-sandbox policy (no L4 Forgejo rule; the provider supplies L7).")
 	fs.StringVar(&writes.PublishSandboxImage, "publish-sandbox-image", os.Getenv("JOCZBOX_PUBLISH_IMAGE"),
 		"Image for the publish sandbox; empty uses --job-image.")
+	fs.StringVar(&writes.DevcontainerRelayEndpoint, "devcontainer-relay-endpoint",
+		os.Getenv("JOCZBOX_DEVCONTAINER_RELAY_ENDPOINT"),
+		"Pre-deployed SSH relay for the devcontainer link (host:port). Empty disables the link.")
+	fs.StringVar(&writes.DevcontainerRelayTarget, "devcontainer-relay-target",
+		os.Getenv("JOCZBOX_DEVCONTAINER_RELAY_TARGET"),
+		"The only devcontainer sandbox the relay serves. A workspace may link only to this target.")
 	writes.Providers = newStringList(os.Getenv("JOCZBOX_PROVIDERS"))
 	fs.Var(&writes.Providers, "provider",
 		"Gateway credential provider attached to every sandbox, in addition to spec.providers (repeatable; JOCZBOX_PROVIDERS is comma-separated). An inference provider named here is ignored: spec.inference selects it.")

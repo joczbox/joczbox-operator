@@ -110,16 +110,21 @@ The image does not need a `k8s-entrypoint.sh` shim for this increment. If the
 devcontainer is later moved under a `Workspace`, add the shim or a
 `spec.image.command` field at that time.
 
-### D7 — Local image build and push
+### D7 — Local image build and push (default)
 
-Build the devcontainer image on the workstation with Podman and push it to the
-internal registry route
-(`default-route-openshift-image-registry.apps.okd.kieley.io/joczbox/jumpstarter-devcontainer`).
-This is faster than an in-cluster build on the single-node cluster.
+Build images on the workstation with Podman and push them to the internal
+registry route, for **both** the devcontainer and the operator image. The
+cluster is shared and in-cluster builds are much slower, so local is the
+default:
+
+- `hack/devcontainer-up.sh` builds/pushes the jumpstarter image and creates the
+  sandbox.
+- `hack/local-build.sh` builds/pushes the operator image (manager + relay);
+  `make local-deploy` also rolls the deployments. `hack/live-build.sh` remains
+  only as an exception for environments without local Podman.
 
 Limit: the build needs local Podman and the route's TLS is skipped for the
-push. Follow-up: a reproducible in-cluster BuildConfig if the image must be
-rebuilt by CI.
+push. Follow-up: a reproducible CI build if required.
 
 ### D8 — Gateway-wide 8 Gi; temporary space for caches
 
@@ -145,20 +150,31 @@ or detached execution.
 
 ### D10 — Host-key pinning via the relay
 
-The operator writes `known_hosts` with the target's host public key. It obtains
-the key with `ssh-keyscan` from the agent through the relay (the agent has
-`ssh-keyscan`), and cross-checks the result against the SDK's
-`HostKeyFingerprint` when available. `StrictHostKeyChecking yes` is set.
+The operator writes `known_hosts` with the target's host public key. It opens a
+short `ssh` session through the relay with `StrictHostKeyChecking=accept-new`
+into a temporary known_hosts file, reads the key back, and verifies it against
+the SDK's `HostKeyFingerprint` before pinning it. `StrictHostKeyChecking yes` is
+used for the real link.
 
-Limit: `ssh-keyscan` runs through the relay before the link is reported Ready;
+Why not `ssh-keyscan`: the sandbox runtime refuses `ssh-keyscan` (exits 1 with
+no output) even when it is in the policy binary list, while `/usr/bin/ssh` is
+allowed and works. The accept-new session is immediately verified against the
+gateway fingerprint, so the pin is not weakened.
+
+Limit: the first-use key is trusted only long enough to check the fingerprint;
 a mismatch fails closed. Follow-up: the gateway may publish the public key
 directly in a future SDK.
 
 ### D11 — Operator writes the SSH config through the gateway
 
-After the agent sandbox is Ready, the operator writes `/sandbox/.ssh/config` and
-`/sandbox/.ssh/known_hosts` with the gateway writer's `Exec`/`Upload`. No new
-Kubernetes RBAC and no volume mounts (the sandbox create API has none).
+After the agent sandbox is Ready, the operator writes the SSH config and
+`known_hosts` with the gateway writer's `Exec`. OpenSSH expands `~` from the
+**passwd entry**, not `$HOME`, and the OpenShift arbitrary UID has
+`/sandbox/home` while `$HOME=/sandbox`. The operator therefore writes the
+config to both `/sandbox/.ssh/config` and the passwd home's `.ssh/config`; the
+known_hosts path in the config is absolute (`/sandbox/.ssh/known_hosts`).
+
+No new Kubernetes RBAC and no volume mounts (the sandbox create API has none).
 
 Limit: the config is written after readiness, so a very early `ssh` fails until
 `Linked=True`. The condition is the readiness signal.
@@ -186,8 +202,9 @@ target query parameter with authentication.
   or Workspace create path with command/resources.
 - **Gateway-wide storage**: all sandboxes get 8 Gi. Accepted; the single-node
   cluster can absorb it, and `/tmp` carries the devcontainer caches.
-- **`ssh-keyscan` trust**: the first scan is trust-on-first-use; the SDK
-  fingerprint cross-check narrows it.
+- **First-use host key**: the accept-new session trusts the key long enough to
+  verify the SDK fingerprint; a mismatch fails closed. The runtime refuses
+  `ssh-keyscan`, so the `ssh` session is the discovery mechanism.
 - **15 s exec limit**: the link is SSH, but the operator's seed/publish paths
   still use `exec` for short commands; any long task must use SSH/detached
   execution. This is a platform bug to report.

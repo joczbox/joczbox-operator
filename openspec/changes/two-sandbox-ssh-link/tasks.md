@@ -22,7 +22,7 @@
 
 - [ ] 2.1 Add `cmd/relay` using the SDK `SSH().Tunnel`: read gateway endpoint/issuer/client id/secret, workspace scope, target sandbox, and listen address from env; copy bytes per connection; revoke on close.
 - [ ] 2.2 Add unit tests for relay config parsing and assert the token/secret never appears in logs or errors.
-- [ ] 2.3 Build the operator image with both the manager and relay binaries, push locally, and record the digest.
+- [ ] 2.3 Build the operator image locally with `hack/local-build.sh` (manager + relay), push it to the internal registry, and record the reference; `hack/live-build.sh` is only the in-cluster exception.
 - [ ] 2.4 [P] Add the relay Deployment and Service under `config/relay/`, referencing `joczbox-operator-oidc` env and the fixed target; deploy to `joczbox`.
 - [ ] 2.5 Verify the relay forwards `ssh-keyscan`/`ssh` to the devcontainer and that a closed connection revokes the session.
 
@@ -31,7 +31,7 @@
 - [ ] 3.1 Add `Spec.Devcontainer.Name` (the target sandbox name) to the CRD types; run `make generate manifests`.
 - [ ] 3.2 Add `--devcontainer-relay-endpoint` and `--devcontainer-relay-target` flags; link only when `spec.devcontainer.name` equals the configured target.
 - [ ] 3.3 Add unit tests for link decisions (absent target, missing sandbox, target not Ready, relay unset, target mismatch, cross-scope) and for SSH config/known_hosts rendering.
-- [ ] 3.4 Implement the link reconcile: resolve the target sandbox by name in the scope, gate on both Ready, obtain the host key with `ssh-keyscan` through the relay, cross-check the SDK fingerprint, and write `/sandbox/.ssh/config` and `known_hosts` via `Exec`/`Upload`.
+- [ ] 3.4 Implement the link reconcile: resolve the target sandbox by name in the scope, gate on both Ready, obtain the host key with an `ssh` accept-new session through the relay (the runtime refuses `ssh-keyscan`), verify the SDK fingerprint, and write the config to both `$HOME/.ssh` and the passwd home (`/sandbox/home/.ssh`) plus `known_hosts` via `Exec`.
 - [ ] 3.5 Add the relay endpoint and `/usr/bin/ssh` to the base `joczbox-sandbox-policy` (or a dedicated profile) and verify DNS resolves the relay host from the agent.
 - [ ] 3.6 Implement re-link when the target sandbox identity changes, cleanup when `spec.devcontainer.name` is cleared, and session revocation on delete.
 - [ ] 3.7 Add the `Linked` condition and `status.link` (target sandbox, relay endpoint, host-key fingerprint).

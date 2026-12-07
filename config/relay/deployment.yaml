@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: joczbox-ssh-relay
+  namespace: joczbox
+  labels:
+    app.kubernetes.io/name: joczbox-ssh-relay
+    app.kubernetes.io/part-of: joczbox
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: joczbox-ssh-relay
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: joczbox-ssh-relay
+        app.kubernetes.io/part-of: joczbox
+    spec:
+      # The image lives in this namespace, so the default service account can
+      # pull it. The relay holds the operator gateway identity; the agent never
+      # receives it.
+      containers:
+        - name: relay
+          # Replaced with the operator image digest by hack/relay-up.sh.
+          image: controller:latest
+          imagePullPolicy: IfNotPresent
+          command: ["/relay"]
+          env:
+            - name: RELAY_LISTEN
+              value: ":2222"
+            - name: OPENSHELL_WORKSPACE
+              value: dev
+            - name: OPENSHELL_TARGET_SANDBOX
+              value: jumpstarter-dev
+            - name: OPENSHELL_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: joczbox-operator-oidc
+                  key: gateway-endpoint
+            - name: OPENSHELL_ISSUER
+              valueFrom:
+                secretKeyRef:
+                  name: joczbox-operator-oidc
+                  key: issuer
+            - name: OPENSHELL_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: joczbox-operator-oidc
+                  key: client-id
+            - name: OPENSHELL_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: joczbox-operator-oidc
+                  key: client-secret
+            - name: OPENSHELL_AUDIENCE
+              valueFrom:
+                secretKeyRef:
+                  name: joczbox-operator-oidc
+                  key: audience
+          ports:
+            - name: ssh
+              containerPort: 2222
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi

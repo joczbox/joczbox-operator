@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: joczbox-ssh-relay
+  namespace: joczbox
+  labels:
+    app.kubernetes.io/name: joczbox-ssh-relay
+    app.kubernetes.io/part-of: joczbox
+spec:
+  selector:
+    app.kubernetes.io/name: joczbox-ssh-relay
+  ports:
+    - name: ssh
+      port: 2222
+      targetPort: ssh
+      protocol: TCP
