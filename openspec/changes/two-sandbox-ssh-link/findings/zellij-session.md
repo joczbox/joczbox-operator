@@ -136,6 +136,43 @@ the limit is the sandbox runtime's device allowlist (or its Landlock device
 handling), not the policy file. The two tests fail (22 pass) while the rest of
 the Rust suite and the entire controller suite pass.
 
+## Jumpstarter suite environment gaps (2026-12-07)
+
+The agent ran the per-package Python pytest suites, the controller suite, and
+the Rust `jumpstarter-exec` suite. Controller passed; Rust lost only the two
+`large_output` tests. The Python run exposed additional sandbox gaps:
+
+- **PTY exhaustion:** `pty.openpty()` → `OSError: out of pty devices`; the
+  serial/console and streaming tests fail. The devcontainer policy's
+  `read_write` list omits `/dev/pts`, `/dev/ptmx`, `/dev/tty`, `/dev/shm`.
+- **Process-group signals:** `os.killpg(os.getpgrp(), 0)` → `EPERM`; the shell,
+  zephyr and several timeout/streaming tests fail.
+- **`sudo` absent:** the `dut` tests fail with
+  `FileNotFoundError: 'sudo'`. The sandbox has no capabilities by design.
+- **Egress gaps:** `jumpstarter-driver-flashers` tries `quay.io` (OCI bundles)
+  and `jumpstarter-driver-uboot` tries `kojipkgs.fedoraproject.org` (RPM);
+  both are blocked by the policy.
+- **IPv4-mapped IPv6 bind:** `::ffff:127.0.0.1` → `EACCES`; plain IPv4/IPv6
+  binds work.
+- **Local UDP:** `tftp`/`snmp` tests fail to bind/start their local servers;
+  the sandbox network policy appears to restrict more than egress.
+- **Expected host-only tests:** iOS/Appium/simulator, QEMU/KVM, USB, and
+  `sudo`-dependent tests can never run in this sandbox; they should be
+  filtered from the suite rather than counted as failures.
+- **Relay rollout during the run:** the relay deployment was rolled while the
+  agent's tab was connected; the tab ended with
+  `Connection to joczbox-ssh-relay… closed by remote host`. Avoid rolling the
+  relay during an active session.
+
+### Upstream tracking
+
+- **OpenShell device allowlist (`/dev/zero`, `/dev/random`):** issue to be
+  filed upstream (`ai-openshell/openshell`; cross-link the midstream
+  `opendatahub-io/openshell` `v0.1.11-rhaiv.0`). Draft is in the session
+  transcript.
+- **jumpstarter portable large-output generator:** filed as
+  [jumpstarter-dev/jumpstarter#1503](https://github.com/jumpstarter-dev/jumpstarter/issues/1503).
+
 ## Root cause
 
 The image's session bootstrap assumes a **seeded agent workspace**

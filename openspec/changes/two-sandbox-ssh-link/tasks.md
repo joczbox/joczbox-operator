@@ -53,11 +53,20 @@
 - [ ] 5.4 Warm the devcontainer (`PREWARM=1` or `jumpstarter-warm`) so the first build does not pay the full network download cost.
 - [x] 5.5 Fix the public exposure Host rewrite (`URLRewrite`/Host) or the gateway service-routing base domain so the pairing URL is public without a port-forward.
 - [ ] 5.6 Decide Dewey's scope for the devcontainer source (run Dewey in the devcontainer, mirror the tree, or document agent-vault-only).
-- [ ] 5.7 Resolve the sandbox device allowlist gap for `/dev/zero` (or make the jumpstarter large-output test generator portable).
+- [ ] 5.7 Resolve the sandbox device allowlist gap for `/dev/zero`; track [jumpstarter-dev/jumpstarter#1503](https://github.com/jumpstarter-dev/jumpstarter/issues/1503) for the portable test generator and file the OpenShell device-allowlist issue upstream.
 
-## 6. Docs and closeout
+## 6. Sandbox test-environment gaps (findings/zellij-session.md)
 
-- [ ] 6.1 Update the operator README/AGENTS with the link, the CLI-created devcontainer, and the fixed-relay limitation.
-- [ ] 6.2 Update the jumpstarter `.devcontainer/openshell/README.md` with the local build/push, the `--detach -- sleep infinity` create, and the 8 Gi/`tmp` cache guidance.
-- [ ] 6.3 Record the 15 s `exec` limit, the Vault `pipefail` bug, the deferred per-sandbox storage field, and the relay hardening follow-ups.
-- [ ] 6.4 Run `make test`, `make lint`, and `openspec validate two-sandbox-ssh-link`; commit the increment on `opsx/two-sandbox-ssh-link`.
+- [ ] 6.1 Add `/dev/pts`, `/dev/ptmx`, `/dev/tty`, and `/dev/shm` to the devcontainer policy `read_write`; verify `pty.openpty()` succeeds and rerun the serial/console/streaming tests.
+- [ ] 6.2 Decide on egress for `quay.io` and `kojipkgs.fedoraproject.org` (flashers/uboot), or filter those tests in the sandbox.
+- [ ] 6.3 Run the supported subset (controller, Rust, portable Python packages), filter host-only tests (iOS/Appium/QEMU/USB/sudo), and run serially to avoid pty/port pressure.
+- [ ] 6.4 Investigate the `killpg` `EPERM` and local UDP (`tftp`/`snmp`) bind failures; report upstream if the sandbox blocks them.
+- [ ] 6.5 Make `k8s-jumpstarter-shell` tolerate a relay restart (reconnect), and avoid rolling the relay during an active session.
+- [ ] 6.6 Warm the devcontainer (`PREWARM=1`/`jumpstarter-warm`) and export the cache dirs (`UV_CACHE_DIR`, `GOCACHE`, `CARGO_HOME`) for the next run.
+
+## 7. Docs and closeout
+
+- [ ] 7.1 Update the operator README/AGENTS with the link, the CLI-created devcontainer, and the fixed-relay limitation.
+- [ ] 7.2 Update the jumpstarter `.devcontainer/openshell/README.md` with the local build/push, the `--detach -- sleep infinity` create, and the 8 Gi/`tmp` cache guidance.
+- [ ] 7.3 Record the 15 s `exec` limit, the Vault `pipefail` bug, the deferred per-sandbox storage field, and the relay hardening follow-ups.
+- [ ] 7.4 Run `make test`, `make lint`, and `openspec validate two-sandbox-ssh-link`; commit the increment on `opsx/two-sandbox-ssh-link`.
