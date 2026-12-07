@@ -45,9 +45,18 @@
 - [ ] 4.5 Verify the gateway workspace default is 8 Gi and the devcontainer caches under `/tmp`; record the deferred CRD field.
 - [ ] 4.6 Verify Dewey embeddings remain available in both the agent and the devcontainer (local agent, remote/path-scoped devcontainer).
 
-## 5. Docs and closeout
+## 5. Two-sandbox Zellij/OpenCode bootstrap (findings/zellij-session.md)
 
-- [ ] 5.1 Update the operator README/AGENTS with the link, the CLI-created devcontainer, and the fixed-relay limitation.
-- [ ] 5.2 Update the jumpstarter `.devcontainer/openshell/README.md` with the local build/push, the `--detach -- sleep infinity` create, and the 8 Gi/`tmp` cache guidance.
-- [ ] 5.3 Record the 15 s `exec` limit, the Vault `pipefail` bug, the deferred per-sandbox storage field, and the relay hardening follow-ups.
-- [ ] 5.4 Run `make test`, `make lint`, and `openspec validate two-sandbox-ssh-link`; commit the increment on `opsx/two-sandbox-ssh-link`.
+- [ ] 5.1 Add a two-sandbox marker (for example `JOCZBOX_DEVCONTAINER`) so `k8s-session-init` and `k8s-shell` skip the 15-minute seed wait and the 30-second pane wait when no seed is present.
+- [ ] 5.2 Write `oczjflow-session` and rename the web-created Zellij session for a linked devcontainer; create the `jumpstarter` tab with `ssh devcontainer` and `cd /sandbox/jumpstarter`.
+- [ ] 5.3 Decide the OpenCode org-session behavior for an unseeded agent (skip cleanly or create a session at `/sandbox`).
+- [ ] 5.4 Warm the devcontainer (`PREWARM=1` or `jumpstarter-warm`) so the first build does not pay the full network download cost.
+- [ ] 5.5 Fix the public exposure Host rewrite (`URLRewrite`/Host) or the gateway service-routing base domain so the pairing URL is public without a port-forward.
+- [ ] 5.6 Decide Dewey's scope for the devcontainer source (run Dewey in the devcontainer, mirror the tree, or document agent-vault-only).
+
+## 6. Docs and closeout
+
+- [ ] 6.1 Update the operator README/AGENTS with the link, the CLI-created devcontainer, and the fixed-relay limitation.
+- [ ] 6.2 Update the jumpstarter `.devcontainer/openshell/README.md` with the local build/push, the `--detach -- sleep infinity` create, and the 8 Gi/`tmp` cache guidance.
+- [ ] 6.3 Record the 15 s `exec` limit, the Vault `pipefail` bug, the deferred per-sandbox storage field, and the relay hardening follow-ups.
+- [ ] 6.4 Run `make test`, `make lint`, and `openspec validate two-sandbox-ssh-link`; commit the increment on `opsx/two-sandbox-ssh-link`.
