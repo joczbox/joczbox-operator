@@ -48,6 +48,23 @@ selects a pane; the focused pane is the default.
 - `/sandbox/zellij-rename.log` and `/sandbox/zellij-tabs.log` do not exist.
 - Devcontainer `/sandbox/jumpstarter`: `devcontainer-openshell`, clean.
 
+## Test run results (2026-12-07)
+
+- **Controller suite:** passed (`/tmp/ctest.rc` = 0); all packages `ok`.
+- **Rust `jumpstarter-exec` integration:** 22 passed, 2 failed:
+  `large_output` and `e2e_large_output` expected >100 KB and got 0 bytes.
+  The tests run `dd if=/dev/zero bs=1024 count=100 | base64`; the sandbox
+  denies reading `/dev/zero` (`head: cannot open '/dev/zero': Permission
+  denied`).
+- **Device probe:** `/dev/urandom` and `/dev/null` work; `/dev/zero` and
+  `/dev/random` are denied.
+- **Policy:** adding `/dev/zero` to the jumpstarter `filesystem_policy.read_only`
+  and hot-loading it (policy v3) did **not** change the result. This is the
+  sandbox runtime's device allowlist, not the filesystem policy.
+- **Public pairing:** fixed. The operator's HTTPRoute now carries a
+  `URLRewrite` to `dev--agent-dev--svc.openshell.localhost`; a fresh public
+  pairing URL returns `HTTP/2 200` with a token.
+
 ## Issues
 
 ### F1 — The agent has no seeded org root, so session init never runs
@@ -109,6 +126,16 @@ Because `k8s-session-init` skipped (F1), no OpenCode session was created at an
 org root. The OpenCode service is running; the web UI/pairing path is separate
 from the Zellij session.
 
+### F9 — The sandbox device allowlist denies `/dev/zero`
+
+The jumpstarter Rust `large_output` and `e2e_large_output` tests generate
+100 KB with `dd if=/dev/zero`. In the sandbox, `/dev/urandom` and `/dev/null`
+work, but `/dev/zero` and `/dev/random` return `EACCES`. Adding `/dev/zero` to
+`filesystem_policy.read_only` and hot-loading policy v3 did not change it, so
+the limit is the sandbox runtime's device allowlist (or its Landlock device
+handling), not the policy file. The two tests fail (22 pass) while the rest of
+the Rust suite and the entire controller suite pass.
+
 ## Root cause
 
 The image's session bootstrap assumes a **seeded agent workspace**
@@ -135,23 +162,26 @@ the wrong filesystem.
    Keep the work tree in the devcontainer.
 3. **Warm the devcontainer.** Build with `PREWARM=1`, or run
    `jumpstarter-warm` once after create, for a usable first build.
-4. **Fix the public exposure.** Add a `URLRewrite`/`Host` rewrite to the
-   operator's `HTTPRoute` for `dev--agent-dev--svc.openshell.localhost`, or
-   configure the gateway's service-routing base domain to
-   `gw.okd.kieley.io`. Until then use the port-forward + loopback pairing URL.
+4. **Fix the public exposure.** Implemented: the operator's `HTTPRoute` now
+   carries a `URLRewrite` to `<scope>--<sandbox>--<service>.openshell.localhost`;
+   a fresh public pairing URL returns `HTTP/2 200` with a token.
 5. **Decide Dewey's scope.** Either run Dewey in the devcontainer, mirror the
    devcontainer source into the agent's vault over SSH, or document that Dewey
    covers the agent vault only in this shape.
-6. **OpenCode session.** For an unseeded agent, either skip the org session
-   cleanly (and say so in the UI) or create a session at `/sandbox` so the web
-   client has a usable starting point.
+6. **OpenCode session.** Implemented as a clean skip in two-sandbox mode: the
+   agent has no org root, and the `jumpstarter` tab is the work environment.
+7. **Resolve the `/dev/zero` device allowlist (F9).** Either allow the device in
+   the OpenShell sandbox runtime, or make the jumpstarter test generator
+   portable (`dd if=/dev/urandom`, `head -c … /dev/urandom`). The latter unblocks
+   the suite immediately but hides the runtime gap; report the gap upstream.
 
 ## Immediate workaround
 
 - Zellij: `oc port-forward pod/agent-dev 8082:8082`, open
   `http://127.0.0.1:8082/` with `ZELLIJ_WEB_TOKEN` from
   `/sandbox/tokens.env`.
-- OpenCode: `oc port-forward pod/agent-dev 15000:15000`, mint a pairing link,
-  open the loopback `/auth/connect/<code>` URL.
+- OpenCode: the public pairing URL works now (HTTPRoute `URLRewrite`); mint a
+  fresh code and open it directly. `oc port-forward pod/agent-dev 15000:15000`
+  with the loopback `/auth/connect/<code>` remains a fallback.
 - Work tree: `ssh devcontainer` from the `jumpstarter` pane; the repo is at
   `/sandbox/jumpstarter` (`devcontainer-openshell`).

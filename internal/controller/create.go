@@ -199,6 +199,11 @@ func (r *WorkspaceReconciler) createSandbox(ctx context.Context, workspace *jocz
 		observeSandboxCreate("failed")
 		return reportBlocked(workspace, generation, err, r.resync()), nil
 	}
+	// The image's session bootstrap uses this marker to skip the seeded-agent
+	// waits and set up the devcontainer work tab. It is not a secret.
+	if target := strings.TrimSpace(workspace.Spec.Devcontainer.Name); target != "" {
+		environment[keyDevcontainer] = target
+	}
 
 	if err := r.requireInferenceProvider(ctx, workspace); err != nil {
 		observeSandboxCreate("failed")

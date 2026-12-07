@@ -228,7 +228,7 @@ func TestRouteObjectsShape(t *testing.T) {
 		t.Fatalf("backend = %v", backend)
 	}
 	filters := rule["filters"].([]any)
-	if len(filters) != 1 {
+	if len(filters) != 2 {
 		t.Fatalf("filters = %v", filters)
 	}
 	set := filters[0].(map[string]any)["requestHeaderModifier"].(map[string]any)["set"].([]any)
@@ -238,6 +238,10 @@ func TestRouteObjectsShape(t *testing.T) {
 	header := set[0].(map[string]any)
 	if header["name"] != "Origin" || header["value"] != "http://127.0.0.1:15000" {
 		t.Fatalf("header = %v", header)
+	}
+	rewrite := filters[1].(map[string]any)["urlRewrite"].(map[string]any)
+	if rewrite["hostname"] != "default--acme--svc.openshell.localhost" {
+		t.Fatalf("urlRewrite = %v", rewrite)
 	}
 
 	if policy.GetKind() != "BackendTrafficPolicy" || policy.GetName() != "default--acme--svc-streaming" || policy.GetNamespace() != "openshell-abc" {

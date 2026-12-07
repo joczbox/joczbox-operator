@@ -47,12 +47,13 @@
 
 ## 5. Two-sandbox Zellij/OpenCode bootstrap (findings/zellij-session.md)
 
-- [ ] 5.1 Add a two-sandbox marker (for example `JOCZBOX_DEVCONTAINER`) so `k8s-session-init` and `k8s-shell` skip the 15-minute seed wait and the 30-second pane wait when no seed is present.
-- [ ] 5.2 Write `oczjflow-session` and rename the web-created Zellij session for a linked devcontainer; create the `jumpstarter` tab with `ssh devcontainer` and `cd /sandbox/jumpstarter`.
-- [ ] 5.3 Decide the OpenCode org-session behavior for an unseeded agent (skip cleanly or create a session at `/sandbox`).
+- [x] 5.1 Add a two-sandbox marker (for example `JOCZBOX_DEVCONTAINER`) so `k8s-session-init` and `k8s-shell` skip the 15-minute seed wait and the 30-second pane wait when no seed is present.
+- [x] 5.2 Write `oczjflow-session` and rename the web-created Zellij session for a linked devcontainer; create the `jumpstarter` tab with `ssh devcontainer` and `cd /sandbox/jumpstarter`.
+- [x] 5.3 Decide the OpenCode org-session behavior for an unseeded agent (skip cleanly or create a session at `/sandbox`).
 - [ ] 5.4 Warm the devcontainer (`PREWARM=1` or `jumpstarter-warm`) so the first build does not pay the full network download cost.
-- [ ] 5.5 Fix the public exposure Host rewrite (`URLRewrite`/Host) or the gateway service-routing base domain so the pairing URL is public without a port-forward.
+- [x] 5.5 Fix the public exposure Host rewrite (`URLRewrite`/Host) or the gateway service-routing base domain so the pairing URL is public without a port-forward.
 - [ ] 5.6 Decide Dewey's scope for the devcontainer source (run Dewey in the devcontainer, mirror the tree, or document agent-vault-only).
+- [ ] 5.7 Resolve the sandbox device allowlist gap for `/dev/zero` (or make the jumpstarter large-output test generator portable).
 
 ## 6. Docs and closeout
 

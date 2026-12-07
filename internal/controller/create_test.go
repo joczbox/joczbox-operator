@@ -209,6 +209,20 @@ var _ = Describe("Sandbox creation (US1)", func() {
 		Expect(binding.Subjects[0].Name).To(Equal("openshell-gateway-sandbox"))
 	})
 
+	It("passes the devcontainer marker to the agent environment", func() {
+		harness := newCreateHarness()
+		workspace := createWorkspace("devlink", func(workspace *joczboxv1alpha1.Workspace) {
+			creating()(workspace)
+			workspace.Spec.Devcontainer = joczboxv1alpha1.DevcontainerSpec{Name: "jumpstarter-dev"}
+		})
+
+		reconcileOnce(harness.reconciler(), workspace)
+
+		created, _ := harness.writer.Snapshot()
+		Expect(created).To(HaveLen(1))
+		Expect(created[0].Spec.Environment).To(HaveKeyWithValue(keyDevcontainer, "jumpstarter-dev"))
+	})
+
 	It("attaches the class provider and the configured extras at create", func() {
 		harness := newCreateHarness()
 		reconciler := harness.reconciler()
