@@ -49,10 +49,19 @@ const (
 func (r *WorkspaceReconciler) reconcileLink(ctx context.Context, workspace *joczboxv1alpha1.Workspace, sandbox gateway.Sandbox, generation int64) {
 	target := strings.TrimSpace(workspace.Spec.Devcontainer.Name)
 	if target == "" {
-		if workspace.Status.Link != nil {
-			r.clearLinkFiles(ctx, sandbox)
-			workspace.Status.Link = nil
+		if workspace.Status.Link == nil {
+			RemoveCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionLinked)
+			return
 		}
+		// Keep the recorded link until the files are actually gone, so a failed
+		// cleanup is retried on the next pass instead of being forgotten.
+		if err := r.clearLinkFiles(ctx, sandbox); err != nil {
+			setLinkCondition(workspace, generation, metav1.ConditionFalse,
+				joczboxv1alpha1.ReasonLinkFailed,
+				fmt.Sprintf("remove the agent SSH configuration: %v", err))
+			return
+		}
+		workspace.Status.Link = nil
 		RemoveCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionLinked)
 		return
 	}
@@ -246,10 +255,13 @@ func (r *WorkspaceReconciler) writeAgentFile(ctx context.Context, agent, remoteP
 
 // clearLinkFiles removes the agent-side configuration. It is best effort: the
 // sandbox may already be gone during deletion.
-func (r *WorkspaceReconciler) clearLinkFiles(ctx context.Context, sandbox gateway.Sandbox) {
+func (r *WorkspaceReconciler) clearLinkFiles(ctx context.Context, sandbox gateway.Sandbox) error {
 	writer := r.writerAdapter()
-	if writer == nil || sandbox.Phase != "Ready" {
-		return
+	if writer == nil {
+		return fmt.Errorf("writes are disabled")
+	}
+	if sandbox.Phase != "Ready" {
+		return fmt.Errorf("agent sandbox %q is not ready", sandbox.Name)
 	}
 	files := []string{linkSSHConfigPath, linkKnownHostsPath}
 	if home := r.agentHome(ctx, sandbox.Name); home != "" && home != "/sandbox" {
@@ -259,7 +271,8 @@ func (r *WorkspaceReconciler) clearLinkFiles(ctx context.Context, sandbox gatewa
 	for _, file := range files {
 		quoted = append(quoted, shellQuote(file))
 	}
-	_, _ = writer.Exec(ctx, sandbox.Name, []string{"sh", "-c", "rm -f " + strings.Join(quoted, " ")})
+	_, err := writer.Exec(ctx, sandbox.Name, []string{"sh", "-c", "rm -f " + strings.Join(quoted, " ")})
+	return err
 }
 
 func setLinkCondition(workspace *joczboxv1alpha1.Workspace, generation int64, status metav1.ConditionStatus, reason, message string) {

@@ -90,6 +90,54 @@ func TestReconcileLinkNoDeclaration(t *testing.T) {
 	}
 }
 
+func TestReconcileLinkClearRemovesFiles(t *testing.T) {
+	reconciler, writer := linkReconciler(t, gateway.Sandbox{}, nil)
+	ws := linkWorkspace("")
+	ws.Status.Link = &joczboxv1alpha1.LinkStatus{TargetSandbox: "jumpstarter-dev", RelayEndpoint: testRelayEndpoint}
+	SetCondition(&ws.Status.Conditions, joczboxv1alpha1.ConditionLinked,
+		metav1.ConditionTrue, joczboxv1alpha1.ReasonLinked, "linked", 1)
+
+	reconciler.reconcileLink(context.Background(), ws, gateway.Sandbox{Name: "agent", Phase: "Ready"}, 1)
+
+	if ws.Status.Link != nil {
+		t.Fatalf("status.link = %+v, want nil", ws.Status.Link)
+	}
+	if conditionAt(ws, joczboxv1alpha1.ConditionLinked) != nil {
+		t.Fatal("Linked condition must be removed")
+	}
+	var removed bool
+	for _, exec := range writer.Execs {
+		if strings.Contains(strings.Join(exec.Command, " "), "rm -f ") {
+			removed = true
+		}
+	}
+	if !removed {
+		t.Fatalf("expected an rm command: %+v", writer.Execs)
+	}
+}
+
+func TestReconcileLinkClearFailureKeepsState(t *testing.T) {
+	reconciler, writer := linkReconciler(t, gateway.Sandbox{}, nil)
+	writer.ExecFn = func(_ context.Context, _ string, command []string) (string, error) {
+		if strings.Contains(strings.Join(command, " "), "rm -f ") {
+			return "", errors.New("boom")
+		}
+		return "", nil
+	}
+	ws := linkWorkspace("")
+	ws.Status.Link = &joczboxv1alpha1.LinkStatus{TargetSandbox: "jumpstarter-dev", RelayEndpoint: testRelayEndpoint}
+
+	reconciler.reconcileLink(context.Background(), ws, gateway.Sandbox{Name: "agent", Phase: "Ready"}, 1)
+
+	cond := conditionAt(ws, joczboxv1alpha1.ConditionLinked)
+	if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != joczboxv1alpha1.ReasonLinkFailed {
+		t.Fatalf("condition = %+v", cond)
+	}
+	if ws.Status.Link == nil {
+		t.Fatal("a failed cleanup must keep the link for a retry")
+	}
+}
+
 func TestReconcileLinkTargetMissing(t *testing.T) {
 	reconciler, _ := linkReconciler(t, gateway.Sandbox{}, gateway.ErrNotFound)
 	ws := linkWorkspace("jumpstarter-dev")
