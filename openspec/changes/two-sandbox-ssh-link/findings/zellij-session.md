@@ -65,6 +65,24 @@ selects a pane; the focused pane is the default.
   `URLRewrite` to `dev--agent-dev--svc.openshell.localhost`; a fresh public
   pairing URL returns `HTTP/2 200` with a token.
 
+## Repository path convention
+
+The devcontainer checkout follows the oczjflow source layout:
+`/sandbox/src/<git-host>/<org>/<repo>` (this project:
+`/sandbox/src/github.com/jumpstarter-dev/jumpstarter`). `/sandbox` remains the
+workspace root and HOME; `/sandbox/src/<git-host>/<org>` is the org root (the
+seeded org `AGENTS.md` lives there), and the project repo is its child.
+
+- The agent work tab (`k8s-jumpstarter-shell`) discovers the checkout under
+  `/sandbox/src` and `cd`s to it, so no project name is hardcoded.
+- The jumpstarter `.devcontainer/openshell/devcontainer.json` and README use the
+  same path for `workspaceFolder`, `workspaceMount`, `--upload`, and the smoke
+  tests.
+- The seeded-agent `k8s-session-init` glob is `src/*/*/AGENTS.md` (the org
+  root). A repo-level `AGENTS.md` is one level deeper and is not the org root;
+  the two-sandbox mode skips the agent seed, so this does not affect the
+  devcontainer path.
+
 ## Issues
 
 ### F1 — The agent has no seeded org root, so session init never runs

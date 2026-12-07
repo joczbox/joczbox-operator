@@ -6,6 +6,11 @@
 # sandbox is detached and runs `sleep infinity`; the gateway SSH service execs
 # commands into it, so the image needs no sshd and no operator entrypoint shim.
 #
+# The source checkout follows the oczjflow convention at
+# /sandbox/src/<git-host>/<org>/<repo> (for this project,
+# /sandbox/src/github.com/jumpstarter-dev/jumpstarter). This script creates the
+# sandbox; copy or clone the repo into that path afterwards.
+#
 # Usage:
 #   hack/devcontainer-up.sh                 # create if missing
 #   FORCE=1 hack/devcontainer-up.sh         # rebuild and recreate

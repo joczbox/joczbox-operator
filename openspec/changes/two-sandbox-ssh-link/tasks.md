@@ -54,6 +54,7 @@
 - [x] 5.5 Fix the public exposure Host rewrite (`URLRewrite`/Host) or the gateway service-routing base domain so the pairing URL is public without a port-forward.
 - [ ] 5.6 Decide Dewey's scope for the devcontainer source (run Dewey in the devcontainer, mirror the tree, or document agent-vault-only).
 - [ ] 5.7 Resolve the sandbox device allowlist gap for `/dev/zero`; track [jumpstarter-dev/jumpstarter#1503](https://github.com/jumpstarter-dev/jumpstarter/issues/1503) for the portable test generator and file the OpenShell device-allowlist issue upstream.
+- [x] 5.8 Move the devcontainer checkout to `/sandbox/src/<git-host>/<org>/<repo>`; make the work tab discover it under `/sandbox/src` and update the jumpstarter `devcontainer.json`/README.
 
 ## 6. Sandbox test-environment gaps (findings/zellij-session.md)
 
