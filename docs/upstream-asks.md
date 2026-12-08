@@ -88,3 +88,22 @@ resolve.
 **Done looks like.** `gh auth status` inside a sandbox succeeds with a valid
 no workspace credential is injected, and `git ls-remote https://github.com/...` would resolve.
 
+## 5. OpenShell sandbox runtime and gateway (jumpstarter devcontainer)
+
+The 2026-12-08 devcontainer run produced seven fileable drafts with minimal
+repros, expected/actual, impact and suggested fixes:
+[openshell-issues.md](../openspec/changes/two-sandbox-ssh-link/findings/openshell-issues.md).
+They are against OpenShell `v0.1.11-rhaiv.0` on the OKD single-node gateway:
+
+- no-op `setuid`/`setgid` denied, breaking `posix_spawn(POSIX_SPAWN_RESETIDS)`
+  and every GNU make recipe;
+- `setsid`/`killpg` denied for the sandbox's own process group;
+- UDP `sendto`/`sendmsg` with a destination returns `EDESTADDRREQ`;
+- IPv4-mapped loopback bind **and connect** (`::ffff:127.0.0.1`) denied;
+- gateway `h2 protocol error … INTERNAL_ERROR` resets create/exec streams;
+- `/dev/zero`/`/dev/random` denied by the device allowlist;
+- `/dev/pts` is empty and `pty.openpty()` fails with `ENXIO`.
+
+The expected-failure baseline for this cluster is
+[test-baseline-okd-single-node.md](test-baseline-okd-single-node.md).
+

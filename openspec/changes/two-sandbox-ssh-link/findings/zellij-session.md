@@ -1,6 +1,9 @@
 # Zellij session findings — agent-dev (two-sandbox shape)
 
 Date: 2026-12-07. Sandbox: `agent-dev` (`openshell-d9137def5cbe1181-dev`).
+
+The current expected failure baseline for this OKD single-node cluster is
+`docs/test-baseline-okd-single-node.md` (baseline v1, 2026-12-08).
 Zellij web: `0.46.0`, session `diligent-platypus`, web server online on
 `127.0.0.1:8082`.
 
