@@ -291,14 +291,15 @@ Root cause, isolated with probes in the devcontainer:
   `posix_spawn` returns it; make reports the program name and error 127;
 - `posix_spawn` without `RESETIDS`, and plain `fork`/`vfork` + `exec`, work.
 
-Workaround (installed in the running devcontainer; ephemeral):
+Workaround (baked into the image in `fcefa534`, shipped as `warm-2328`):
 
-- `/sandbox/.local/libexec/openshell-noresetids.so` — an `LD_PRELOAD` shim that
-  clears `POSIX_SPAWN_RESETIDS` before calling the real `posix_spawn`/
-  `posix_spawnp`;
-- `/sandbox/bin/make` — a wrapper that preloads the shim and execs
-  `/usr/bin/make`; `~/.bashrc` and `~/.profile` prepend `/sandbox/bin` to
-  `PATH`.
+- `/usr/local/lib/openshell-noresetids.so` — an `LD_PRELOAD` shim that clears
+  `POSIX_SPAWN_RESETIDS` before calling the real `posix_spawn`/`posix_spawnp`;
+- `/usr/local/bin/make` — a wrapper that preloads the shim and execs
+  `/usr/bin/make`. `/usr/local/bin` precedes `/usr/bin` in the image `PATH`.
+
+Verified in `warm-2328`: `command -v make` is the wrapper and `make build` in
+`controller/` completes with no manual setup.
 
 With it, `make build` (controller and repository root) and recipe execution
 complete. The durable fix belongs in the devcontainer image (or in the sandbox
@@ -370,7 +371,7 @@ unconnected UDP path — the `tftp` server/client and `snmp` tests (42 failures
 together) — while DNS and other `connect()`-based UDP keep working. Runtime fix
 needed; task 6.9.
 
-### N4 — Coverage warning/parallel data (test-infra)
+### N4 — Coverage warning/parallel data (test-infra, fixed in `fcefa534`)
 
 `pytest-cov.pth` instruments every Python child, and
 `python/pyproject.toml` carries an unrecognised `[tool.coverage.run] skip_empty`
@@ -380,6 +381,49 @@ write parallel data with a different branch setting, which makes
 `coverage combine` fail (`adb`, `iosdevice`, `iossimulator`, core). Neither is a
 sandbox defect; fix the coverage config and the subprocess instrumentation
 (tasks 6.10).
+
+### Local remediation applied
+
+Follow-up image `jumpstarter-openshell:warm-2328`
+(`sha256:55baaa12542c8523a20dab84fe7857ee10771a4accce93c25982fdec8f73d632`)
+carries the `make` shim and the coverage/test-bind fixes; source `fcefa534`.
+The sandbox was recreated from it and re-linked (new host key
+`SHA256:rPP6c7A/EhizvMDuPVCvUjrCy/1jzTfItYJQK5IAeCw`).
+
+- **`make` works as shipped.** `warm-2328` installs
+  `/usr/local/lib/openshell-noresetids.so` and `/usr/local/bin/make`;
+  `command -v make` returns the wrapper and `make build` in `controller/`
+  completes (`rc=0`, `bin/manager` 81 MB) with no manual setup. The README
+  documents the workaround and how to remove it.
+- **Coverage config fixed.** `skip_empty` is gone from
+  `python/pyproject.toml`, and `python/conftest.py` strips `COV_CORE_*` /
+  `COVERAGE_PROCESS_START` from child environments. `jumpstarter-kubernetes`
+  and `jumpstarter-mcp` now pass **with** `--cov`; the core and
+  `exporter/session_test.py` runs no longer raise
+  `DataError: Can't combine statement coverage data with branch data`
+  (`internal_errors=0`).
+- **gRPC test binds fixed, client side still blocked.** All explicit test
+  server binds now use `0.0.0.0`; the core run reports `bind_failures=0` (was
+  16). gRPC **clients** still connect via `::ffff:127.0.0.1`, which the sandbox
+  denies; a tracer shows `connect(::ffff:127.0.0.1) → EACCES`, while `[::1]`
+  pairs work. This is the expanded upstream issue 4; the core suite remains at
+  40 failures (mapped connect timeouts, `killpg`, a few product assertions).
+- **Dev-only egress policy.** The devcontainer policy now carries a
+  `test_fetches` block (`quay.io`, `cdn01/02/03.quay.io`,
+  `kojipkgs.fedoraproject.org`, `github.com`, `objects.githubusercontent.com`,
+  `release-assets.githubusercontent.com`) scoped to the Python interpreter. It
+  was applied to the live sandbox as policy v3; probes from the devcontainer
+  returned `quay.io` 401 (connected), `kojipkgs` 200, `github` 200,
+  `cdn01.quay.io` 403 (connected). With it, `jumpstarter-cli-admin` is
+  **85 passed** (was 10 failed), `jumpstarter-driver-flashers` is **78 passed
+  in 17 s** (was a 900 s timeout), and the U-Boot RPM download completes (the
+  two remaining U-Boot failures are the missing `qemu-system-aarch64`, i.e.
+  host-only). Keep this block out of shared/production policies.
+- **Upstream issue drafts.** `findings/openshell-issues.md` contains the
+  manually-filed-later drafts: no-op `setuid`/`setgid`/RESETIDS,
+  `setsid`/`killpg`, UDP `sendto`/`sendmsg`, mapped loopback bind **and
+  connect**, gateway h2 stream resets, `/dev/zero`/`/dev/random`, and empty
+  `/dev/pts`.
 
 ### Test-robustness notes (not sandbox failures)
 
