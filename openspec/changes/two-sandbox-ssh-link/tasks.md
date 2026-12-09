@@ -76,5 +76,5 @@
 - [ ] 7.1 Update the operator README/AGENTS with the link, the CLI-created devcontainer, and the fixed-relay limitation.
 - [ ] 7.2 Update the jumpstarter `.devcontainer/openshell/README.md` with the local build/push, the `--detach -- sleep infinity` create, and the 8 Gi/`tmp` cache guidance.
 - [ ] 7.3 Record the 15 s `exec` limit, the Vault `pipefail` bug, the deferred per-sandbox storage field, and the relay hardening follow-ups.
-- [ ] 7.4 Run `make test`, `make lint`, and `openspec validate two-sandbox-ssh-link`; commit the increment on `opsx/two-sandbox-ssh-link`.
+- [x] 7.4 Run `make test`, `make lint`, and `openspec validate two-sandbox-ssh-link`; commit the increment on `opsx/two-sandbox-ssh-link`. Done 2026-12-09: `make test` passed (controller coverage 82.7%, envtest 1.37.0), `make lint` reported 0 issues, `openspec validate two-sandbox-ssh-link` returned "Change 'two-sandbox-ssh-link' is valid".
 - [x] 7.5 Record the expected failure baseline for the OKD single-node cluster in `docs/test-baseline-okd-single-node.md`: environment snapshot, 60/73 clean Python packages, the 13 expected-failing packages with exact tests/reasons, the single-node note, and drift signals. Baseline v1, image `warm-2328`, source `87c7ff4d`.
