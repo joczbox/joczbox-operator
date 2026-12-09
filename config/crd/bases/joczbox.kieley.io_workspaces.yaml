@@ -66,6 +66,18 @@ spec:
           spec:
             description: WorkspaceSpec is the declared organization workspace.
             properties:
+              devcontainer:
+                description: |-
+                  Devcontainer names the devcontainer sandbox this workspace links to over
+                  SSH. Empty means no link. The operator does not create the devcontainer.
+                properties:
+                  name:
+                    description: Name is the devcontainer sandbox name (for example
+                      jumpstarter-dev).
+                    maxLength: 19
+                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                    type: string
+                type: object
               egressPolicyRefs:
                 items:
                   type: string
@@ -314,8 +326,6 @@ spec:
             - org
             type: object
           status:
-            description: WorkspaceStatus is the observed state. It is derived only
-              from reads.
             properties:
               boundGeneration:
                 description: BoundGeneration is the generation of BoundSpec.
@@ -326,6 +336,18 @@ spec:
                   BoundSpec is the last validated spec (firewall): downstream changes never
                   disturb a running sandbox because of an invalid new spec.
                 properties:
+                  devcontainer:
+                    description: |-
+                      Devcontainer names the devcontainer sandbox this workspace links to over
+                      SSH. Empty means no link. The operator does not create the devcontainer.
+                    properties:
+                      name:
+                        description: Name is the devcontainer sandbox name (for example
+                          jumpstarter-dev).
+                        maxLength: 19
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
+                    type: object
                   egressPolicyRefs:
                     items:
                       type: string
@@ -677,6 +699,24 @@ spec:
                   Inference is the effective class the sandbox carries: the declared one, or
                   local when the workspace declares none.
                 type: string
+              link:
+                description: |-
+                  Link is the observed devcontainer SSH link. Nil when the workspace
+                  declares no devcontainer.
+                properties:
+                  hostKeyFingerprint:
+                    description: |-
+                      HostKeyFingerprint is the pinned target host key in OpenSSH SHA256 form.
+                      It is public data (a fingerprint, not a key).
+                    type: string
+                  relayEndpoint:
+                    description: RelayEndpoint is the host:port the agent connects
+                      to.
+                    type: string
+                  targetSandbox:
+                    description: TargetSandbox is the devcontainer sandbox name.
+                    type: string
+                type: object
               observedGeneration:
                 description: ObservedGeneration is the generation reflected by Phase.
                 format: int64

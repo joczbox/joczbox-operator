@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"sync"
 	"time"
@@ -267,6 +268,27 @@ func (s *SDK) PolicyStatus(ctx context.Context, sandbox string) (PolicyStatus, e
 	})
 }
 
+// SSHTunnel forwards a new TCP stream to the sandbox's SSH service. The
+// session token is created and revoked inside the SDK; it is never returned to
+// the caller, so it cannot reach a log or an argv.
+//
+// The caller owns the returned stream and must close it. Closing it revokes the
+// underlying SSH session.
+func (s *SDK) SSHTunnel(ctx context.Context, sandbox string, port uint32) (io.ReadWriteCloser, error) {
+	client := s.clientSnapshot()
+	if client == nil {
+		return nil, ErrUnavailable
+	}
+	if port == 0 {
+		port = 22
+	}
+	stream, err := client.SSH().Tunnel(ctx, s.workspace, sandbox, port)
+	if err != nil {
+		return nil, s.fail(err)
+	}
+	return stream, nil
+}
+
 func toSandbox(sb *osdk.Sandbox) Sandbox {
 	conds := make([]Condition, 0, len(sb.Status.Conditions))
 	for _, c := range sb.Status.Conditions {
@@ -285,6 +307,7 @@ func toSandbox(sb *osdk.Sandbox) Sandbox {
 		PolicyVersion:          sb.Status.CurrentPolicyVersion,
 		Labels:                 sb.Labels,
 		MainProcessStartedAtMs: sb.Status.MainProcessStartedAtMs,
+		HostKeyFingerprint:     sb.HostKeyFingerprint,
 	}
 }
 

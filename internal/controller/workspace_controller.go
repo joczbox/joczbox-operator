@@ -140,6 +140,12 @@ type WorkspaceReconciler struct {
 	// PublishSandboxImage is the image for the publish sandbox; empty uses
 	// JobImage.
 	PublishSandboxImage string
+	// DevcontainerRelayEndpoint is the pre-deployed SSH relay the agent connects
+	// to (host:port). Empty disables the devcontainer link.
+	DevcontainerRelayEndpoint string
+	// DevcontainerRelayTarget is the devcontainer sandbox the relay forwards to.
+	// A workspace may link only to this target.
+	DevcontainerRelayTarget string
 	// SeedRunner overrides the Kubernetes-backed seed runner; nil builds one
 	// from Client. Tests set it to drive outcomes deterministically.
 	SeedRunner seed.Runner
@@ -583,6 +589,10 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 		providers = nil
 	}
 	applyInferenceStatus(workspace, generation, providers)
+
+	// The devcontainer SSH link is a separate decision from readiness and
+	// exposure. It reports on Linked only and never blocks the rest of the pass.
+	r.reconcileLink(ctx, workspace, sandbox, generation)
 
 	// Seeding materialises the declared repositories once the sandbox is ready.
 	// It reports on Seeded only; a seed failure never blocks exposure.

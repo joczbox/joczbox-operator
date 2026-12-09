@@ -32,6 +32,8 @@ public_port="443"
 legacy_listener=""
 operator_image=""
 job_image=""
+devcontainer_relay_endpoint=${JOCZBOX_DEVCONTAINER_RELAY_ENDPOINT:-}
+devcontainer_relay_target=${JOCZBOX_DEVCONTAINER_RELAY_TARGET:-}
 deployment=${JOCZBOX_DEPLOYMENT:-joczbox-operator-controller-manager}
 dry_run=0
 
@@ -50,6 +52,8 @@ while [[ $# -gt 0 ]]; do
     --listener) legacy_listener=${2:?}; shift 2 ;;
     --operator-image) operator_image=${2:?}; shift 2 ;;
     --job-image) job_image=${2:?}; shift 2 ;;
+    --devcontainer-relay-endpoint) devcontainer_relay_endpoint=${2:?}; shift 2 ;;
+    --devcontainer-relay-target) devcontainer_relay_target=${2:?}; shift 2 ;;
     --deployment) deployment=${2:?}; shift 2 ;;
     --dry-run) dry_run=1; shift ;;
     -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
@@ -93,9 +97,10 @@ args=$(oc get deploy -n "$namespace" "$deployment" -o json | jq -c \
   --arg ns "$namespace" --arg hs "$hypershell" --arg gw "$gateway" \
   --arg dom "$base_domain" --arg rg "$route_gateway" --arg rgn "$route_gateway_namespace" \
   --arg rs "$route_section" --arg ps "$public_scheme" --arg pp "$public_port" \
-  --arg scope "$scope" --arg job "$job_image" '
+  --arg scope "$scope" --arg job "$job_image" \
+  --arg dre "$devcontainer_relay_endpoint" --arg drt "$devcontainer_relay_target" '
   .spec.template.spec.containers[0].args
-  | map(select(test("^--(namespace|credential-secret|hypershell-url|gateway-name|gateway-base-domain|route-gateway|route-gateway-namespace|route-section|gateway-public-scheme|gateway-public-port|gateway-listener|openshell-workspace|job-image)=") | not))
+  | map(select(test("^--(namespace|credential-secret|hypershell-url|gateway-name|gateway-base-domain|route-gateway|route-gateway-namespace|route-section|gateway-public-scheme|gateway-public-port|gateway-listener|openshell-workspace|job-image|devcontainer-relay-endpoint|devcontainer-relay-target)=") | not))
   + ["--namespace=" + $ns,
      "--credential-secret=" + $ns + "/joczbox-operator-oidc",
      "--hypershell-url=" + $hs,
@@ -108,6 +113,8 @@ args=$(oc get deploy -n "$namespace" "$deployment" -o json | jq -c \
      "--gateway-public-port=" + $pp,
      "--openshell-workspace=" + $scope]
   + (if $job == "" then [] else ["--job-image=" + $job] end)
+  + (if $dre == "" then [] else ["--devcontainer-relay-endpoint=" + $dre] end)
+  + (if $drt == "" then [] else ["--devcontainer-relay-target=" + $drt] end)
   | unique')
 
 if [[ $dry_run -eq 1 ]]; then

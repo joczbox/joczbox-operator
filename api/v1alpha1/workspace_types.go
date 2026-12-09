@@ -51,6 +51,9 @@ const (
 	ConditionTaskFailed = "TaskFailed"
 	// ConditionNoChanges reports a clean run that changed nothing.
 	ConditionNoChanges = "NoChanges"
+	// ConditionLinked reports whether the agent sandbox has a working SSH link
+	// to the declared devcontainer sandbox.
+	ConditionLinked = "Linked"
 )
 
 // Condition reasons shared by the S0 reconciler.
@@ -132,6 +135,14 @@ const (
 	ReasonPublishSkipped    = "PublishSkipped"
 	// ReasonDeleteFailed covers a cleanup step that is not a gateway outage.
 	ReasonDeleteFailed = "DeleteFailed"
+	// Devcontainer link outcomes, reported on the Linked condition.
+	ReasonLinked                 = "Linked"
+	ReasonLinkTargetMissing      = "LinkTargetMissing"
+	ReasonLinkTargetNotReady     = "LinkTargetNotReady"
+	ReasonLinkAgentNotReady      = "LinkAgentNotReady"
+	ReasonLinkRelayNotConfigured = "LinkRelayNotConfigured"
+	ReasonLinkTargetMismatch     = "LinkTargetMismatch"
+	ReasonLinkFailed             = "LinkFailed"
 )
 
 // Annotations that drive reconcile behaviour. They are triggers and gates, not
@@ -171,6 +182,17 @@ const (
 // sandbox is an error and the operator never creates a differently named one.
 type SandboxRef struct {
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +optional
+	Name string `json:"name,omitempty"`
+}
+
+// DevcontainerSpec names the OpenShell devcontainer sandbox this workspace links
+// to over SSH. The sandbox lives in the same gateway workspace scope as the
+// agent; the operator never creates it.
+type DevcontainerSpec struct {
+	// Name is the devcontainer sandbox name (for example jumpstarter-dev).
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=19
 	// +optional
 	Name string `json:"name,omitempty"`
 }
@@ -403,6 +425,11 @@ type WorkspaceSpec struct {
 	// +optional
 	Sandbox SandboxRef `json:"sandbox,omitempty"`
 
+	// Devcontainer names the devcontainer sandbox this workspace links to over
+	// SSH. Empty means no link. The operator does not create the devcontainer.
+	// +optional
+	Devcontainer DevcontainerSpec `json:"devcontainer,omitempty"`
+
 	// +optional
 	Image ImageSpec `json:"image,omitempty"`
 
@@ -594,6 +621,20 @@ type TaskStatus struct {
 }
 
 // WorkspaceStatus is the observed state. It is derived only from reads.
+// LinkStatus is the observed devcontainer SSH link.
+type LinkStatus struct {
+	// TargetSandbox is the devcontainer sandbox name.
+	// +optional
+	TargetSandbox string `json:"targetSandbox,omitempty"`
+	// RelayEndpoint is the host:port the agent connects to.
+	// +optional
+	RelayEndpoint string `json:"relayEndpoint,omitempty"`
+	// HostKeyFingerprint is the pinned target host key in OpenSSH SHA256 form.
+	// It is public data (a fingerprint, not a key).
+	// +optional
+	HostKeyFingerprint string `json:"hostKeyFingerprint,omitempty"`
+}
+
 type WorkspaceStatus struct {
 	// +optional
 	Phase WorkspacePhase `json:"phase,omitempty"`
@@ -638,6 +679,11 @@ type WorkspaceStatus struct {
 	// empty for an adopted sandbox, whose image the operator did not choose.
 	// +optional
 	ImageDigest string `json:"imageDigest,omitempty"`
+
+	// Link is the observed devcontainer SSH link. Nil when the workspace
+	// declares no devcontainer.
+	// +optional
+	Link *LinkStatus `json:"link,omitempty"`
 
 	// Seed is the observed state of the declared repositories and layout.
 	// +optional

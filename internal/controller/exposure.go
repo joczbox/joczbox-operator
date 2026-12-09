@@ -52,6 +52,11 @@ const (
 	// the upgrade (routing spec OSG-ROUT-13).
 	routeBackendName = "openshell-gateway"
 	routeBackendPort = 8090
+	// gatewayServiceRouteSuffix is the gateway's internal service-routing
+	// domain. The gateway's 8090 proxy routes by Host; the public HTTPRoute
+	// must rewrite the Host to <scope>--<sandbox>--<service>.<suffix>, or the
+	// proxy returns 404 for the public host.
+	gatewayServiceRouteSuffix = "openshell.localhost"
 	// defaultExposurePort is the OpenCode server port.
 	defaultExposurePort = 15000
 	// defaultPublicScheme/-Port are the edge defaults for the published URL.
@@ -326,15 +331,25 @@ func (r *WorkspaceReconciler) routeObjects(workspace *joczboxv1alpha1.Workspace,
 			}},
 			"hostnames": []any{target.Host},
 			"rules": []any{map[string]any{
-				"filters": []any{map[string]any{
-					"type": "RequestHeaderModifier",
-					"requestHeaderModifier": map[string]any{
-						"set": []any{map[string]any{
-							"name":  "Origin",
-							"value": target.Origin,
-						}},
+				"filters": []any{
+					map[string]any{
+						"type": "RequestHeaderModifier",
+						"requestHeaderModifier": map[string]any{
+							"set": []any{map[string]any{
+								"name":  "Origin",
+								"value": target.Origin,
+							}},
+						},
 					},
-				}},
+					// The gateway's service proxy routes by Host; rewrite the
+					// public host to the internal service-routing host.
+					map[string]any{
+						"type": "URLRewrite",
+						"urlRewrite": map[string]any{
+							"hostname": name + "." + gatewayServiceRouteSuffix,
+						},
+					},
+				},
 				"backendRefs": []any{map[string]any{
 					"name": routeBackendName,
 					// Unstructured content must be JSON-compatible, so the

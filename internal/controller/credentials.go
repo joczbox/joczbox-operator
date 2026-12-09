@@ -42,6 +42,9 @@ const (
 	keyServerPassword = "OPENCODE_SERVER_PASSWORD"
 	keyPairURL        = "OPENCODE_PAIR_URL"
 	keyWebOrigin      = "OPENCODE_WEB_ORIGIN"
+	// keyDevcontainer tells the image's session bootstrap that the work tree
+	// lives in a linked devcontainer, not in the agent's /sandbox/src.
+	keyDevcontainer = "JOCZBOX_DEVCONTAINER"
 )
 
 func runtimeSecretName(workspace *joczboxv1alpha1.Workspace) string {

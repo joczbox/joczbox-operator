@@ -42,6 +42,12 @@ func ConditionTrue(conditions []metav1.Condition, condType string) bool {
 	return meta.IsStatusConditionTrue(conditions, condType)
 }
 
+// RemoveCondition removes a condition type. Used when a feature is switched off
+// (for example clearing spec.devcontainer) and the condition should not linger.
+func RemoveCondition(conditions *[]metav1.Condition, condType string) {
+	meta.RemoveStatusCondition(conditions, condType)
+}
+
 // SnapshotBoundSpec records the last validated spec. The returned copy is
 // independent of the caller's object.
 func SnapshotBoundSpec(spec joczboxv1alpha1.WorkspaceSpec) *joczboxv1alpha1.WorkspaceSpec {
