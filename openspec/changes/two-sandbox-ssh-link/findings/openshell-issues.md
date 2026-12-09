@@ -5,7 +5,7 @@ Local drafts for manual filing. Nothing here has been submitted.
 Environment for every repro:
 
 - Gateway: `openshell-gateway` chart `openshell-0.1.11-rhaiv.0+hs`,
-  app `v0.1.11-rhaiv.0`, on OKD (`gw-openshell-d9137def5cbe1181.gw.okd.kieley.io`).
+  app `v0.1.11-rhaiv.0`, on OKD (`gw-openshell-<instance-id>.gw.example.com`).
 - Sandbox runtime: `quay.io/opendatahub/odh-openshell-sandbox:v0.1.11-rhaiv.0`.
 - Supervisor: `quay.io/opendatahub/odh-openshell-supervisor:v0.1.11-rhaiv.0`.
 - Gateway image: `quay.io/opendatahub/odh-openshell-gateway:v0.1.11-rhaiv.0`.

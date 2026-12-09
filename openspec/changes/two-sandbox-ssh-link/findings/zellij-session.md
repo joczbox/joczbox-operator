@@ -1,6 +1,6 @@
 # Zellij session findings — agent-dev (two-sandbox shape)
 
-Date: 2026-12-07. Sandbox: `agent-dev` (`openshell-d9137def5cbe1181-dev`).
+Date: 2026-12-07. Sandbox: `agent-dev` (`<gateway-namespace>-dev`).
 
 The current expected failure baseline for this OKD single-node cluster is
 `docs/test-baseline-okd-single-node.md` (baseline v1, 2026-12-08).
@@ -128,7 +128,7 @@ image's default is `PREWARM=1`; `jumpstarter-warm` is the runtime alternative.
 
 The gateway's service-routing host is
 `dev--agent-dev--svc.openshell.localhost`. The operator's `HTTPRoute` matches
-the public host `dev--agent-dev--svc.gw.okd.kieley.io` and forwards to the
+the public host `dev--agent-dev--svc.gw.example.com` and forwards to the
 gateway service (`openshell-gateway:8090`) without rewriting the `Host`; the
 gateway returns 404. The loopback service (`127.0.0.1:15000`) returns 200.
 `oc port-forward pod/agent-dev 15000:15000` + the loopback pairing URL works.

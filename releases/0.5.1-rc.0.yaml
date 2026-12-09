@@ -5,10 +5,10 @@
 # sandbox no longer falls back to lab/qwen3-coder and fails with ModelUnavailable
 # before reading its OpenSpec change.
 #
-# Local and remote task sessions were exercised against
-# forgejo/fs-scratch-0: the local task published PR #4 (merged)
-# and the remote task's duplicate-branch publish was refused without overwriting
-# it. Apply with hack/apply-release.sh.
+# Local and remote task sessions were exercised against an org-owned
+# scratch repository: the local task published PR #4 (merged) and the remote
+# task's duplicate-branch publish was refused without overwriting it.
+# Apply with hack/apply-release.sh.
 version: 0.5.1-rc.0
 verified_at: "2026-12-02"
 crd: v1alpha1

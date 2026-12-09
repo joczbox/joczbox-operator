@@ -3,8 +3,8 @@
 # The digests are the ones deployed and verified live on 2026-12-02 on the OKD
 # cluster, from two installations sharing one gateway: joczbox on OpenShell
 # workspace scope dev, and joczbox-prod on scope prod. The same workspace name
-# produced one sandbox per scope, exposed at dev--proof-ws--svc and
-# prod--proof-ws--svc, and a remote-class workspace in prod was refused with
+# produced one sandbox per scope, exposed at `<scope>--<workspace>--svc`,
+# and a remote-class workspace in prod was refused with
 # ProviderMissing because that scope carries only local-llm.
 #
 # Apply with hack/apply-release.sh. The sandbox image applies to new workspaces;

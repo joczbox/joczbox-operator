@@ -197,7 +197,7 @@ hypershell.example.com         ClusterIP 10.0.0.10  8000,9000,8434,4433
 openshell-gateway.openshell-example ClusterIP 10.0.0.10 8080,8090,9090
 sandbox sandbox-1                            openshell-example-default (Ready)
 gateway namespace label                      hypershell.redhat.io/managed=true
-workspace namespace labels                   openshell.ai/gateway-id=d9137def5cbe1181,
+workspace namespace labels                   openshell.ai/gateway-id=<gateway-id>,
                                              openshell.ai/sandbox-workspace=default
 gateway route                                https://gw-openshell.example.com
 OIDC issuer                                  https://keycloak.example.com/realms/hypershell

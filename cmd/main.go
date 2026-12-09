@@ -204,7 +204,7 @@ func main() {
 		WebhookServer:          webhookServer,
 		HealthProbeBindAddress: probeAddr,
 		LeaderElection:         enableLeaderElection,
-		LeaderElectionID:       "75f7915c.kieley.io",
+		LeaderElectionID:       "joczbox.kieley.io",
 		// The cache is the operator's whole view of the cluster. Scoping it to
 		// one namespace is what makes a namespaced Role sufficient: no informer
 		// ever lists outside it.

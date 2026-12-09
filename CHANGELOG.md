@@ -1,5 +1,14 @@
 # Changelog: joczbox-operator
 
+## Unreleased — 2026-12-09
+
+Binding scrub ahead of making the repository public (plan 0008). No functional
+change; example documentation now uses RFC2606 placeholder domains, the
+internal registry route is required configuration (`REGISTRY_ROUTE`, fail-fast),
+`cmd/main.go`'s leader-election ID is the public project domain, and the live
+two-installation evidence moved to the private annex (see
+`docs/publication-readiness.md`).
+
 ## 0.5.1-rc.0 — 2026-12-02
 
 Task-mode model selection fix. The operator is unchanged; the sandbox image is
@@ -235,8 +244,8 @@ cd ../joczbox-image && bash hack/test.sh
 
 Live evidence: two installations on one gateway (`joczbox` on scope `dev`,
 `joczbox-prod` on scope `prod`) each ran a workspace of the same name, producing
-one sandbox per scope with hostnames `dev--proof-ws--svc…` and
-`prod--proof-ws--svc…`. A remote-class workspace in `prod` — a scope carrying only
+one sandbox per scope with hostnames `<scope>--<workspace>--svc…`.
+A remote-class workspace in `prod` — a scope carrying only
 `local-llm` — was refused with `ProviderMissing`. The gateway default scope
 remained empty, and both seed Jobs carried their installation's scope.
 

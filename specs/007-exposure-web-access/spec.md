@@ -318,7 +318,7 @@ session), while the route's own status does not claim WebSocket support.
 - The platform Gateway is `openshell-grpc-gateway` in `openshift-ingress`,
   listener section `grpc`, but all three are configurable per installation.
 - The edge terminates TLS on 443 with a wildcard certificate covering
-  `*.gw.okd.kieley.io`; the OpenShell gateway binds `:8080` internally, which is
+  `*.gw.example.com`; the OpenShell gateway binds `:8080` internally, which is
   why the platform's service URL carries `:8080`.
 - The running platform is Envoy 1.37.3, Envoy Gateway 1.7.4 and OpenShell
   gateway `v0.1.10-rhaiv.3`; ingress WebSocket upgrades on the loopback service
