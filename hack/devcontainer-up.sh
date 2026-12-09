@@ -37,7 +37,7 @@ WORKSPACE=${WORKSPACE:-dev}
 CPU=${CPU:-2}
 MEMORY=${MEMORY:-8Gi}
 PREWARM=${PREWARM:-0}
-REGISTRY_ROUTE=${REGISTRY_ROUTE:-default-route-openshift-image-registry.apps.okd.kieley.io}
+REGISTRY_ROUTE=${REGISTRY_ROUTE:?REGISTRY_ROUTE must point at your internal registry route (e.g. registry.example.com)}
 FORCE=${FORCE:-0}
 
 command -v oc >/dev/null || { echo "devcontainer-up: oc is not on PATH" >&2; exit 1; }

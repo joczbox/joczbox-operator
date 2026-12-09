@@ -18,7 +18,7 @@
 
 ## Phase 3: User Story 1 — two installations, no shared names (P1)
 
-- [x] T009 [US1] **Proven live (T028)**: `proof-ws` in two installations with two scopes produced one sandbox in each, both exposed
+- [x] T009 [US1] **Proven live (T028)**: the same workspace name in two installations with two scopes produced one sandbox in each, both exposed
 - [x] T010 [P] [US1] **Proven live**: `sandbox list` per scope returned only that scope; `default` stayed empty
 - [ ] T011 [P] [US1] **Not proven**: scope deletion is destructive and would destroy the proof environments; the per-scope inventory (T010) is the observable that matters
 

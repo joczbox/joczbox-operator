@@ -136,7 +136,7 @@ gateway's namespace, which is not its own. Grant that in the gateway namespace,
 for **this** installation's ServiceAccount:
 
 ```sh
-OPERATOR_NAMESPACE=joczbox-dev hack/grant-route-role.sh openshell-d9137def5cbe1181
+OPERATOR_NAMESPACE=joczbox-dev hack/grant-route-role.sh <gateway-namespace>
 ```
 
 The grant **adds** a subject, so several installations share one RoleBinding; the
@@ -158,7 +158,7 @@ single-service shape (`svc` at `spec.exposure.port`, 15000):
 spec:
   exposure:
     mode: service
-    baseDomain: gw.okd.kieley.io
+    baseDomain: gw.example.com
     services:
       - {name: svc, port: 15000}      # OpenCode browser app
       - {name: zellij, port: 8082}    # zellij page; terminal via forward

@@ -3,10 +3,12 @@
 **Spec**: [spec.md](./spec.md) — **Data model**: [data-model.md](./data-model.md)
 — **Contract**: [contracts/exposure-k8s.md](./contracts/exposure-k8s.md)
 
-The findings below were taken from the live OKD cluster on 2026-12-02, with the
-two installations (`joczbox` on scope `dev`, `joczbox-prod` on scope `prod`) and
-the same workspace name `proof-ws` in both. They are the evidence for the
-requirements and for the explicit exclusions in the spec.
+The findings below were taken from a live two-installation cluster on
+2026-12-02 (scopes `dev` and `prod`, same workspace name in both) and are the
+evidence for the requirements and for the explicit exclusions in the spec. The
+raw transcripts and binding values are held in the private annex
+(`.opencode/private-specs/007-exposure-web-access/`); this page keeps the
+findings and decisions with example hosts.
 
 ## 1. The route names the listener, not the Gateway
 
@@ -41,27 +43,21 @@ in its overlay.
 
 ## 2. Exposure objects are not scope-qualified
 
-Both installations write one `HTTPRoute proof-ws-services` and one
-`BackendTrafficPolicy proof-ws-streaming` into the **shared** gateway namespace
-`openshell-d9137def5cbe1181`. The names contain the sandbox but not the scope.
+Both installations write one `HTTPRoute <workspace>-services` and one
+`BackendTrafficPolicy <workspace>-streaming` into the **shared** gateway
+namespace (`<gateway-namespace>`). The names contain the sandbox but not the
+scope.
 
-Observed on the live route:
-
-```
-15:26:03  gen=60 host=dev--proof-ws--svc.gw.okd.kieley.io
-15:27:04  gen=61 host=prod--proof-ws--svc.gw.okd.kieley.io
-```
-
-Pausing the prod operator and patching the route for prod, the **dev** operator
-immediately rewrote it to the dev hostname. Both workspaces reported
-`Exposed=True/ExposureReady` from their own write. The port-forward proof also
-showed the sandbox itself was healthy: `proof-ws` was `Ready`, seeded, and
-`sandbox exec` returned a uid.
+The live route showed `host=<scope>--<workspace>--svc.<baseDomain>` for each
+scope, and a route edit for one scope was immediately rewritten by the other
+installation's operator. Both workspaces reported `Exposed=True/ExposureReady`
+from their own write. The port-forward proof also showed the sandbox itself was
+healthy: the workspace was `Ready`, seeded, and `sandbox exec` returned a uid.
 
 ## 3. The published URL names an internal port
 
 - `status.exposedServices[].url` was
-  `https://prod--proof-ws--svc.gw.okd.kieley.io:8080/`.
+  `https://<scope>--<workspace>--svc.gw.example.com:8080/`.
 - The Gateway listener is HTTPS on **443**; `8080` is closed on the edge address
   `<edge-address>` and `443` is open.
 - The OpenShell gateway binds `0.0.0.0:8080` (`gateway.toml`), and the platform
@@ -134,7 +130,7 @@ The verified fallback is `openshell forward service`, which forwards a local
 loopback port to the sandbox over the gateway's **gRPC** stream:
 
 ```sh
-openshell -g okd --workspace prod forward service proof-ws \
+openshell -g okd --workspace prod forward service <workspace> \
   --target-port 8082 --local 8082
 ```
 

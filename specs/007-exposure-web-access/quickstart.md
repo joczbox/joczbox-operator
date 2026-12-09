@@ -27,7 +27,7 @@ make test
 # deploy the operator, then set the site arguments for each installation:
 hack/apply-site-args.sh --namespace joczbox --scope dev \
   --hypershell-url <url> --gateway-name <gateway> \
-  --base-domain gw.okd.kieley.io \
+  --base-domain gw.example.com \
   --route-gateway openshell-grpc-gateway \
   --route-gateway-namespace openshift-ingress --route-section grpc \
   --operator-image <digest> --job-image <digest>
@@ -42,22 +42,22 @@ Repeat for `joczbox-prod` with scope `prod`. The `--route-gateway` value is the
 apiVersion: joczbox.kieley.io/v1alpha1
 kind: Workspace
 metadata:
-  name: proof-ws          # the same name in both namespaces
+  name: example-ws        # the same name in both namespaces
 spec:
   mode: interactive
   inference: local
-  org: forgejo.apps.okd.kieley.io/forgejo
+  org: forgejo.example.com/org
   image:
     digest: <image digest>   # required outside the image namespace
   secrets:
     runtime: joczbox-runtime
   seed:
-    forgeURL: https://forgejo.apps.okd.kieley.io
-    owner: forgejo
-    repos: [{name: fs-scratch-0, revision: main}]
+    forgeURL: https://forgejo.example.com
+    owner: <owner>
+    repos: [{name: example-repo, revision: main}]
   exposure:
     mode: service
-    baseDomain: gw.okd.kieley.io
+    baseDomain: gw.example.com
     services:
       - name: svc
         port: 15000
@@ -66,21 +66,21 @@ spec:
 ```
 
 ```sh
-oc apply -n joczbox -f proof-ws.yaml
-oc apply -n joczbox-prod -f proof-ws.yaml
+oc apply -n joczbox -f example-ws.yaml
+oc apply -n joczbox-prod -f example-ws.yaml
 ```
 
 ## 3. Objects and acceptance
 
 ```sh
-oc get httproute,backendtrafficpolicy -n openshell-d9137def5cbe1181 \
-  -l joczbox.kieley.io/workspace=proof-ws \
+oc get httproute,backendtrafficpolicy -n <gateway-namespace> \
+  -l joczbox.kieley.io/workspace=example-ws \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,HOST:.spec.hostnames[0]
 ```
 
 Expected: four routes and four policies, with names such as
-`dev--proof-ws--svc`, `dev--proof-ws--zellij`, `prod--proof-ws--svc`,
-`prod--proof-ws--zellij`, and hosts that carry each scope.
+`dev--example-ws--svc`, `dev--example-ws--zellij`, `prod--example-ws--svc`,
+`prod--example-ws--zellij`, and hosts that carry each scope.
 
 Each route must show `Accepted=True` and `ResolvedRefs=True`; `Exposed=True`
 follows only then.
@@ -94,11 +94,11 @@ oc get jbws -A -o custom-columns=NS:.metadata.namespace,SCOPE:.status.openshellW
 The status URL is the browser URL, with no `:8080`:
 
 ```sh
-oc get jbws -n joczbox proof-ws -o json | jq -r '.status.exposedServices[] | select(.name=="svc") | .url'
-# https://dev--proof-ws--svc.gw.okd.kieley.io/
+oc get jbws -n joczbox example-ws -o json | jq -r '.status.exposedServices[] | select(.name=="svc") | .url'
+# https://dev--example-ws--svc.gw.example.com/
 ```
 
-Open the pairing link first (Secret `joczbox-pairing-proof-ws`), then the URL.
+Open the pairing link first (Secret `joczbox-pairing-example-ws`), then the URL.
 Verify a state-changing request succeeds (the Origin rewrite is in place):
 
 ```sh
@@ -116,15 +116,15 @@ The page is exposed; the terminal is reached by the documented forward:
 
 ```sh
 # page
-curl -sk -o /dev/null -w '%{http_code}\n' https://<scope>--proof-ws--zellij.gw.okd.kieley.io/
+curl -sk -o /dev/null -w '%{http_code}\n' https://<scope>--example-ws--zellij.gw.example.com/
 # 200
 
 # terminal: loopback forward over the gateway gRPC stream
-openshell -g okd --workspace <scope> forward service proof-ws \
+openshell -g okd --workspace <scope> forward service example-ws \
   --target-port 8082 --local 8082
 
 # token (never in status)
-openshell -g okd --workspace <scope> sandbox exec proof-ws -- \
+openshell -g okd --workspace <scope> sandbox exec example-ws -- \
   sh -lc 'sed -n "s/^token_[0-9]*: //p" /sandbox/zellij-web-token.txt | tail -1'
 ```
 
@@ -136,8 +136,8 @@ the page only.
 ## 6. Deletion isolation
 
 ```sh
-oc delete -n joczbox proof-ws
-# joczbox-prod/proof-ws keeps its routes, policies, services and URLs
+oc delete -n joczbox example-ws
+# joczbox-prod/example-ws keeps its routes, policies, services and URLs
 ```
 
 Assert the prod URL still returns `200` and the dev objects are gone. The

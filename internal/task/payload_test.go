@@ -12,7 +12,7 @@ func TestPayloadGolden(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read golden: %v", err)
 	}
-	payload, err := BuildPayload("fs-scratch-0", "add-secondary-colours", 1, 1800)
+	payload, err := BuildPayload("scratch-repo", "add-secondary-colours", 1, 1800)
 	if err != nil {
 		t.Fatalf("build payload: %v", err)
 	}

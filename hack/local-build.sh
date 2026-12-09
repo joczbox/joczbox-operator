@@ -23,7 +23,7 @@ cd "$root"
 NAMESPACE=${NAMESPACE:-joczbox}
 IMAGE=${IMAGE:-joczbox-operator}
 TAG=${TAG:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}
-REGISTRY_ROUTE=${REGISTRY_ROUTE:-default-route-openshift-image-registry.apps.okd.kieley.io}
+REGISTRY_ROUTE=${REGISTRY_ROUTE:?REGISTRY_ROUTE must point at your internal registry route (e.g. registry.example.com)}
 PLATFORM=${PLATFORM:-linux/amd64}
 
 deploy=0
