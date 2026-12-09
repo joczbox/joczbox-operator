@@ -9,8 +9,8 @@ is gone at HEAD).
 Tracked documentation previously carried **binding values** for the private
 OKD installation: the OpenShell gateway base domain, the gateway namespace's
 generated name, the wildcard app router domain, a cluster-derived
-leader-election ID in `cmd/main.go`, and the live `proof-ws` workspace name
-used for two-installation exposure testing. These are not credentials — no DNS
+leader-election ID in `cmd/main.go`, and the live proof-workspace
+name used for two-installation exposure testing. These are not credentials — no DNS
 control, no secrets — but they enumeration the private exposure layout.
 
 As of `dev/go-public-sanitization` (plan 0008):
