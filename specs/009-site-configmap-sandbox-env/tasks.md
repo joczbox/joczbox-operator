@@ -25,7 +25,7 @@
 - [x] T009 [US1] Unit test: operator-computed values win on key collision (runtime password, `JOCZBOX_INFERENCE`, devcontainer marker, pairing URL)
 - [x] T010 [P] [US1] Unit test: injection order with all six whitelisted keys present; values are exactly the ConfigMap's values
 - [x] T011 [US1] Envtest: `agent-dev` created with the ConfigMap reaches `Ready=True` and `Exposed=True`; `status.siteConfig.name`/`resourceVersion` are set
-- [ ] T012 [US1] Live proof: recreate `agent-dev` in `joczbox-prod` with no image rebuild; hosted prompt succeeds; scratch-namespace workspace with a different ConfigMap resolves different endpoints under the same digest
+- [x] T012 [US1] Live proof: recreate `agent-dev` in `joczbox-prod` with no image rebuild; hosted prompt succeeds; scratch-namespace workspace with a different ConfigMap resolves different endpoints under the same digest
 
 ## Phase 4: User Story 2 — fail closed by name (P1)
 
@@ -45,7 +45,7 @@
 **Independent Test**: edit one ConfigMap value, reconcile, assert the running sandbox is unchanged and `status.siteConfig.resourceVersion` still records the create-time generation; deleting and recreating picks up the new value.
 
 - [x] T017 [US3] Unit test: `status.siteConfig` carries `name` and `resourceVersion` after create; absent before
-- [ ] T018 [US3] Apply the same ConfigMap change and recreation flow as US1 live proof in a scratch namespace; record the outcome
+- [x] T018 [US3] Apply the same ConfigMap change and recreation flow as US1 live proof in a scratch namespace; record the outcome
 - [x] T019 [P] [US3] Document the change semantics and the override field in `config/install/README.md` (or new `docs/site-configmap.md`); mention the untracked site ConfigMap path
 
 ## Phase 6: Polish and gates
@@ -70,3 +70,8 @@ MVP is User Story 1 (Phases 1–3): a prod `agent-dev` created with the ConfigMa
 - Envtest covers create-with/without/invalid ConfigMap
 - Live: hosted prompt on `agent-dev` with no image rebuild; scratch-namespace override
 - Gates per `AGENTS.md`
+
+## Completion notes (2026-12-10)
+
+- **T012**: recreated `agent-dev` in `joczbox-prod` with operator image `009-site-20261210-r1` (uncached ConfigMap read fix committed as `7ecc4e1`). Sandbox created by the create path (`Deployed=SandboxCreated`); `status.siteConfig.name=joczbox-site`, `resourceVersion=208597163`; sandbox env carries the ConfigMap values (hosted enmaas URL, the lab endpoints from the ConfigMap, models); OpenCode answered a hosted prompt (`ok`) against the hosted model; handed fresh pairing link and zellij token. Prerequisite discovered in prod: the regenerated CRD had not been applied — image code validated fine but `status.siteConfig` was silently pruned until `config/crd/bases/joczbox.kieley.io_workspaces.yaml` was applied (additive only).
+- **T018**: created `site-alt-proof` Workspace in `joczbox-prod` (same digest `fd19e8585…`, `spec.siteConfigMap=joczbox-site-alt`) — sandbox env resolved the override ConfigMap's placeholder endpoints (`https://alt.llm.example.test/v1`, `10.255.255.1`), `status.siteConfig.name=joczbox-site-alt`. Proof workspace and ConfigMap deleted after verification. Note: the prod operator is namespace-pinned to `joczbox-prod`, so "another namespace" was proven as a same-namespace `spec.siteConfigMap` override instead of a second namespace.
