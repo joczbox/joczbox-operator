@@ -162,6 +162,17 @@ sandbox for a `Workspace` that has no pin, adopts one that does, and applies
 `config/bootstrap/policy-profile.yaml` as the policy it passes at create. That
 ConfigMap must exist in the operator's namespace before the first create.
 
+Every create also reads the installation's site ConfigMap and injects its
+values into the sandbox environment: the hosted and lab LLM endpoints, the
+embedding endpoint, and model names. The default ConfigMap is `joczbox-site`
+in the operator's namespace; set `spec.siteConfigMap` to name a different one.
+Copy `config/samples/joczbox_siteconfigmap.yaml`, edit the placeholder values,
+apply it, and re-apply your `Workspace`. A missing or invalid site ConfigMap
+sets `Valid=False` (`SiteConfigMissing` / `SiteConfigInvalid`) and creates no
+sandbox; the sandbox started from an image with example placeholders reports
+`Valid=False` and never silently boots with unreachable endpoints. Site
+configuration is changeable only by recreating the sandbox, like the image.
+
 Every create also carries the sandbox's credential providers: the deployment's
 `--provider` set plus `spec.providers`, attached in the create request so the
 sandbox receives opaque placeholders and the provider's egress policy rather

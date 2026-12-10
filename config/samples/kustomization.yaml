@@ -4,4 +4,5 @@ resources:
 - workspace_joczbox_adopt.yaml
 - workspace_joczbox_create.yaml
 - workspace_seeded.yaml
+- joczbox_siteconfigmap.yaml
 # +kubebuilder:scaffold:manifestskustomizesamples

@@ -171,6 +171,16 @@ func (r *WorkspaceReconciler) createSandbox(ctx context.Context, workspace *jocz
 		return reportBlocked(workspace, generation, err, r.resync()), nil
 	}
 
+	// The site ConfigMap is a create input, like the image and the policy: it
+	// is read once per sandbox and shapes the sandbox environment. A missing
+	// or invalid one fails closed before any sandbox is created; a running
+	// sandbox is left untouched.
+	site, err := r.loadSiteConfig(ctx, workspace)
+	if err != nil {
+		observeSandboxCreate("site_config_blocked")
+		return reportBlocked(workspace, generation, err, r.resync()), nil
+	}
+
 	image, err := r.resolveImage(ctx, workspace)
 	if err != nil {
 		observeSandboxCreate("failed")
@@ -199,6 +209,10 @@ func (r *WorkspaceReconciler) createSandbox(ctx context.Context, workspace *jocz
 		observeSandboxCreate("failed")
 		return reportBlocked(workspace, generation, err, r.resync()), nil
 	}
+	// Site values are injected before operator-computed values, so operator
+	// values always win on a collision. The whitelist contains no
+	// operator-computed names, so this is belt and braces.
+	environment = mergeSiteEnvironment(site.values, environment)
 	// The image's session bootstrap uses this marker to skip the seeded-agent
 	// waits and set up the devcontainer work tab. It is not a secret.
 	if target := strings.TrimSpace(workspace.Spec.Devcontainer.Name); target != "" {
@@ -239,6 +253,7 @@ func (r *WorkspaceReconciler) createSandbox(ctx context.Context, workspace *jocz
 	}
 
 	workspace.Status.ImageDigest = image
+	workspace.Status.SiteConfig = siteConfigStatus(site)
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionDeployed,
 		metav1.ConditionTrue, joczboxv1alpha1.ReasonSandboxCreated,
 		fmt.Sprintf("sandbox %q created with image %s", sandboxName, image), generation)

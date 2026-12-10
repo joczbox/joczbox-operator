@@ -116,6 +116,8 @@ const (
 	ReasonSandboxCreated        = "SandboxCreated"
 	ReasonSandboxAdopted        = "SandboxAdopted"
 	ReasonSandboxCollision      = "SandboxCollision"
+	ReasonSiteConfigMissing     = "SiteConfigMissing"
+	ReasonSiteConfigInvalid     = "SiteConfigInvalid"
 	ReasonCreateFailed          = "CreateFailed"
 	ReasonCredentialsIncomplete = "CredentialsIncomplete"
 	// ReasonProviderAttachFailed reports a credential provider the sandbox
@@ -445,6 +447,13 @@ type WorkspaceSpec struct {
 	// +optional
 	PolicyProfile string `json:"policyProfile,omitempty"`
 
+	// SiteConfigMap names the ConfigMap holding the installation's site
+	// configuration (endpoint and model selection for the hosted LLM, the lab
+	// LLM and the embedding service). Empty falls back to joczbox-site.
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +optional
+	SiteConfigMap string `json:"siteConfigMap,omitempty"`
+
 	// Providers names gateway credential providers attached to the sandbox.
 	// A provider supplies opaque placeholder environment variables and its own
 	// egress policy, so the sandbox process never receives the real credential.
@@ -635,6 +644,21 @@ type LinkStatus struct {
 	HostKeyFingerprint string `json:"hostKeyFingerprint,omitempty"`
 }
 
+// SiteConfigStatus is the observed site configuration a sandbox was created
+// with. Informational only; no reconcile decision depends on it.
+// Kubernetes does not set metadata.generation on ConfigMaps, so the change
+// marker is resourceVersion.
+type SiteConfigStatus struct {
+	// Name is the ConfigMap that was applied at create.
+	// +optional
+	Name string `json:"name,omitempty"`
+	// ResourceVersion is the ConfigMap's metadata.resourceVersion observed at
+	// create. It is the only change marker the API server maintains for
+	// ConfigMaps.
+	// +optional
+	ResourceVersion string `json:"resourceVersion,omitempty"`
+}
+
 type WorkspaceStatus struct {
 	// +optional
 	Phase WorkspacePhase `json:"phase,omitempty"`
@@ -684,6 +708,10 @@ type WorkspaceStatus struct {
 	// declares no devcontainer.
 	// +optional
 	Link *LinkStatus `json:"link,omitempty"`
+
+	// SiteConfig is the observed site configuration applied at create.
+	// +optional
+	SiteConfig *SiteConfigStatus `json:"siteConfig,omitempty"`
 
 	// Seed is the observed state of the declared repositories and layout.
 	// +optional

@@ -17,6 +17,7 @@ resource per organization workspace; the sandbox is an instance it references.
 | `exposure.baseDomain` | string | no | Public domain, e.g. `gw.example.com`. Empty falls back to `--gateway-base-domain`; a `service` exposure without either reports `BaseDomainMissing`. |
 | `exposure.serviceName` | string | no | Gateway service name, default `svc`. Changing it exposes the new name; the previous gateway service is not withdrawn automatically. |
 | `policyProfile` | string | no | ConfigMap holding the sandbox policy, default `joczbox-sandbox-policy`. Read once per new generation and passed at create; a missing or invalid profile sets `Valid=False` and leaves a running sandbox untouched. A change does not re-apply policy to a running sandbox (plan 0003). |
+| `siteConfigMap` | string | no | ConfigMap holding the installation's site configuration (endpoint and model selection), default `joczbox-site`. Read at create; a missing or invalid ConfigMap sets `Valid=False` with `SiteConfigMissing` or `SiteConfigInvalid` and creates no sandbox. A change does not re-apply config to a running sandbox (plan 0009). |
 | `mode` | string | no | Workspace purpose: `interactive` (default) or `task`. The mode selects the behaviour bundle (image default, entrypoint, policy, providers, exposure, lifecycle, stages). |
 | `inference` | `local` \| `remote` | no | Which inference class the sandbox runs on. **Absent means `local`** (privacy-preserving default). Immutable while a sandbox exists; a change needs a new sandbox. `spec.providers` may not name an inference provider. |
 | `task.repo` | string | with `mode: task` | A repository declared in `spec.seed.repos`. Runtime-validated: the schema cannot require it conditionally, so a missing or unseeded value reports `Valid=False`. |
@@ -46,6 +47,7 @@ resource. With a pin it only adopts; a set-but-missing sandbox is an error.
 | `gateway` | `{name, namespace, endpoint, address, version, reachable}`. `endpoint` is the platform's published address (`grpcs://host:443`); `address` is the `host:port` the operator dials. |
 | `exposedServices` | `[{name, port, url}]`, ordered by name. `port` is the sandbox target port; `url` is the derived public URL (`https://<scope>--<sandbox>--<service>.<baseDomain>/`, 443 omitted). It never carries the gateway's internal `:8080`. |
 | `policyVersion` | Highest policy version observed for the sandbox. |
+| `siteConfig` | `{name, resourceVersion}` | Informational: the ConfigMap applied at create and its `metadata.resourceVersion`. Not used for reconcile decisions. |
 | `imageDigest` | The image reference resolved and used at create. Empty for an adopted sandbox. |
 | `boundSpec` / `boundGeneration` | The last spec that passed validation, and its generation. Never overwritten by a rejected spec. |
 | `observedGeneration` | The generation `phase` describes. |
@@ -57,7 +59,7 @@ resource. With a pin it only adopts; a set-but-missing sandbox is an error.
 
 | Type | Question | False means |
 |---|---|---|
-| `Valid` | Did this generation pass validation? | `ValidationFailed` (the spec is wrong) or `SandboxMoveUnconfirmed`. The running workspace is untouched. |
+| `Valid` | Did this generation pass validation? | `ValidationFailed`, `SandboxMoveUnconfirmed`, `SiteConfigMissing` or `SiteConfigInvalid`. The running workspace is untouched. |
 | `Deployed` | Does a sandbox exist for this workspace? | `SandboxNotFound` (a pinned sandbox is gone, never created), `SandboxCollision` (a same-name sandbox is not ours), `ImagePullDenied`, `CreateFailed`, `WritesDisabled`. |
 | `Ready` | Is the workspace usable? | Sandbox not ready, stopped, terminating or claimed twice; a blocked create; or `DeleteConfirmationRequired` while deletion waits for its annotation. |
 | `GatewayReachable` | Can the platform and gateway be read? | `GatewayUnreachable` (retry on resync) or `GatewayUnauthenticated` (retry in 30 s with a new token). |
@@ -74,7 +76,8 @@ Reasons: `ValidationSucceeded`, `ValidationFailed`, `SandboxMoveUnconfirmed`,
 `SandboxCreated`, `SandboxAdopted`, `SandboxFound`,
 `SandboxNotFound`, `SandboxCollision`, `SandboxNotReady`, `SandboxStopped`,
 `SandboxTerminating`, `DuplicateClaim`, `CreateFailed`, `WritesDisabled`,
-`ImagePullDenied`, `ExposureReady`, `ExposureDisabled`, `BaseDomainMissing`,
+`ImagePullDenied`, `SiteConfigMissing`, `SiteConfigInvalid`,
+`ExposureReady`, `ExposureDisabled`, `BaseDomainMissing`,
 `GatewayExposeFailed`, `RouteNotApplied`, `DeleteConfirmationRequired`,
 `Seeded`, `SeedInProgress`, `SeedPartial`, `SeedFailed`, `SeedSkipped`,
 `Published`, `PublishInProgress`, `PublishRefused`, `PublishFailed`,
