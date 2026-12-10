@@ -42,7 +42,7 @@ metadata:
   namespace: <installation namespace>
 data:
   HOSTED_LLM_BASE_URL_SITE: https://llm.example.com/v1   # placeholder in the example; real value untracked
-  HOSTED_MODEL: rits/deepseek-ai/DeepSeek-V4.1-Flash-1017
+  HOSTED_MODEL: rits/thinkingmachines/Inkling-2-Small
   OPENCODE_LLM_BASE_URL_SITE: http://llm.example.com:8080/v1
   OPENCODE_LLM_MODEL: example/lab-model
   DEWEY_EMBEDDING_ENDPOINT_SITE: http://llm.example.com:11434
