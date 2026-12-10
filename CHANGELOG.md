@@ -10,6 +10,15 @@ fails with `Valid=False/SiteConfigInvalid`. The agent image is unchanged —
 it already resolved `_SITE` values before the baked ones. Recorded in status
 as `siteConfig` `{name, resourceVersion}`. Release decision deferred.
 
+## Unreleased
+
+Documentation/sample alignment for plan-0010 / spec 003 (joczbox-image): the
+hosted remote default referenced in the README defaults and the site
+ConfigMap sample is now `rits/thinkingmachines/Inkling-2-Small`; the retiring
+`rits/deepseek-ai/DeepSeek-V4.1-Flash-1017` id is kept only in historical
+CHANGELOG/spec records. No operator behaviour changes. Release decision
+deferred to the owner.
+
 ## Unreleased — 2026-12-09
 
 Binding scrub ahead of making the repository public (plan 0008). No functional
