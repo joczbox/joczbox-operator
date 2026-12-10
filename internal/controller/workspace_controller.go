@@ -466,6 +466,11 @@ func (r *WorkspaceReconciler) reconcile(ctx context.Context, workspace *joczboxv
 		if err := r.validatePolicyProfile(ctx, workspace); err != nil {
 			return r.reportSpecBlocked(ctx, workspace, generation, err), nil
 		}
+		// The site ConfigMap is a create input for the same reason: a bad one
+		// must fail before create, not after the finalizer exists.
+		if _, err := r.loadSiteConfig(ctx, workspace); err != nil {
+			return r.reportSpecBlocked(ctx, workspace, generation, err), nil
+		}
 	}
 
 	SetCondition(&workspace.Status.Conditions, joczboxv1alpha1.ConditionValid,

@@ -16,7 +16,7 @@ The generic `joczbox-image` is unchanged; the entrypoint already resolves
 
 1. CRD: add `spec.siteConfigMap` (optional, `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`,
    same pattern as `spec.policyProfile`) and `status.siteConfig`
-   (`name` + `generation`).
+   (`name` + `resourceVersion`).
 2. New `internal/controller/site_config.go`:
    - `siteConfigName(ws)` — spec override or `joczbox-site`.
    - `loadSiteConfig(ctx, namespace, name)` — read, validate, build the
@@ -29,14 +29,14 @@ The generic `joczbox-image` is unchanged; the entrypoint already resolves
    - Merge order: site values first, operator-computed values last (operator
      always wins on a name collision).
 3. `create.go`: build the env map with site values merged in; record the
-   ConfigMap name and observed generation in `status.siteConfig` after a
+   ConfigMap name and observed resourceVersion in `status.siteConfig` after a
    successful create.
 4. Missing/unreadable/malformed ConfigMap → `Valid=False` with
    `SiteConfigMissing`/`SiteConfigInvalid`; no sandbox created.
 5. `config/samples/joczbox_siteconfigmap.yaml`: public example with
    placeholders; `config/site/` carries the real one, untracked.
 6. Tests: merge order; whitelist enforcement; CR/LF rejection; missing map;
-   override name; generation recorded; extra keys ignored.
+   override name; resourceVersion recorded; extra keys ignored.
 7. Rollout: create the ConfigMap in `joczbox-prod` (git-ignored), recreate
    `agent-dev`, verify a hosted prompt roundtrip with no image rebuild;
    then verify a workspace in a scratch namespace with a different ConfigMap
@@ -62,7 +62,7 @@ The generic `joczbox-image` is unchanged; the entrypoint already resolves
 |---|---|
 | I. Autonomous collaboration (artifacts, not runtime coupling) | Pass — the ConfigMap is a file artifact; no new coupling between heroes |
 | II. Composability first | Pass — additive CRD field and status block; generic image for all installs |
-| III. Observable quality | Pass — status records name + generation; injected keys surface as a fixed set, values never logged |
+| III. Observable quality | Pass — status records name + resourceVersion; injected keys surface as a fixed set, values never logged |
 | IV. Testability | Pass — unit + envtest coverage of every failure mode |
 | V. Security by default | Pass — credentials stay in the provider path; values never in logs; CR/LF rejected; fail closed |
 
@@ -72,14 +72,14 @@ The generic `joczbox-image` is unchanged; the entrypoint already resolves
 |---|---|
 | Existing workspaces created before the change | Create-time only; running sandboxes are not mutated on reconcile; recreating picks up the ConfigMap |
 | A site loses its ConfigMap after upgrade | Fail closed with named condition; documented rollback is the same ConfigMap, not an image |
-| A ConfigMap leaks into status/logs | Status records name + generation + key names only; no value is logged or emitted |
+| A ConfigMap leaks into status/logs | Status records name + resourceVersion + key names only; no value is logged or emitted |
 | Whitelist drift between image and operator | Whitelist is a code constant with a unit test; the image only reads, never invents, the keys |
 | CRLF in pasted values breaks the gateway env | Rejected with a condition naming the key |
 
 ## Verification
 
 - Unit: whitelist enforcement; CR/LF rejection; missing ConfigMap; override
-  name; merge order; generation recording; extra keys ignored.
+  name; merge order; resourceVersion recording; extra keys ignored.
 - Envtest: a workspace created with the site ConfigMap reaches `Valid=True`
   and `Ready=True`; with it missing, no sandbox is created and
   `Valid=False/SiteConfigMissing` is reported.

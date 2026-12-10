@@ -41,16 +41,16 @@ An operator maintainer forgets the site ConfigMap, names the wrong key, or paste
 
 ### User Story 3 - Changes to site configuration are visible and deliberate (Priority: P2)
 
-A site maintainer edits the ConfigMap. The change takes effect on the next sandbox recreate (as with image changes), and the Workspace status records which ConfigMap generation was applied at the sandbox's create time, so drift between the ConfigMap and the running sandbox is detectable.
+A site maintainer edits the ConfigMap. The change takes effect on the next sandbox recreate (as with image changes), and the Workspace status records which ConfigMap resourceVersion was applied at the sandbox's create time, so drift between the ConfigMap and the running sandbox is detectable.
 
 **Why this priority**: Silent drift between site configuration and running sandboxes would reintroduce exactly the "healthy but wrong endpoints" ambiguity this feature removes.
 
-**Independent Test**: Create a workspace, note `status.siteConfig`, edit one value in the ConfigMap, reconcile, and assert: the running sandbox is unchanged; the status still records the generation applied at create; deleting and recreating the workspace applies the new value.
+**Independent Test**: Create a workspace, note `status.siteConfig`, edit one value in the ConfigMap, reconcile, and assert: the running sandbox is unchanged; the status still records the resourceVersion applied at create; deleting and recreating the workspace applies the new value.
 
 **Acceptance Scenarios**:
 
-1. **Given** a running sandbox, **When** the ConfigMap is edited, **Then** the sandbox is not mutated in place; `status.siteConfig` still records the generation applied at create.
-2. **Given** the ConfigMap was applied at create, **When** the Workspace is inspected, **Then** `status.siteConfig` names the ConfigMap and the generation observed at create.
+1. **Given** a running sandbox, **When** the ConfigMap is edited, **Then** the sandbox is not mutated in place; `status.siteConfig` still records the resourceVersion applied at create.
+2. **Given** the ConfigMap was applied at create, **When** the Workspace is inspected, **Then** `status.siteConfig` names the ConfigMap and the resourceVersion observed at create.
 3. **Given** the Workspace overrides the ConfigMap name via `spec.siteConfigMap`, **When** created, **Then** the override ConfigMap is read and recorded.
 
 ### Edge Cases
@@ -72,8 +72,8 @@ A site maintainer edits the ConfigMap. The change takes effect on the next sandb
 - **FR-004**: Operator-computed environment values (runtime password, inference class, pairing URL, web origin, devcontainer marker) MUST NOT be shadowed by the ConfigMap; the merge order MUST guarantee the operator's values win on any collision.
 - **FR-005**: A missing, unreadable, or malformed site ConfigMap MUST block the create; no sandbox MUST be created; the workspace MUST report `Valid=False` with a reason identifying the missing/invalid ConfigMap or the offending key.
 - **FR-006**: A value containing carriage-return or line-feed characters MUST be rejected with a condition naming the key and never printing the value.
-- **FR-007**: The Workspace status MUST record the site ConfigMap name and the generation observed at sandbox create (`status.siteConfig.name`, `status.siteConfig.generation`).
-- **FR-008**: The operator MUST NOT log, emit in events, or expose in status any site ConfigMap values; only the ConfigMap name, generation, and injected key set may be surfaced.
+- **FR-007**: The Workspace status MUST record the site ConfigMap name and the generation observed at sandbox create (`status.siteConfig.name`, `status.siteConfig.resourceVersion`).
+- **FR-008**: The operator MUST NOT log, emit in events, or expose in status any site ConfigMap values; only the ConfigMap name, resourceVersion, and injected key set may be surfaced.
 - **FR-009**: Credentials MUST NOT be carried by the site ConfigMap; the feature MUST NOT introduce any path that copies Secret or provider credential material into the sandbox environment.
 - **FR-010**: The operator MUST deliver the site ConfigMap values to the sandbox at create time only; in-place mutation of a running sandbox MUST NOT be attempted; documentation MUST state that a ConfigMap change takes effect on the next sandbox recreate.
 - **FR-011**: Example ConfigMaps MUST ship with placeholder values only; no live endpoint or site identity may be committed.
@@ -83,7 +83,7 @@ A site maintainer edits the ConfigMap. The change takes effect on the next sandb
 
 - **Site ConfigMap**: the installation-scoped configuration object; holds endpoint and model selection for hosted LLM, lab LLM, and the embedding service; one per namespace (or one per override name).
 - **Whitelist**: the fixed set of keys the feature may inject; maintained in the operator code and covered by tests.
-- **SiteConfig status**: `status.siteConfig` — name and generation of the ConfigMap applied at create; informational, not used for reconcile decisions.
+- **SiteConfig status**: `status.siteConfig` — name and resourceVersion of the ConfigMap applied at create; informational, not used for reconcile decisions.
 
 ## Success Criteria *(mandatory)*
 
@@ -92,8 +92,8 @@ A site maintainer edits the ConfigMap. The change takes effect on the next sandb
 - **SC-001**: A fresh remote workspace in `joczbox-prod` reaches `Exposed=True` and completes a hosted prompt through OpenCode with zero image rebuilds and zero host-side scripts.
 - **SC-002**: The same image digest is used to create workspaces in two different namespaces with different site ConfigMaps and resolves different endpoints in each, verified end-to-end.
 - **SC-003**: When the site ConfigMap is absent, deleted mid-create, or contains an invalid value, zero sandboxes are created and the workspace reports the named failure within one reconcile interval.
-- **SC-004**: After editing one site ConfigMap value, the running sandbox is unchanged, and `status.siteConfig.generation` still reflects the generation observed at create — drift is detectable without entering the sandbox.
-- **SC-005**: Across the create path, no log line, event, or status field contains any site ConfigMap value; only the ConfigMap name, generation, and key names appear.
+- **SC-004**: After editing one site ConfigMap value, the running sandbox is unchanged, and `status.siteConfig.resourceVersion` still reflects the resourceVersion observed at create — drift is detectable without entering the sandbox.
+- **SC-005**: Across the create path, no log line, event, or status field contains any site ConfigMap value; only the ConfigMap name, resourceVersion, and key names appear.
 - **SC-006**: All existing unit and envtest suites pass unchanged; the new behaviour is covered by tests for merge order, whitelist enforcement, newline rejection, missing map, and override name.
 
 ## Assumptions

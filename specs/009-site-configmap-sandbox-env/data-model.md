@@ -10,19 +10,19 @@ spec:
 status:
   siteConfig:
     name: joczbox-site
-    generation: 3
+    resourceVersion: "207570255"
 ```
 
 | Field | Meaning |
 |---|---|
 | `spec.siteConfigMap` | Optional ConfigMap name (same pattern as `spec.policyProfile`). Default `joczbox-site`. |
 | `status.siteConfig.name` | The ConfigMap applied at sandbox create. |
-| `status.siteConfig.generation` | `metadata.generation` observed at create. |
+| `status.siteConfig.resourceVersion` | `metadata.resourceVersion` observed at create. |
 
 `status.siteConfig` is set only after a successful sandbox create. It is
 informational: no reconcile decision depends on it, and it is not used for
 drift detection outcomes — it exists so an operator can see, from the cluster,
-which generation of the site configuration a running sandbox was created with.
+which resourceVersion of the site configuration a running sandbox was created with.
 
 ## Condition
 
@@ -68,6 +68,6 @@ the operator values last.
 
 A change to the ConfigMap never mutates a running sandbox. The next sandbox
 recreate (image recreate, workspace delete/recreate) resolves the new values.
-`status.siteConfig.generation` records what the running sandbox was created
+`status.siteConfig.resourceVersion` records what the running sandbox was created
 with. In-place update was rejected: env is a create-time contract of the
 sandbox spec, mirroring the image.

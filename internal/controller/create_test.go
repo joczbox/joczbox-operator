@@ -119,6 +119,26 @@ func (h *createHarness) reconciler() *WorkspaceReconciler {
 	return reconciler
 }
 
+// ensureSiteConfig installs the site ConfigMap the create path reads. It is
+// created once for the whole suite; the create path never mutates it.
+func ensureSiteConfig() {
+	cm := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: SiteConfigMapDefault, Namespace: testNamespace},
+		Data: map[string]string{
+			"HOSTED_LLM_BASE_URL_SITE":      "https://llm.example.com/v1",
+			"HOSTED_MODEL":                  "hosted/example-model",
+			"OPENCODE_LLM_BASE_URL_SITE":    "http://10.0.0.20:8080/v1",
+			"OPENCODE_LLM_MODEL":            "lab/example-model",
+			"DEWEY_EMBEDDING_ENDPOINT_SITE": "http://10.0.0.20:11434",
+			"DEWEY_EMBEDDING_MODEL":         "embedding/example-model",
+		},
+	}
+	err := k8sClient.Create(ctx, cm)
+	if err != nil && !apierrors.IsAlreadyExists(err) {
+		ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	}
+}
+
 // ensurePolicyProfile installs the profile the create path reads. It is created
 // once for the whole suite; the create path never mutates it.
 func ensurePolicyProfile() {

@@ -46,8 +46,8 @@ change and no driver change**; the image's `_SITE` bake becomes a fallback.
   namespace — matches `joczbox-sandbox-policy`. The optional override
   (`spec.siteConfigMap`) mirrors `spec.policyProfile` for installations with
   more than one site profile.
-- **Status records name and generation only.** Values are never exposed; the
-  generation lets an operator detect a ConfigMap change without entering the
+- **Status records name and resourceVersion only.** Values are never exposed; the
+  resourceVersion lets an operator detect a ConfigMap change without entering the
   sandbox. In-place update is deliberately unsupported; a ConfigMap change
   takes effect on the next recreate (identical to image changes).
 

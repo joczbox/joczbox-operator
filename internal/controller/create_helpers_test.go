@@ -138,6 +138,25 @@ func TestExposureEnvironment(t *testing.T) {
 	}
 }
 
+func siteConfigMap(values map[string]string) *corev1.ConfigMap {
+	return &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: SiteConfigMapDefault, Namespace: "joczbox", ResourceVersion: "42"},
+		Data:       values,
+	}
+}
+
+// testSiteConfig carries the default site values the create path reads. It is
+// passed explicitly so the create tests control exactly which site keys the
+// sandbox receives.
+var testSiteConfig = map[string]string{
+	"HOSTED_LLM_BASE_URL_SITE":      "https://llm.example.com/v1",
+	"HOSTED_MODEL":                  "hosted/example-model",
+	"OPENCODE_LLM_BASE_URL_SITE":    "http://10.0.0.20:8080/v1",
+	"OPENCODE_LLM_MODEL":            "lab/example-model",
+	"DEWEY_EMBEDDING_ENDPOINT_SITE": "http://10.0.0.20:11434",
+	"DEWEY_EMBEDDING_MODEL":         "embedding/example-model",
+}
+
 func policyConfigMap(name, document string) *corev1.ConfigMap {
 	return &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "joczbox"},
@@ -355,11 +374,14 @@ func TestCreateSandboxFailureBranches(t *testing.T) {
 	})
 }
 
-// unitCreateReconciler seeds the workspace and the policy profile, then builds a
-// reconciler with a recording writer.
+// unitCreateReconciler seeds the workspace, the policy profile and the site
+// ConfigMap, then builds a reconciler with a recording writer.
 func unitCreateReconciler(t *testing.T, workspace *joczboxv1alpha1.Workspace, funcs interceptor.Funcs) (*WorkspaceReconciler, *gateway.FakeWriter) {
 	t.Helper()
-	return unitReconcilerWith(t, funcs, workspace, policyConfigMap(DefaultPolicyProfile, testPolicyDoc))
+	return unitReconcilerWith(t, funcs, workspace,
+		policyConfigMap(DefaultPolicyProfile, testPolicyDoc),
+		siteConfigMap(testSiteConfig),
+	)
 }
 
 // unitReconciler builds a reconciler over a fake client with a recording writer.

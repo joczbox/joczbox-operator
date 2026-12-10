@@ -291,6 +291,13 @@ spec:
                     maxItems: 10
                     type: array
                 type: object
+              siteConfigMap:
+                description: |-
+                  SiteConfigMap names the ConfigMap holding the installation's site
+                  configuration (endpoint and model selection for the hosted LLM, the lab
+                  LLM and the embedding service). Empty falls back to joczbox-site.
+                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                type: string
               size:
                 description: Size is the requested workspace size. Reported only in
                   S0.
@@ -561,6 +568,13 @@ spec:
                         maxItems: 10
                         type: array
                     type: object
+                  siteConfigMap:
+                    description: |-
+                      SiteConfigMap names the ConfigMap holding the installation's site
+                      configuration (endpoint and model selection for the hosted LLM, the lab
+                      LLM and the embedding service). Empty falls back to joczbox-site.
+                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                    type: string
                   size:
                     description: Size is the requested workspace size. Reported only
                       in S0.
@@ -836,6 +850,20 @@ spec:
                       - name
                       type: object
                     type: array
+                type: object
+              siteConfig:
+                description: SiteConfig is the observed site configuration applied
+                  at create.
+                properties:
+                  name:
+                    description: Name is the ConfigMap that was applied at create.
+                    type: string
+                  resourceVersion:
+                    description: |-
+                      ResourceVersion is the ConfigMap's metadata.resourceVersion observed at
+                      create. It is the only change marker the API server maintains for
+                      ConfigMaps.
+                    type: string
                 type: object
               task:
                 description: 'Task is the observed state of the current task attempt

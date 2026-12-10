@@ -102,6 +102,11 @@ var _ = BeforeSuite(func() {
 	// A new generation validates the profile before it touches the gateway, so
 	// every spec needs the default profile present.
 	ensurePolicyProfile()
+
+	By("creating the site ConfigMap")
+	// A new generation validates the site ConfigMap before it touches the
+	// gateway, so every spec needs the default site ConfigMap present.
+	ensureSiteConfig()
 })
 
 var _ = AfterSuite(func() {

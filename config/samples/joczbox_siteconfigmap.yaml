@@ -1,0 +1,28 @@
+# Example site ConfigMap with placeholder values.
+#
+# This is the configuration contract between an installation and the
+# joczbox operator's agent image. The image never carries site identity;
+# the installation supplies these values and the operator injects them into
+# the sandbox at create time.
+#
+# Placeholder values below are NOT reachable. Copy this file to
+# config/site/joczbox-site.yaml (git-ignored) and set real endpoints for
+# your installation, or manage it with GitOps.
+#
+# Change semantics: editing this ConfigMap does not mutate running
+# sandboxes. Deleting and recreating a Workspace applies the new values.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: joczbox-site
+  namespace: joczbox-prod
+data:
+  # --- hosted provider (remote class) -----------------------------------
+  HOSTED_LLM_BASE_URL_SITE: https://llm.example.com/v1
+  HOSTED_MODEL: rits/deepseek-ai/DeepSeek-V4.1-Flash-1017
+  # --- lab provider (local class) ---------------------------------------
+  OPENCODE_LLM_BASE_URL_SITE: http://llm.example.com:8080/v1
+  OPENCODE_LLM_MODEL: example-lab-model
+  # --- embeddings (Dewey) -----------------------------------------------
+  DEWEY_EMBEDDING_ENDPOINT_SITE: http://llm.example.com:11434
+  DEWEY_EMBEDDING_MODEL: hf.co/bartowski/granite-embedding-30m-english-GGUF:Q8_0
