@@ -1,5 +1,15 @@
 # Changelog: joczbox-operator
 
+## Unreleased
+
+Site configuration reaches the sandbox from the installation's ConfigMap
+(`joczbox-site`, overridable via `spec.siteConfigMap`) instead of from the
+image's `ENV`. A fresh create without it fails closed with
+`Valid=False/SiteConfigMissing` and creates no sandbox; an invalid value
+fails with `Valid=False/SiteConfigInvalid`. The agent image is unchanged —
+it already resolved `_SITE` values before the baked ones. Recorded in status
+as `siteConfig` `{name, resourceVersion}`. Release decision deferred.
+
 ## Unreleased — 2026-12-09
 
 Binding scrub ahead of making the repository public (plan 0008). No functional
