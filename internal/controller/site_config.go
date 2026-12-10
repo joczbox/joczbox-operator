@@ -80,7 +80,10 @@ func (r *WorkspaceReconciler) loadSiteConfig(ctx context.Context, workspace *joc
 	name := siteConfigName(workspace)
 
 	cm := &corev1.ConfigMap{}
-	if err := r.Get(ctx, types.NamespacedName{Namespace: workspace.Namespace, Name: name}, cm); err != nil {
+	// Read uncached: a ConfigMap informer would need list/watch permission the
+	// operator does not hold, and the site configuration is read once per
+	// create / once per new generation.
+	if err := r.uncachedReader().Get(ctx, types.NamespacedName{Namespace: workspace.Namespace, Name: name}, cm); err != nil {
 		if apierrors.IsNotFound(err) {
 			return siteConfig{}, NewValidationError(joczboxv1alpha1.ReasonSiteConfigMissing,
 				"site ConfigMap %q not found in namespace %q", name, workspace.Namespace)
