@@ -45,6 +45,10 @@ const (
 	// keyDevcontainer tells the image's session bootstrap that the work tree
 	// lives in a linked devcontainer, not in the agent's /sandbox/src.
 	keyDevcontainer = "JOCZBOX_DEVCONTAINER"
+	// keyOrg carries the workspace org path (host/owner/repo) into the
+	// sandbox; the session bootstrap derives the <host>:<org> zellij session
+	// name from it in two-sandbox mode, where no seeded org root exists.
+	keyOrg = "JOCZBOX_ORG"
 )
 
 func runtimeSecretName(workspace *joczboxv1alpha1.Workspace) string {
@@ -129,6 +133,7 @@ func (r *WorkspaceReconciler) buildEnvironment(ctx context.Context, workspace *j
 		// this value. It is always present so a sandbox never falls back to a
 		// model it cannot reach.
 		keyInference: ModelClass(Effective(workspace)),
+		keyOrg:       workspace.Spec.Org,
 	}
 	if pairURL != "" {
 		environment[keyPairURL] = pairURL

@@ -129,6 +129,9 @@ func TestBuildEnvironment(t *testing.T) {
 	if environment[keyServerPassword] == "" {
 		t.Fatal("runtime password missing")
 	}
+	if environment[keyOrg] != "github.com/acme" {
+		t.Fatalf("org marker = %q, want %q", environment[keyOrg], "github.com/acme")
+	}
 }
 
 func TestEnsureImagePull(t *testing.T) {
