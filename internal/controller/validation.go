@@ -93,6 +93,13 @@ func ValidateSpec(ws *joczboxv1alpha1.Workspace) error {
 		return err
 	}
 
+	if err := validateVolumes(ws.Spec.Volumes); err != nil {
+		return err
+	}
+	if err := validateVolumesImmutability(ws); err != nil {
+		return err
+	}
+
 	pinned := strings.TrimSpace(ws.Spec.Sandbox.Name)
 	if pinned != "" && (len(pinned) > maxDNSLabel || !dnsLabelRE.MatchString(pinned)) {
 		return NewValidationError(joczboxv1alpha1.ReasonValidationFailed,

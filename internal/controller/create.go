@@ -224,6 +224,7 @@ func (r *WorkspaceReconciler) createSandbox(ctx context.Context, workspace *jocz
 		return reportBlocked(workspace, generation, err, r.resync()), nil
 	}
 	providers := r.desiredProviders(workspace)
+	driverConfig := driverConfigFor(workspace)
 	created, err := writer.CreateSandbox(ctx, sandboxName, gateway.CreateSpec{
 		Image:         image,
 		Command:       []string{sandboxEntrypoint},
@@ -234,7 +235,8 @@ func (r *WorkspaceReconciler) createSandbox(ctx context.Context, workspace *jocz
 		// Providers are part of the create request: attachment is what makes
 		// the sandbox receive placeholders and the provider's egress policy
 		// instead of a raw credential.
-		Providers: providers,
+		Providers:    providers,
+		DriverConfig: driverConfig,
 	})
 	if err != nil {
 		if errors.Is(err, gateway.ErrAlreadyExists) {

@@ -118,6 +118,7 @@ const (
 	ReasonSandboxCollision      = "SandboxCollision"
 	ReasonSiteConfigMissing     = "SiteConfigMissing"
 	ReasonSiteConfigInvalid     = "SiteConfigInvalid"
+	ReasonVolumesImmutable      = "VolumesImmutable"
 	ReasonCreateFailed          = "CreateFailed"
 	ReasonCredentialsIncomplete = "CredentialsIncomplete"
 	// ReasonProviderAttachFailed reports a credential provider the sandbox
@@ -454,6 +455,15 @@ type WorkspaceSpec struct {
 	// +optional
 	SiteConfigMap string `json:"siteConfigMap,omitempty"`
 
+	// Volumes names external persistent volume claims to attach to the sandbox
+	// at create time. Empty means no extra attachments. The claims must exist
+	// in the sandbox namespace and be admitted by the installation's resource
+	// admission policy (approval labels). Mount paths under /sandbox are not
+	// allowed: the gateway owns the managed workspace volume there.
+	// +optional
+	// +kubebuilder:validation:MaxItems=8
+	Volumes []WorkspaceVolume `json:"volumes,omitempty"`
+
 	// Providers names gateway credential providers attached to the sandbox.
 	// A provider supplies opaque placeholder environment variables and its own
 	// egress policy, so the sandbox process never receives the real credential.
@@ -470,6 +480,36 @@ type WorkspaceSpec struct {
 
 	// +optional
 	Secrets SecretNames `json:"secrets,omitempty"`
+}
+
+// WorkspaceVolume is one external PersistentVolumeClaim attached to the
+// sandbox's agent container. Admission happens at sandbox create: the claim
+// must exist in the sandbox namespace and carry the installation's approval
+// labels. The attachment is fixed at create and cannot be added to a running
+// sandbox.
+type WorkspaceVolume struct {
+	// Name is the Kubernetes volume name. It must not collide with the
+	// driver's reserved volume names and must be unique per workspace.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Name string `json:"name"`
+	// ClaimName names the PersistentVolumeClaim in the sandbox namespace.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`
+	ClaimName string `json:"claimName"`
+	// MountPath is the absolute path inside the sandbox where the claim
+	// appears. It must not be at or under /sandbox, which is reserved for
+	// the managed workspace volume.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=4096
+	// +kubebuilder:validation:Pattern=`^/[a-zA-Z0-9._/-]+$`
+	MountPath string `json:"mountPath"`
+	// ReadOnly mounts the claim read-only. Defaults to false — the shared
+	// project tree needs write access. Set true for pure-input attachments.
+	// +optional
+	ReadOnly bool `json:"readOnly,omitempty"`
 }
 
 // GatewayState is the observed platform gateway record.

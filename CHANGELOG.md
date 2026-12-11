@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+`spec.volumes`: an installation-scoped list of external PersistentVolumeClaims
+to attach at sandbox create (name, claimName, mountPath absolute outside
+`/sandbox`, readOnly). Attachments are fixed at create (`VolumesImmutable`),
+rejected at validation time when they collide with driver-reserved names or
+mount paths, and passed to the gateway as the caller driver_config envelope —
+which requires the gateway's `allow_driver_config = true` and the claims to
+carry the installation's admission approval labels. The managed workspace
+volume is unaffected; no code path mutates a running sandbox.
+
 Site configuration reaches the sandbox from the installation's ConfigMap
 (`joczbox-site`, overridable via `spec.siteConfigMap`) instead of from the
 image's `ENV`. A fresh create without it fails closed with

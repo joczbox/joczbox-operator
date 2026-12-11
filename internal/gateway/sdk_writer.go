@@ -116,8 +116,12 @@ func (w *SDKWriter) fail(err error) error {
 // pure function so the mapping (including the providers that decide whether the
 // sandbox sees placeholders or raw credentials) is pinned by a test.
 func toSDKSpec(spec CreateSpec) *osdk.SandboxSpec {
+	template := &osdk.SandboxTemplate{Image: spec.Image}
+	if len(spec.DriverConfig) > 0 {
+		template.DriverConfig = spec.DriverConfig
+	}
 	return &osdk.SandboxSpec{
-		Template:      &osdk.SandboxTemplate{Image: spec.Image},
+		Template:      template,
 		Command:       append([]string(nil), spec.Command...),
 		RestartPolicy: oserr.SandboxRestartPolicy(spec.RestartPolicy),
 		Environment:   copyStringMap(spec.Environment),

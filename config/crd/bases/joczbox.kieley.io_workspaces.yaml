@@ -329,6 +329,57 @@ spec:
                     minimum: 60
                     type: integer
                 type: object
+              volumes:
+                description: |-
+                  Volumes names external persistent volume claims to attach to the sandbox
+                  at create time. Empty means no extra attachments. The claims must exist
+                  in the sandbox namespace and be admitted by the installation's resource
+                  admission policy (approval labels). Mount paths under /sandbox are not
+                  allowed: the gateway owns the managed workspace volume there.
+                items:
+                  description: |-
+                    WorkspaceVolume is one external PersistentVolumeClaim attached to the
+                    sandbox's agent container. Admission happens at sandbox create: the claim
+                    must exist in the sandbox namespace and carry the installation's approval
+                    labels. The attachment is fixed at create and cannot be added to a running
+                    sandbox.
+                  properties:
+                    claimName:
+                      description: ClaimName names the PersistentVolumeClaim in the
+                        sandbox namespace.
+                      maxLength: 253
+                      minLength: 1
+                      pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+                      type: string
+                    mountPath:
+                      description: |-
+                        MountPath is the absolute path inside the sandbox where the claim
+                        appears. It must not be at or under /sandbox, which is reserved for
+                        the managed workspace volume.
+                      maxLength: 4096
+                      minLength: 1
+                      pattern: ^/[a-zA-Z0-9._/-]+$
+                      type: string
+                    name:
+                      description: |-
+                        Name is the Kubernetes volume name. It must not collide with the
+                        driver's reserved volume names and must be unique per workspace.
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    readOnly:
+                      description: |-
+                        ReadOnly mounts the claim read-only. Defaults to false — the shared
+                        project tree needs write access. Set true for pure-input attachments.
+                      type: boolean
+                  required:
+                  - claimName
+                  - mountPath
+                  - name
+                  type: object
+                maxItems: 8
+                type: array
             required:
             - org
             type: object
@@ -606,6 +657,57 @@ spec:
                         minimum: 60
                         type: integer
                     type: object
+                  volumes:
+                    description: |-
+                      Volumes names external persistent volume claims to attach to the sandbox
+                      at create time. Empty means no extra attachments. The claims must exist
+                      in the sandbox namespace and be admitted by the installation's resource
+                      admission policy (approval labels). Mount paths under /sandbox are not
+                      allowed: the gateway owns the managed workspace volume there.
+                    items:
+                      description: |-
+                        WorkspaceVolume is one external PersistentVolumeClaim attached to the
+                        sandbox's agent container. Admission happens at sandbox create: the claim
+                        must exist in the sandbox namespace and carry the installation's approval
+                        labels. The attachment is fixed at create and cannot be added to a running
+                        sandbox.
+                      properties:
+                        claimName:
+                          description: ClaimName names the PersistentVolumeClaim in
+                            the sandbox namespace.
+                          maxLength: 253
+                          minLength: 1
+                          pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+                          type: string
+                        mountPath:
+                          description: |-
+                            MountPath is the absolute path inside the sandbox where the claim
+                            appears. It must not be at or under /sandbox, which is reserved for
+                            the managed workspace volume.
+                          maxLength: 4096
+                          minLength: 1
+                          pattern: ^/[a-zA-Z0-9._/-]+$
+                          type: string
+                        name:
+                          description: |-
+                            Name is the Kubernetes volume name. It must not collide with the
+                            driver's reserved volume names and must be unique per workspace.
+                          maxLength: 63
+                          minLength: 1
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                        readOnly:
+                          description: |-
+                            ReadOnly mounts the claim read-only. Defaults to false — the shared
+                            project tree needs write access. Set true for pure-input attachments.
+                          type: boolean
+                      required:
+                      - claimName
+                      - mountPath
+                      - name
+                      type: object
+                    maxItems: 8
+                    type: array
                 required:
                 - org
                 type: object

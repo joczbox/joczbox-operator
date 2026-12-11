@@ -42,6 +42,11 @@ type CreateSpec struct {
 	// contributes placeholder environment variables and egress policy, so the
 	// sandbox never holds the real credential.
 	Providers []string
+	// DriverConfig is the caller driver_config envelope attached to the
+	// create request. Nil means no caller driver configuration. The gateway
+	// requires driver config to be enabled cluster-wide and the attachment
+	// to pass caller resource admission before the sandbox is created.
+	DriverConfig map[string]any
 }
 
 // Writer is the operator's only path to gateway mutations. It is separate from
